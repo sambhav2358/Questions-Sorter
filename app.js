@@ -3363,9 +3363,12 @@ async function startPdfExtraction() {
     let prevQuestion = null;
     let extractedCount = 0;
 
-    // Live cross-page priors accumulated as pages are processed one by one
+    // Live cross-page priors, section subject lock & empirical chapter consensus
     let liveWorksheetPrior = null;
     const liveSubjectPriors = {};
+    const sessionChapterCounts = {};
+    let runningSectionSubject = (defaultSubj !== 'AUTO' ? defaultSubj : null) ||
+        (window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(paperName) || null);
 
     try {
         const countPages = Math.max(1, endP - startP + 1);
@@ -3764,31 +3767,43 @@ async function startPdfExtraction() {
                 const passagePrefix = b.sharedPassage?.text ? `${b.sharedPassage.text} ` : '';
                 const combinedOcrText = cleanQuestionTextOnly(`${passagePrefix}${fullQuestionText} ${b.firstLineSnippet || ''} ${b.lastLineSnippet || ''}`);
 
-                // 100% LOCAL CHAPTER CLASSIFICATION
+                // 100% LOCAL CHAPTER CLASSIFICATION (v5.0 Multi-Channel + Goal-Clause + Live Session Context)
+                const blockHeaderStr = `${pageInfo.pageHeader || pageInfo.headerText || ''} ${b.pageHeader || ''}`.trim();
+                const detectedSecSubj = window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(blockHeaderStr);
+                if (detectedSecSubj) runningSectionSubject = detectedSecSubj;
+
                 let finalSubject = ['Physics', 'Chemistry', 'Mathematics'].includes(b.subject) ? b.subject : null;
                 let finalChapter = b.chapter || null;
                 let chapterConfidence = typeof b.chapterConfidence === 'number' ? b.chapterConfidence : 0.78;
-                const lockedSubj = b.subjectOverride || finalSubject || (defaultSubj !== 'AUTO' ? defaultSubj : null);
+                let chapterReasoning = b.chapterReasoning || '';
+                const lockedSubj = b.subjectOverride || (defaultSubj !== 'AUTO' ? defaultSubj : null) || runningSectionSubject;
                 const subjectPrior = (lockedSubj && liveSubjectPriors[lockedSubj])
                     ? liveSubjectPriors[lockedSubj]
                     : (liveWorksheetPrior || null);
 
-                if (!usedManualThisPage && (!finalSubject || !finalChapter || usedAiBorderAdjustment || (chapterConfidence < 0.58 && fullQuestionText.length >= 22))) {
+                if (!usedManualThisPage && typeof engine.classifyQuestion === 'function') {
                     const reClass = engine.classifyQuestion(combinedOcrText, {
                         paperName,
-                        pageHeader: b.pageHeader || '',
+                        pageHeader: blockHeaderStr,
                         subjectOverride: lockedSubj,
                         defaultSubject: defaultSubj,
-                        documentPrior: subjectPrior
+                        runningSectionSubject,
+                        documentPrior: subjectPrior,
+                        sessionChapterCounts
                     });
                     finalSubject = reClass.subject;
                     finalChapter = reClass.chapter;
                     chapterConfidence = reClass.confidence;
+                    chapterReasoning = reClass.reasoning || chapterReasoning;
                 }
                 if (!finalSubject || !finalChapter) {
                     const inferred = inferSubjectAndChapterFromText(`${paperName} ${combinedOcrText}`, defaultSubj);
                     finalSubject = finalSubject || inferred.subject;
                     finalChapter = finalChapter || inferred.chapter;
+                }
+                if (chapterConfidence >= 0.78 && finalSubject && finalChapter) {
+                    const ck = `${finalSubject}::${finalChapter}`;
+                    sessionChapterCounts[ck] = (sessionChapterCounts[ck] || 0) + 1;
                 }
 
                 // Cross-page stitch check (works live across consecutive single-page analyses!)
@@ -3905,6 +3920,7 @@ async function startPdfExtraction() {
                         needsReview: chapterConfidence < 0.75,
                         aiBorderVerified: Boolean(b.aiBorderVerified),
                         borderNote: b.aiBorderNote || (aiBatchSummary.offlineReason ? `Local v3.0 (AI offline: ${aiBatchSummary.offlineReason.slice(0, 65)})` : pageBorderNote),
+                        chapterReasoning,
                         subjectPrior
                     }
                 };
@@ -6934,7 +6950,7 @@ function brRenderCurrent() {
     if (brChapLbl) brChapLbl.textContent = q.chapter;
 
     document.getElementById('brBorderNoteText').textContent = meta.borderNote || 'Local v3.0 geometry & stitch engine';
-    document.getElementById('brChapterNoteText').textContent = `Local 78-chapter classifier (${confPct}% confidence). Manual chapter edits automatically train local memory.`;
+    document.getElementById('brChapterNoteText').textContent = meta.chapterReasoning ? `${meta.chapterReasoning} • ${confPct}% confidence (manual edits train local memory).` : `Local v5.0 chapter engine (${confPct}% confidence). Manual edits automatically train local memory.`;
 
     // Sync Edit Mode toolbars & overlays (Borders / Split / Trim)
     const mode = brState.editMode || 'BOUNDS';
@@ -7319,6 +7335,7 @@ window.app = {
             if (q._reviewMeta) {
                 q._reviewMeta.confidence = res.confidence;
                 q._reviewMeta.needsReview = res.confidence < 0.75;
+                if (res.reasoning) q._reviewMeta.chapterReasoning = res.reasoning;
             }
             brRenderCurrent();
             toast(`Local match: ${res.subject} • ${res.chapter} (${Math.round(res.confidence * 100)}%)`, 'success');
