@@ -13,9 +13,9 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=4.4">
+    <link rel="stylesheet" href="./styles.css?v=4.5">
     <script src="./local-vision-engine.js?v=4.0"></script>
-    <script src="./local-chapter-engine.js?v=5.0"></script>
+    <script src="./local-chapter-engine.js?v=5.2"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
 </head>
 <body class="h-[100dvh] w-screen overflow-hidden flex flex-col select-none m3-surface">
@@ -736,6 +736,60 @@
                                 <input id="endPageInput" type="number" min="1" value="10" class="w-full h-9 m3-input m3-surface-low px-2 text-xs text-center">
                             </div>
                         </div>                       
+                        <!-- Subject-Wise Test Syllabus Scope (Optional — Restrict Chapters in This Test) -->
+                        <div class="sm:col-span-3 pt-2 border-t border-[var(--md-outline-variant)]">
+                            <div class="rounded-2xl m3-surface-low border border-[var(--md-outline-variant)] overflow-hidden">
+                                <button type="button" id="pdfSyllabusToggleBtn" onclick="window.app.togglePdfSyllabusPicker()" class="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:brightness-105 transition">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <span class="w-7 h-7 rounded-xl flex items-center justify-center shrink-0" style="background: var(--md-primary-container); color: var(--md-primary);">
+                                            <i class="ph-bold ph-list-checks text-sm"></i>
+                                        </span>
+                                        <div class="min-w-0">
+                                            <div class="text-xs font-extrabold truncate">Test Syllabus Scope <span class="font-semibold m3-text-muted">(Optional)</span></div>
+                                            <p class="text-[10.5px] m3-text-muted truncate">Pick exact chapters in this test paper per subject — or leave empty for full syllabus auto-detect.</p>
+                                        </div>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <span id="pdfSyllabusSummaryPill" class="px-2.5 py-0.5 rounded-full m3-surface-high border border-[var(--md-outline-variant)] text-[10px] font-extrabold">All Chapters</span>
+                                        <i id="pdfSyllabusCaretIcon" class="ph-bold ph-caret-down text-xs m3-text-muted transition-transform"></i>
+                                    </div>
+                                </button>
+
+                                <div id="pdfSyllabusBody" class="hidden px-3.5 pb-3.5 pt-2.5 border-t border-[var(--md-outline-variant)] space-y-2.5">
+                                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                                        <div class="m3-segmented-group" role="tablist" aria-label="Syllabus Subject Tabs">
+                                            <button type="button" id="pdfSylTab_Physics" onclick="window.app.setPdfSyllabusTab('Physics')" class="m3-seg-btn active">
+                                                <span>Physics</span>
+                                                <span id="pdfSylCount_Physics" class="text-[10px] font-extrabold opacity-85"></span>
+                                            </button>
+                                            <button type="button" id="pdfSylTab_Chemistry" onclick="window.app.setPdfSyllabusTab('Chemistry')" class="m3-seg-btn">
+                                                <span>Chemistry</span>
+                                                <span id="pdfSylCount_Chemistry" class="text-[10px] font-extrabold opacity-85"></span>
+                                            </button>
+                                            <button type="button" id="pdfSylTab_Mathematics" onclick="window.app.setPdfSyllabusTab('Mathematics')" class="m3-seg-btn">
+                                                <span>Maths</span>
+                                                <span id="pdfSylCount_Mathematics" class="text-[10px] font-extrabold opacity-85"></span>
+                                            </button>
+                                        </div>
+
+                                        <div class="flex items-center gap-1.5">
+                                            <button type="button" onclick="window.app.clearPdfSyllabusSubject()" class="h-7 px-2.5 m3-btn-tonal text-[10.5px]">Clear Tab</button>
+                                            <button type="button" onclick="window.app.clearPdfSyllabusAll()" class="h-7 px-2.5 m3-btn-error-tonal text-[10.5px]">Clear All</button>
+                                        </div>
+                                    </div>
+
+                                    <div class="relative">
+                                        <i class="ph-bold ph-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 m3-text-muted text-xs pointer-events-none"></i>
+                                        <input id="pdfSyllabusSearchInput" type="text" oninput="window.app.renderPdfSyllabusPicker()" placeholder="Filter chapters in selected subject..." class="w-full h-8 m3-input m3-surface-high pl-7 pr-3 text-[11px]">
+                                    </div>
+
+                                    <div id="pdfSyllabusChipGrid" class="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1 py-0.5"></div>
+
+                                    <div id="pdfSyllabusSelectedStrip" class="hidden pt-2 border-t border-[var(--md-outline-variant)] flex-wrap items-center gap-1.5"></div>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="sm:col-span-3 pt-2 space-y-2.5 border-t border-[var(--md-outline-variant)]">
                             <div class="p-3 rounded-2xl m3-surface-low border border-[var(--md-outline-variant)] space-y-2">
                                 <div class="flex items-center justify-between gap-3">
@@ -1698,6 +1752,6 @@
     <div id="toastBox" class="fixed bottom-24 right-6 z-[110] flex flex-col items-end gap-2 pointer-events-none"></div>
 
 
-    <script src="./app.js?v=4.5"></script>
+    <script src="./app.js?v=4.7"></script>
 </body>
 </html>
