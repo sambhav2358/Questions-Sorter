@@ -2299,3 +2299,55 @@ input[type="range"].split-slider::-moz-range-thumb {
 .cp-preset-dot.is-active {
     box-shadow: 0 0 0 2.5px var(--md-surface-container), 0 0 0 4.5px var(--md-primary);
 }
+
+/* ========================================================================== */
+/* v4.5 SUBJECT-WISE TEST SYLLABUS SCOPE PICKER CHIPS                         */
+/* ========================================================================== */
+.syl-chip {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--md-outline-variant);
+    background-color: var(--md-surface-high);
+    color: var(--md-on-surface-variant);
+    cursor: pointer;
+    position: relative;
+    overflow: clip;
+    isolation: isolate;
+    transition: background-color 140ms var(--m3-effects-fast), color 140ms var(--m3-effects-fast), border-color 140ms var(--m3-effects-fast), transform 160ms var(--m3-effects-fast);
+}
+
+.syl-chip:hover {
+    background-color: var(--md-surface-highest);
+    color: var(--md-on-surface);
+}
+
+.syl-chip:active {
+    transform: scale(0.96);
+}
+
+.syl-chip.is-selected {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    border-color: var(--md-primary);
+    font-weight: 800;
+}
+
+.syl-selected-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 10px;
+    font-weight: 800;
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    border: 1px solid color-mix(in srgb, var(--md-primary) 35%, transparent);
+    cursor: pointer;
+}
