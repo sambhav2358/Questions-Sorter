@@ -374,6 +374,9 @@ const state = {
     },
     importMode: null,
     pdfDefaultSubject: 'AUTO',
+    pdfSyllabusOpen: false,
+    pdfSyllabusActiveTab: 'Physics',
+    pdfSyllabusScope: { Physics: [], Chemistry: [], Mathematics: [] },
     pdfDoc: null,
     isExtracting: false,
     isUploadMinimized: false,
@@ -2213,7 +2216,7 @@ function toast(msg, type = 'info') {
 function initM3Ripples() {
     if (document._m3RippleBound) return;
     document._m3RippleBound = true;
-    const RIPPLE_SELECTOR = '.m3-btn-filled, .m3-btn-tonal, .m3-btn-error, .m3-btn-error-tonal, .m3-btn-success, .m3-seg-btn, .m3-icon-group-btn, .m3-group-item, .m3-custom-menu-item, .m3-extended-fab, .m3-dropdown-trigger, .m3-dropdown-field, .m3-swatch-btn, .m3-filter-chip, .m3-stepper-btn, .m3-nudge-btn, .br-palette-pill, .m3-custom-color-trigger';
+    const RIPPLE_SELECTOR = '.m3-btn-filled, .m3-btn-tonal, .m3-btn-error, .m3-btn-error-tonal, .m3-btn-success, .m3-seg-btn, .m3-icon-group-btn, .m3-group-item, .m3-custom-menu-item, .m3-extended-fab, .m3-dropdown-trigger, .m3-dropdown-field, .m3-swatch-btn, .m3-filter-chip, .m3-stepper-btn, .m3-nudge-btn, .br-palette-pill, .m3-custom-color-trigger, .syl-chip';
 
     document.addEventListener('pointerdown', (e) => {
         const target = e.target?.closest?.(RIPPLE_SELECTOR);
@@ -2452,6 +2455,120 @@ async function loadSingleImageForImport(fileOrBlob, labelName = 'Image') {
     img.src = url;
 }
 
+
+// ===================================================================
+// SUBJECT-WISE TEST SYLLABUS SCOPE PICKER HELPERS (v4.5)
+// ===================================================================
+function getCanonicalChaptersForSubject(subj) {
+    if (window.JEELocalChapterEngine?.CANONICAL_CHAPTERS?.[subj]) {
+        return window.JEELocalChapterEngine.CANONICAL_CHAPTERS[subj];
+    }
+    return JEE_CHAPTERS[subj] || [];
+}
+
+function getActivePdfSyllabusScope() {
+    const scope = state.pdfSyllabusScope || { Physics: [], Chemistry: [], Mathematics: [] };
+    const total = (scope.Physics?.length || 0) + (scope.Chemistry?.length || 0) + (scope.Mathematics?.length || 0);
+    if (total === 0) return null;
+    return {
+        Physics: [...(scope.Physics || [])],
+        Chemistry: [...(scope.Chemistry || [])],
+        Mathematics: [...(scope.Mathematics || [])]
+    };
+}
+
+function resetPdfSyllabusScope() {
+    state.pdfSyllabusOpen = false;
+    state.pdfSyllabusActiveTab = 'Physics';
+    state.pdfSyllabusScope = { Physics: [], Chemistry: [], Mathematics: [] };
+    const searchInp = document.getElementById('pdfSyllabusSearchInput');
+    if (searchInp) searchInp.value = '';
+    const body = document.getElementById('pdfSyllabusBody');
+    if (body) body.classList.add('hidden');
+    const caret = document.getElementById('pdfSyllabusCaretIcon');
+    if (caret) caret.style.transform = '';
+    renderPdfSyllabusPickerUI();
+}
+
+function renderPdfSyllabusPickerUI() {
+    const scope = state.pdfSyllabusScope;
+    const activeTab = state.pdfSyllabusActiveTab || 'Physics';
+    const filterTxt = (document.getElementById('pdfSyllabusSearchInput')?.value || '').trim().toLowerCase();
+
+    const pLen = scope.Physics.length;
+    const cLen = scope.Chemistry.length;
+    const mLen = scope.Mathematics.length;
+    const total = pLen + cLen + mLen;
+
+    const pill = document.getElementById('pdfSyllabusSummaryPill');
+    if (pill) {
+        if (total === 0) {
+            pill.textContent = 'All Chapters';
+            pill.className = 'px-2.5 py-0.5 rounded-full m3-surface-high border border-[var(--md-outline-variant)] text-[10px] font-extrabold';
+        } else {
+            const parts = [];
+            if (pLen) parts.push(`P:${pLen}`);
+            if (cLen) parts.push(`C:${cLen}`);
+            if (mLen) parts.push(`M:${mLen}`);
+            pill.textContent = `${total} selected (${parts.join(' ')})`;
+            pill.className = 'px-2.5 py-0.5 rounded-full m3-primary-pill text-[10px] font-extrabold';
+        }
+    }
+
+    ['Physics', 'Chemistry', 'Mathematics'].forEach(subj => {
+        const tabBtn = document.getElementById(`pdfSylTab_${subj}`);
+        const cntEl = document.getElementById(`pdfSylCount_${subj}`);
+        if (tabBtn) tabBtn.classList.toggle('active', subj === activeTab);
+        if (cntEl) cntEl.textContent = scope[subj].length > 0 ? `(${scope[subj].length})` : '';
+    });
+    requestAnimationFrame(() => updateAllSegmentedGliders());
+
+    const grid = document.getElementById('pdfSyllabusChipGrid');
+    if (grid) {
+        const allChaps = getCanonicalChaptersForSubject(activeTab);
+        const selSet = new Set(scope[activeTab]);
+        const filtered = allChaps.filter(ch => !filterTxt || ch.toLowerCase().includes(filterTxt));
+        grid.innerHTML = filtered.length === 0
+            ? `<div class="text-[11px] m3-text-muted italic px-1 py-1">No matching chapters in ${activeTab}</div>`
+            : filtered.map(ch => {
+                const isSel = selSet.has(ch);
+                const safeCh = ch.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                return `
+                    <button type="button" onclick="window.app.togglePdfSyllabusChapter('${activeTab}', '${safeCh}')" class="syl-chip ${isSel ? 'is-selected' : ''}">
+                        ${isSel ? `<i class="ph-bold ph-check text-[10px]"></i>` : ''}
+                        <span>${ch}</span>
+                    </button>
+                `;
+            }).join('');
+    }
+
+    const strip = document.getElementById('pdfSyllabusSelectedStrip');
+    if (strip) {
+        if (total === 0) {
+            strip.classList.add('hidden');
+            strip.classList.remove('flex');
+            strip.innerHTML = '';
+        } else {
+            strip.classList.remove('hidden');
+            strip.classList.add('flex');
+            const badges = [];
+            for (const [subj, shortTag] of [['Physics', 'P'], ['Chemistry', 'C'], ['Mathematics', 'M']]) {
+                for (const ch of scope[subj]) {
+                    const safeCh = ch.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    badges.push(`
+                        <button type="button" onclick="window.app.togglePdfSyllabusChapter('${subj}', '${safeCh}')" class="syl-selected-pill" title="Remove ${ch}">
+                            <span class="opacity-70">${shortTag}:</span>
+                            <span>${ch}</span>
+                            <i class="ph-bold ph-x text-[9px] ml-0.5"></i>
+                        </button>
+                    `);
+                }
+            }
+            strip.innerHTML = badges.join('');
+        }
+    }
+}
+
 async function onUnifiedFileSelected(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2477,6 +2594,7 @@ async function onUnifiedFileSelected(e) {
             document.getElementById('endPageInput').value = state.pdfDoc.numPages;
             document.getElementById('startExtractBtn').disabled = false;
             document.getElementById('startExtractBtnLbl').textContent = 'Extract Questions';
+            resetPdfSyllabusScope();
             toast(`Loaded PDF (${state.pdfDoc.numPages} pages)`, 'success');
             if (document.getElementById('pdfUseLocalAiBordersChk')?.checked) {
                 window.app.refreshLocalAiBorderStatus(false);
@@ -2542,12 +2660,12 @@ function cleanQuestionTextOnly(rawText) {
     for (const rawLine of lines) {
         const line = rawLine.trim();
         if (!line) continue;
-        const tokens = line.split(/\s+/);
-        const proseWords = tokens.filter(t => /[a-zA-Z]{3,}/.test(t)).length;
-        const isOptionLine = /^\(?[A-D1-4]\)?[\.\)]/i.test(line);
-        const isQuestionStart = /^(?:Q\.?\s*)?\d+/i.test(line);
+        // Skip pure lone punctuation or bare page numbers
+        if (/^[\W_]+$/.test(line) || /^\d{1,2}$/.test(line)) continue;
+        const hasLetters = /[a-zA-Z]/.test(line);
+        const hasSciFormula = /(?:=|->|⇌|⇄|Δ|∆|μ|µ|ω|λ|θ|π|√|\^|\/|\b(?:pH|pKa|pKb|Ksp|Kp|Kc|SN1|SN2|E1|E2|SHM|COM|IUPAC|VSEPR|CFSE|GI|OI|POS|COS|CH3|CH2|C6H6|COOH|CHO|OH|NH2|H2O|HCl|H2SO4|NaOH|KMnO4|O3|Br2|HBr|N\/m|m\/s|kJ|mol|eV|Hz|dB)\b)/i.test(line);
 
-        if (proseWords >= 2 || isOptionLine || isQuestionStart) {
+        if (hasLetters || hasSciFormula) {
             cleanLines.push(line);
         }
     }
@@ -2665,9 +2783,11 @@ function updateCloudStatusUI(status = 'idle', detail = '') {
         icon.style.color = 'var(--md-primary)';
         txt.textContent = `${state.questions.length}`;
         if (infoEl) {
+            const lStats = (window.JEELocalChapterEngine || window.JEELocalVisionEngine)?.getLearningStats?.();
+            const lNote = lStats?.totalCorrections ? ` • Learned: ${lStats.totalCorrections} rules` : '';
             infoEl.textContent = lastSync
-                ? `Last Cloud Sync: ${lastSync} • Gist ID: ${DEFAULT_GIST_ID}`
-                : `Linked Gist ID: ${DEFAULT_GIST_ID}`;
+                ? `Last Cloud Sync: ${lastSync}${lNote} • Gist ID: ${DEFAULT_GIST_ID}`
+                : `Linked Gist ID: ${DEFAULT_GIST_ID}${lNote}`;
         }
     }
 }
@@ -2743,6 +2863,64 @@ function scheduleCloudAutoSync(skipFullRender = false, allowEmptyPush = false) {
 }
 
 const sanitizePaperFilename = (p) => `jee_vault_paper_${String(p || 'Default_Paper').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 45) || 'Default'}.json`;
+const LEARNING_MEMORY_GIST_FILE = 'jee_chapter_learning_memory.json';
+
+async function syncLearningMemoryFromGistFiles(gistFiles) {
+    const eng = window.JEELocalChapterEngine || window.JEELocalVisionEngine;
+    if (!eng || typeof eng.mergeLearningMemory !== 'function') {
+        return { totalCorrections: 0, chaptersTrained: 0, localHadNewer: false, remoteHadNewer: false };
+    }
+    const fileObj = gistFiles?.[LEARNING_MEMORY_GIST_FILE];
+    if (!fileObj) {
+        const localStats = typeof eng.getLearningStats === 'function' ? eng.getLearningStats() : { totalCorrections: 0, chaptersTrained: 0 };
+        return {
+            totalCorrections: localStats.totalCorrections || 0,
+            chaptersTrained: localStats.chaptersTrained || 0,
+            localHadNewer: (localStats.totalCorrections || 0) > 0,
+            remoteHadNewer: false
+        };
+    }
+    try {
+        let rawJson = fileObj.content;
+        if (fileObj.truncated && fileObj.raw_url) {
+            rawJson = await (await fetch(fileObj.raw_url, { cache: 'no-store' })).text();
+        }
+        if (rawJson) {
+            const parsed = JSON.parse(rawJson);
+            return eng.mergeLearningMemory(parsed);
+        }
+    } catch (e) {
+        console.warn('Could not parse cloud learning memory:', e);
+    }
+    return eng.mergeLearningMemory(null);
+}
+
+async function refreshLearningMemoryFromCloudQuietly(timeoutMs = 2500) {
+    const eng = window.JEELocalChapterEngine || window.JEELocalVisionEngine;
+    if (!eng || typeof eng.mergeLearningMemory !== 'function') return null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const gistId = getGithubGistId();
+        const token = getGithubToken();
+        const headers = { 'Accept': 'application/vnd.github+json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(`https://api.github.com/gists/${gistId}?t=${Date.now()}`, {
+            headers,
+            cache: 'no-store',
+            signal: controller.signal
+        });
+        if (!res.ok) return null;
+        const gistData = await res.json();
+        return await syncLearningMemoryFromGistFiles(gistData.files);
+    } catch (_) {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
 
 async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
     const tokenInp = document.getElementById('githubTokenInput');
@@ -2797,14 +2975,27 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
         }
 
         const gistId = getGithubGistId();
-        const checkRes = await fetch(`https://api.github.com/gists/${gistId}`, {
-            headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/vnd.github+json' }
+        const checkRes = await fetch(`https://api.github.com/gists/${gistId}?t=${Date.now()}`, {
+            headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/vnd.github+json' },
+            cache: 'no-store'
         });
         if (checkRes.ok) {
             const existingGist = await checkRes.json();
+            // Merge cloud learning memory into localStorage BEFORE pushing so no other device's corrections are ever overwritten
+            await syncLearningMemoryFromGistFiles(existingGist.files);
             Object.keys(existingGist.files || {}).forEach(oldFile => {
                 if (oldFile.startsWith('jee_vault_paper_') && !filesPayload[oldFile]) filesPayload[oldFile] = null;
             });
+        }
+
+        const chapEng = window.JEELocalChapterEngine || window.JEELocalVisionEngine;
+        if (chapEng && typeof chapEng.exportLearningMemory === 'function') {
+            const memPayload = chapEng.exportLearningMemory();
+            if ((memPayload.totalDocs || 0) > 0) {
+                filesPayload[LEARNING_MEMORY_GIST_FILE] = {
+                    content: JSON.stringify(memPayload)
+                };
+            }
         }
 
         const res = await fetch(`https://api.github.com/gists/${gistId}`, {
@@ -2823,7 +3014,11 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         updateCloudStatusUI('idle');
-        if (manualNotify) toast(`Synced ${state.questions.length} questions & rough work to GitHub Secret Gist!`, 'success');
+        if (manualNotify) {
+            const lStats = (window.JEELocalChapterEngine || window.JEELocalVisionEngine)?.getLearningStats?.();
+            const lNote = lStats?.totalCorrections ? ` + ${lStats.totalCorrections} learned chapter rules` : '';
+            toast(`Synced ${state.questions.length} questions${lNote} to GitHub Cloud!`, 'success');
+        }
     } catch (err) {
         updateCloudStatusUI('error', err.message);
         if (manualNotify) toast(`Cloud Push failed: ${err.message}`, 'warn');
@@ -2857,6 +3052,7 @@ async function pullFromCloudGist(manualNotify = false) {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const gistData = await res.json();
+        const memSyncRes = await syncLearningMemoryFromGistFiles(gistData.files);
         const manifestContent = gistData.files?.['jee_vault_manifest.json']?.content;
         if (manifestContent) {
             try {
@@ -2902,8 +3098,11 @@ async function pullFromCloudGist(manualNotify = false) {
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         await runSynchronizedCloudPortalReveal();
 
-        if (manualNotify) toast(`Pulled ${state.questions.length} questions from GitHub Cloud!`, 'success');
-        if (anyMissingUid && token) scheduleCloudAutoSync(true);
+        if (manualNotify) {
+            const memNote = memSyncRes?.totalCorrections ? ` & ${memSyncRes.totalCorrections} learned chapter rules` : '';
+            toast(`Pulled ${state.questions.length} questions${memNote} from GitHub Cloud!`, 'success');
+        }
+        if ((anyMissingUid || memSyncRes?.localHadNewer) && token) scheduleCloudAutoSync(true);
         checkAndOpenQuestionFromUrlHash();
         runBackgroundLocalOcrForExistingQuestions(false);
     } catch (err) {
@@ -2916,10 +3115,13 @@ async function pullFromCloudGist(manualNotify = false) {
 
 function exportBackupJson() {
     if (state.questions.length === 0) return toast('No questions in Cloud Vault to export yet!', 'warn');
+    const chapEng = window.JEELocalChapterEngine || window.JEELocalVisionEngine;
+    const chapterLearningMemory = chapEng?.exportLearningMemory ? chapEng.exportLearningMemory() : null;
     const blob = new Blob([JSON.stringify({
         app: 'Material 3 Question Vault',
         exportedAt: new Date().toISOString(),
         count: state.questions.length,
+        chapterLearningMemory,
         questions: state.questions
     }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2938,6 +3140,9 @@ async function importBackupJson(event) {
     if (!file) return;
     try {
         const parsed = JSON.parse(await file.text());
+        if (parsed && !Array.isArray(parsed) && parsed.chapterLearningMemory) {
+            (window.JEELocalChapterEngine || window.JEELocalVisionEngine)?.mergeLearningMemory?.(parsed.chapterLearningMemory);
+        }
         const records = Array.isArray(parsed) ? parsed : (parsed.questions || []);
         if (!records.length) return toast('Invalid or empty backup JSON file', 'warn');
         state.questions.push(...records.map(r => ({
@@ -3363,9 +3568,9 @@ async function startPdfExtraction() {
     let prevQuestion = null;
     let extractedCount = 0;
 
-    // Live cross-page priors, section subject lock & empirical chapter consensus
+    // Live cross-page section subject lock, optional user syllabus scope & high-threshold consensus
+    const activeAllowedChapters = getActivePdfSyllabusScope();
     let liveWorksheetPrior = null;
-    const liveSubjectPriors = {};
     const sessionChapterCounts = {};
     let runningSectionSubject = (defaultSubj !== 'AUTO' ? defaultSubj : null) ||
         (window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(paperName) || null);
@@ -3382,6 +3587,20 @@ async function startPdfExtraction() {
         await renderQuickLivePreviewPage(state.pdfDoc, startP, previewCanvas, previewCtx);
         showExtractPageSweepOverlay(`Page ${startP}: Preparing Live Scan...`);
         appendExtractLog(`⚡ Starting Live Page-by-Page Extraction (Local Engine v${engine.version}, Pages ${startP}–${endP})...`, 'info');
+        const cloudMemRes = await refreshLearningMemoryFromCloudQuietly(2500);
+        const memStatsNow = (window.JEELocalChapterEngine || window.JEELocalVisionEngine)?.getLearningStats?.();
+        if (cloudMemRes?.remoteHadNewer) {
+            appendExtractLog(`🧠 Synced latest cloud learning memory (${cloudMemRes.totalCorrections} rules across ${cloudMemRes.chaptersTrained} chapters)`, 'success');
+        } else if (memStatsNow?.totalCorrections > 0) {
+            appendExtractLog(`🧠 Active learned chapter memory: ${memStatsNow.totalCorrections} rules (${memStatsNow.chaptersTrained} chapters)`, 'info');
+        }
+        if (activeAllowedChapters) {
+            const scopeDesc = ['Physics', 'Chemistry', 'Mathematics']
+                .filter(s => activeAllowedChapters[s]?.length > 0)
+                .map(s => `${s}: ${activeAllowedChapters[s].length} ch`)
+                .join(' • ');
+            appendExtractLog(`🎯 Test Syllabus Scope active (${scopeDesc})`, 'success');
+        }
 
         // Optional Native Local AI Border Server Connection (checked once up front while Page 1 is visible)
         let localAiBordersReady = false;
@@ -3459,6 +3678,7 @@ async function startPdfExtraction() {
                 renderScale: 2.2,
                 enableAnswerKeyCutoff: true,
                 enableAnswerKeyParsing: false,
+                allowedChapters: activeAllowedChapters,
                 abortSignal: state.extractionAbortController.signal,
                 onProgress: (info) => {
                     const subPct = Math.max(5, Math.min(98, Math.round(pageBasePct + ((info.percent || 0) / 100) * (pageSpanPct * 0.25))));
@@ -3474,10 +3694,7 @@ async function startPdfExtraction() {
 
             if (pageAnalysis.detectedWorksheetPrior && !liveWorksheetPrior) {
                 liveWorksheetPrior = pageAnalysis.detectedWorksheetPrior;
-                appendExtractLog(`📘 Detected worksheet prior: ${liveWorksheetPrior.subject} • ${liveWorksheetPrior.chapter}`, 'success');
-            }
-            if (pageAnalysis.subjectPriors) {
-                Object.assign(liveSubjectPriors, pageAnalysis.subjectPriors);
+                appendExtractLog(`📘 Paper title chapter prior: ${liveWorksheetPrior.subject} • ${liveWorksheetPrior.chapter}`, 'success');
             }
 
             const pageInfo = (pageAnalysis.pages || [])[0];
@@ -3749,10 +3966,15 @@ async function startPdfExtraction() {
 
                 const ocrStepStart = performance.now();
                 let fullQuestionText = b.ocrText || '';
-                if (fullQuestionText.length < 18) {
+                const meaningfulWordCount = (fullQuestionText.match(/[a-zA-Z]{3,}/g) || []).length;
+                if (fullQuestionText.length < 48 || meaningfulWordCount < 7) {
                     const tessText = await recognizeImageTextWithTesseract(cropRes.canvas);
-                    if (tessText.length > fullQuestionText.length) fullQuestionText = tessText;
-                    appendExtractLog(`🔤 ${displayQTag}: Tesseract OCR read ${fullQuestionText.length} chars`, 'info');
+                    if (tessText) {
+                        fullQuestionText = fullQuestionText
+                            ? cleanQuestionTextOnly(`${fullQuestionText} ${tessText}`)
+                            : tessText;
+                    }
+                    appendExtractLog(`🔤 ${displayQTag}: Hybrid/Tesseract OCR read ${fullQuestionText.length} chars`, 'info');
                 } else {
                     appendExtractLog(`🔤 ${displayQTag}: Vector OCR read ${fullQuestionText.length} chars`, 'info');
                 }
@@ -3777,9 +3999,7 @@ async function startPdfExtraction() {
                 let chapterConfidence = typeof b.chapterConfidence === 'number' ? b.chapterConfidence : 0.78;
                 let chapterReasoning = b.chapterReasoning || '';
                 const lockedSubj = b.subjectOverride || (defaultSubj !== 'AUTO' ? defaultSubj : null) || runningSectionSubject;
-                const subjectPrior = (lockedSubj && liveSubjectPriors[lockedSubj])
-                    ? liveSubjectPriors[lockedSubj]
-                    : (liveWorksheetPrior || null);
+                const subjectPrior = liveWorksheetPrior || null;
 
                 if (!usedManualThisPage && typeof engine.classifyQuestion === 'function') {
                     const reClass = engine.classifyQuestion(combinedOcrText, {
@@ -3789,7 +4009,8 @@ async function startPdfExtraction() {
                         defaultSubject: defaultSubj,
                         runningSectionSubject,
                         documentPrior: subjectPrior,
-                        sessionChapterCounts
+                        sessionChapterCounts,
+                        allowedChapters: activeAllowedChapters
                     });
                     finalSubject = reClass.subject;
                     finalChapter = reClass.chapter;
@@ -3857,7 +4078,9 @@ async function startPdfExtraction() {
                         pageHeader: b.pageHeader || '',
                         subjectOverride: prevQuestion._subjectOverride || prevQuestion.subject,
                         defaultSubject: defaultSubj,
-                        documentPrior: subjectPrior
+                        runningSectionSubject,
+                        documentPrior: subjectPrior,
+                        allowedChapters: activeAllowedChapters
                     });
                     prevQuestion.subject = postStitchClass.subject;
                     prevQuestion.chapter = postStitchClass.chapter;
@@ -3921,7 +4144,8 @@ async function startPdfExtraction() {
                         aiBorderVerified: Boolean(b.aiBorderVerified),
                         borderNote: b.aiBorderNote || (aiBatchSummary.offlineReason ? `Local v3.0 (AI offline: ${aiBatchSummary.offlineReason.slice(0, 65)})` : pageBorderNote),
                         chapterReasoning,
-                        subjectPrior
+                        subjectPrior,
+                        allowedChapters: activeAllowedChapters
                     }
                 };
 
@@ -3971,7 +4195,7 @@ async function startPdfExtraction() {
 
         // Strip transient helper fields before saving & syncing to Cloud Gist
         const cleanBatch = finalBatchToSave.map(q => {
-            const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, ...cleanQ } = q;
+            const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, ...cleanQ } = q;
             return cleanQ;
         });
 
@@ -6828,6 +7052,7 @@ function openBatchReviewModal(batchQuestions, pageCanvasMap, aiSummary = null) {
         brState.questions = batchQuestions.map(q => ({
             ...q,
             _skipInReview: false,
+            _origSubject: q.subject,
             _origChapter: q.chapter,
             _origSourceSlices: (q._sourceSlices || []).map(s => ({ ...s }))
         }));
@@ -7328,7 +7553,8 @@ window.app = {
             const res = engine.classifyQuestion(q.ocrText || '', {
                 paperName: q.paperName || '',
                 subjectOverride: q.subject,
-                documentPrior: q._reviewMeta?.subjectPrior || null
+                documentPrior: q._reviewMeta?.subjectPrior || null,
+                allowedChapters: q._reviewMeta?.allowedChapters || null
             });
             q.subject = res.subject;
             q.chapter = res.chapter;
@@ -7350,11 +7576,19 @@ window.app = {
         const kept = brState.questions.filter(q => !q._skipInReview);
 
         if (action === 'CONFIRM' && window.JEELocalVisionEngine?.learnCorrection) {
+            let learnedCount = 0;
             for (const q of kept) {
-                if (q._origChapter && q._origChapter !== q.chapter) {
-                    const txt = `${q.ocrText || ''} ${q.firstLineSnippet || ''}`.trim();
-                    if (txt) window.JEELocalVisionEngine.learnCorrection(txt, q.subject, q.chapter);
+                const changedChap = q._origChapter && q._origChapter !== q.chapter;
+                const changedSubj = q._origSubject && q._origSubject !== q.subject;
+                if (changedChap || changedSubj) {
+                    const txt = `${q.ocrText || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`.trim();
+                    if (txt && window.JEELocalVisionEngine.learnCorrection(txt, q.subject, q.chapter, q._origSubject, q._origChapter)) {
+                        learnedCount++;
+                    }
                 }
+            }
+            if (learnedCount > 0) {
+                toast(`Learned ${learnedCount} chapter correction${learnedCount === 1 ? '' : 's'} into local memory ✓`, 'info');
             }
         }
 
@@ -7378,6 +7612,41 @@ window.app = {
         const mid = Math.round((ys[bestIdx] + ys[bestIdx + 1]) / 2);
         ys.splice(bestIdx + 1, 0, mid);
         mcRenderOverlayAndSidebar();
+    },
+    togglePdfSyllabusPicker() {
+        state.pdfSyllabusOpen = !state.pdfSyllabusOpen;
+        const body = document.getElementById('pdfSyllabusBody');
+        const caret = document.getElementById('pdfSyllabusCaretIcon');
+        if (body) body.classList.toggle('hidden', !state.pdfSyllabusOpen);
+        if (caret) caret.style.transform = state.pdfSyllabusOpen ? 'rotate(180deg)' : '';
+        if (state.pdfSyllabusOpen) renderPdfSyllabusPickerUI();
+    },
+    setPdfSyllabusTab(subj) {
+        if (!['Physics', 'Chemistry', 'Mathematics'].includes(subj)) return;
+        state.pdfSyllabusActiveTab = subj;
+        const inp = document.getElementById('pdfSyllabusSearchInput');
+        if (inp) inp.value = '';
+        renderPdfSyllabusPickerUI();
+    },
+    togglePdfSyllabusChapter(subj, chap) {
+        if (!state.pdfSyllabusScope[subj]) state.pdfSyllabusScope[subj] = [];
+        const arr = state.pdfSyllabusScope[subj];
+        const idx = arr.indexOf(chap);
+        if (idx >= 0) arr.splice(idx, 1);
+        else arr.push(chap);
+        renderPdfSyllabusPickerUI();
+    },
+    clearPdfSyllabusSubject() {
+        const subj = state.pdfSyllabusActiveTab || 'Physics';
+        state.pdfSyllabusScope[subj] = [];
+        renderPdfSyllabusPickerUI();
+    },
+    clearPdfSyllabusAll() {
+        state.pdfSyllabusScope = { Physics: [], Chemistry: [], Mathematics: [] };
+        renderPdfSyllabusPickerUI();
+    },
+    renderPdfSyllabusPicker() {
+        renderPdfSyllabusPickerUI();
     },
     openPdfDefaultSubjectMenu(anchorEl) {
         const opts = [
@@ -8634,11 +8903,15 @@ window.app = {
     updateQField(id, field, val) {
         const q = state.questions.find(i => i.id === Number(id));
         if (!q) return;
+        const prevSubj = q.subject;
+        const prevChap = q.chapter;
         q[field] = val;
         if (field === 'subject') q.chapter = JEE_CHAPTERS[val]?.[0] || 'General';
         if ((field === 'chapter' || field === 'subject') && window.JEELocalVisionEngine?.learnCorrection) {
             const sampleText = `${q.ocrText || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`.trim();
-            if (sampleText) window.JEELocalVisionEngine.learnCorrection(sampleText, q.subject, q.chapter);
+            if (sampleText && (prevSubj !== q.subject || prevChap !== q.chapter)) {
+                window.JEELocalVisionEngine.learnCorrection(sampleText, q.subject, q.chapter, prevSubj, prevChap);
+            }
         }
 
         const stillMatches = getFiltered().some(item => item.id === q.id);
