@@ -2,36 +2,38 @@
  * ============================================================================
  * JEE Local Chapter Intelligence Engine (Zero-AI, 100% Offline, Instant)
  * File Name for GitHub: local-chapter-engine.js
- * Version: 5.0.0
+ * Version: 5.2.0
  * ============================================================================
  * Automatically upgrades window.JEELocalVisionEngine.classifyQuestion,
  * learnCorrection, and analyzeDocument chapter tagging while leaving all
- * PDF geometry, 2D border snapping, and cross-page stitching untouched!
+ * PDF geometry, 2D border snapping, and cross-page stitching untouched.
  *
- * Key v5.0 Breakthroughs for Physics, Chemistry & Mathematics:
- *  1. Zero-Duplicate Canonical Chapter Pool:
- *     Eliminates vote-splitting between granular Class 11 chapters and legacy
- *     omnibus aliases (e.g. "Simple Harmonic Motion" vs "Oscillations & Waves").
- *  2. Case-Sensitive Scientific + Unicode OCR Normalizer:
- *     Normalizes H₂SO₄ -> H2SO4, ∆H -> delta H, µ -> mu, ω -> omega, m s⁻² -> m/s2,
- *     while preserving chemical case (CO vs Co, pH, Ksp, Kp, Kc, SN1, E2).
- *  3. Goal-Clause Weighting (The "What Is Asked?" Signal):
- *     Extracts the asking clause ("Find...", "Calculate...", "Order of...") and
- *     applies a 1.6x boost so background setup (e.g. friction in an SHM problem)
- *     cannot hijack the true chapter.
- *  4. 4-Channel Evidence + 50+ JEE Faculty Disambiguation Rules:
- *     Combines Tier-1 diagnostic smoking guns, Tier-2 conceptual/unit/formula/
- *     reagent patterns, Tier-3 capped context cues, and cross-chapter interaction
- *     rules (Physics vs Chem Thermo, SHM vs NLM vs WPE, GOC-I vs GOC-II vs Stereo
- *     vs Hydrocarbons, Ionic vs Chemical Eq, Mole vs Equivalent vs Redox, etc.).
- *  5. Live Section-Header & Adaptive Sheet/Test Coherence + Local Naive Bayes:
- *     Learns permanently from every manual correction in localStorage.
+ * Key v5.1.0 Upgrades:
+ *  1. Optional Subject-Wise Test Syllabus Scope (`allowedChapters`):
+ *     Hard-restricts classification per subject to only the chapters present
+ *     in the uploaded test paper (leaves any unselected subject unrestricted).
+ *  2. Zero Single-Page Prior Poisoning:
+ *     Fixes the v5.0 bug where 2 Mole Concept / WPE questions on Page 1
+ *     poisoned Stereochemistry / SHM on subsequent pages with +8.2 fake prior.
+ *  3. Deep Stereochemistry, SHM vs WPE, Organic & Mechanics Overhaul:
+ *     - Full Stereochemistry lexicon (enantiomers, diastereomers, meso, dl,
+ *       chiral/achiral, R/S, E/Z, CIP, POS/COS/AOS, Newman/Fischer/chair,
+ *       gauche/anti/eclipsed/staggered, GI/OI, isomer counting, DBE, etc.)
+ *     - Full SHM vs WPE separation (spring + KE/PE/v_max/a_max/mean/extreme/
+ *       phase/amplitude/pendulum/U-tube stays SHM; WPE only wins when zero
+ *       SHM/oscillation signals exist)
+ *     - Smart domain-aware fallback (never dumps organic/stereochemistry into
+ *       Mole Concept or mechanics into Basic Mathematics!)
+ *  4. Contrastive Self-Learning Memory (Positive + Mistake Penalty):
+ *     Learns from every edit in Review Studio AND on main feed cards, storing
+ *     scientific unigrams (including 2-char tokens like pH, Kp, GI, OI, dl,
+ *     R/S, E/Z), bigrams, chemical formulas, AND negative mistake penalties!
  * ============================================================================
  */
 (function (globalScope) {
     'use strict';
 
-    const VERSION = '5.0.0';
+    const VERSION = '5.2.0';
     const NB_STORAGE_KEY = 'jee_local_chapter_nb_v5';
 
     // Exact canonical chapter strings matching app.js JEE_CHAPTERS (Zero duplicates!)
@@ -129,7 +131,6 @@
         ]
     };
 
-    // Map legacy omnibus chapter names cleanly into canonical chapters
     const LEGACY_ALIAS_MAP = {
         'Physics::Kinematics': 'Rectilinear Motion',
         'Physics::Laws of Motion & Friction': "Newton's Laws of Motion",
@@ -153,8 +154,7 @@
 
     function canonicalizeChapter(subject, chapter) {
         if (!subject || !chapter) return chapter;
-        const key = `${subject}::${chapter}`;
-        return LEGACY_ALIAS_MAP[key] || chapter;
+        return LEGACY_ALIAS_MAP[`${subject}::${chapter}`] || chapter;
     }
 
     // ========================================================================
@@ -181,13 +181,10 @@
         let s = String(rawInput || '');
         if (!s) return { raw: '', cased: '', lower: '', goalCased: '', goalLower: '' };
 
-        // Convert unicode sub/superscripts
         s = s.replace(/[₀-₉₊₋]/g, ch => SUB_MAP[ch] || ch);
         s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻]/g, ch => SUP_MAP[ch] || ch);
-        // Convert greek & scientific symbols
         s = s.replace(/[Δ∆δμµωΩλεϵρητσθφϕαβγπ°Å×÷−–—≥≤≠≈∝→⇌⇄↔∫∑∞√]/g, ch => GREEK_MAP[ch] || ch);
 
-        // Fix common OCR / PDF.js spacing splits in scientific tokens
         s = s
             .replace(/\bp\s+H\b/g, 'pH')
             .replace(/\bp\s+OH\b/g, 'pOH')
@@ -204,8 +201,8 @@
             .replace(/\bE\s*1\s*cb\b/gi, 'E1cb')
             .replace(/\bI\s*U\s*P\s*A\s*C\b/gi, 'IUPAC')
             .replace(/\bV\s*S\s*E\s*P\s*R\b/gi, 'VSEPR')
-            .replace(/\bS\s*H\s*M\b/g, 'SHM')
-            .replace(/\bC\s*O\s*M\b/g, 'COM')
+            .replace(/\bS\s*\.?\s*H\s*\.?\s*M\s*\.?\b/g, 'SHM')
+            .replace(/\bC\s*\.?\s*O\s*\.?\s*M\s*\.?\b/g, 'COM')
             .replace(/\bE\s*M\s*F\b/gi, 'emf')
             .replace(/\bk\s*J\s*\/\s*mol/gi, 'kJ/mol')
             .replace(/\bk\s*cal\s*\/\s*mol/gi, 'kcal/mol')
@@ -227,9 +224,8 @@
 
         const lower = s.toLowerCase();
 
-        // Extract Goal / Asking Clause ("Find...", "Calculate...", "What is...", final sentence)
         const goalParts = [];
-        const askRx = /(?:find|calculate|determine|compute|evaluate|obtain|what\s+is|what\s+are|which\s+of\s+the\s+following|arrange|correct\s+order|decreasing\s+order|increasing\s+order|major\s+product|the\s+ratio\s+of|the\s+value\s+of|iupac\s+name|how\s+many|minimum\s+value|maximum\s+value|maximum\s+amplitude|time\s+period\s+of)[^.?!]{0,220}/gi;
+        const askRx = /(?:find|calculate|determine|compute|evaluate|obtain|what\s+is|what\s+are|which\s+of\s+the\s+following|arrange|correct\s+order|decreasing\s+order|increasing\s+order|major\s+product|the\s+ratio\s+of|the\s+value\s+of|iupac\s+name|how\s+many|minimum\s+value|maximum\s+value|maximum\s+amplitude|time\s+period\s+of|identify\s+the|relationship\s+between|total\s+number\s+of)[^.?!]{0,220}/gi;
         let m;
         while ((m = askRx.exec(s)) !== null) {
             goalParts.push(m[0]);
@@ -245,7 +241,7 @@
     }
 
     // ========================================================================
-    // 2. SECTION HEADER & SUBJECT DETECTOR (Physics vs Chemistry vs Maths)
+    // 2. SECTION HEADER & SUBJECT DETECTOR
     // ========================================================================
     function detectExplicitSectionSubject(headerText) {
         const h = String(headerText || '').toUpperCase();
@@ -258,12 +254,7 @@
     }
 
     // ========================================================================
-    // 3. COMPREHENSIVE JEE SYLLABUS KNOWLEDGE BASE
-    //    Each chapter has:
-    //      t1: Tier-1 Diagnostic Smoking Guns (weight 7.0, case-insensitive unless RegExp has no 'i')
-    //      t2: Tier-2 Strong Concepts, Formulas, Units, Reagents (weight 3.4)
-    //      t3: Tier-3 Supporting Context Words (weight 1.2, capped at 3.6 total)
-    //      hdr: Filename / Page-Header Aliases (weight 8.5 when found in paperName/pageHeader)
+    // 3. COMPREHENSIVE JEE SYLLABUS KNOWLEDGE BASE (85 Canonical Chapters)
     // ========================================================================
     const CHAPTER_KB = {
         // ====================================================================
@@ -319,14 +310,14 @@
         },
         "Physics::Work, Power and Energy": {
             hdr: [/work.*power.*energy/i, /work.*energy/i, /\bwpe\b/i],
-            t1: [/work\s*-?\s*energy\s*theorem/i, /conservative\s*force/i, /non\s*-?\s*conservative\s*force/i, /potential\s*energy\s*(?:function|curve|graph)/i, /u\s*\(\s*x\s*\)\s*=/i, /stable\s*equilibrium.*unstable/i, /vertical\s*circle/i, /vertical\s*circular\s*motion/i, /complete\s*the\s*vertical\s*circle/i, /string\s*(?:becomes?|goes?)\s*slack/i, /maximum\s*(?:compression|elongation|extension)\s*(?:of|in)\s*(?:the\s*)?spring/i, /work\s*done\s*by\s*(?:the\s*)?(?:force|gravity|friction|spring|tension|normal)/i, /conservation\s*of\s*mechanical\s*energy/i, /instantaneous\s*power/i, /average\s*power/i],
+            t1: [/work\s*-?\s*energy\s*theorem/i, /conservative\s*force/i, /non\s*-?\s*conservative\s*force/i, /potential\s*energy\s*(?:function|curve|graph)/i, /u\s*\(\s*x\s*\)\s*=/i, /stable\s*equilibrium.*unstable/i, /vertical\s*circle/i, /vertical\s*circular\s*motion/i, /complete\s*the\s*vertical\s*circle/i, /string\s*(?:becomes?|goes?)\s*slack/i, /maximum\s*(?:compression|elongation|extension)\s*(?:of|in)\s*(?:the\s*)?spring/i, /work\s*done\s*by\s*(?:the\s*)?(?:force|gravity|friction|spring|tension|normal)/i, /conservation\s*of\s*mechanical\s*energy/i, /instantaneous\s*power/i, /average\s*power/i, /looping\s*the\s*loop/i],
             t2: [/kinetic\s*energy/i, /potential\s*energy/i, /mechanical\s*energy/i, /spring\s*potential/i, /1\/2\s*k\s*x\s*2/i, /dU\/dx/i, /F\s*=\s*-?\s*dU/i, /power\s*delivered/i, /horse\s*power/i, /\bwatt\b/i, /\bjoule\b/i, /efficiency\s*of\s*(?:pump|motor|crane)/i, /water\s*pump/i, /chain\s*hanging\s*over.*table/i, /leaves?\s*(?:the\s*)?(?:hemisphere|sphere|track)/i],
-            t3: [/work\s*done/i, /energy/i, /power/i, /spring/i, /compression/i]
+            t3: [/work\s*done/i, /energy/i, /power/i, /compression/i]
         },
         "Physics::COM, Momentum and Collision": {
             hdr: [/center\s*of\s*mass/i, /centre\s*of\s*mass/i, /\bcom\b/i, /collision/i, /momentum/i],
             t1: [/cent(?:er|re)\s*of\s*mass/i, /coefficient\s*of\s*restitution/i, /head\s*-?\s*on\s*(?:elastic|inelastic)?\s*collision/i, /oblique\s*collision/i, /elastic\s*collision/i, /inelastic\s*collision/i, /perfectly\s*inelastic/i, /conservation\s*of\s*linear\s*momentum/i, /recoil\s*(?:velocity|speed)\s*of\s*(?:gun|cannon|wedge|plank)/i, /bullet.*(?:embedded|pierces?|wooden\s*block|ballistic\s*pendulum)/i, /ballistic\s*pendulum/i, /variable\s*mass/i, /rocket\s*propulsion/i, /thrust\s*on\s*(?:the\s*)?rocket/i, /explodes?\s*into\s*(?:two|three|\d)\s*(?:fragments?|pieces?)/i, /impulse\s*-?\s*momentum/i, /cavity\s*is\s*(?:cut|removed)/i],
-            t2: [/linear\s*momentum/i, /collides?\s*(?:with|elastically|inelastically)/i, /rebounds?\s*(?:from|to\s*a\s*height)/i, /bounces?\s*(?:repeatedly|from\s*floor)/i, /impulse\s*(?:imparted|applied|exerted)/i, /man\s*walks?\s*on\s*(?:a\s*)?(?:plank|boat|trolley)/i, /shift\s*in\s*(?:the\s*)?(?:plank|boat|com)/i, /fragments?/i, /sand\s*drops?\s*on.*conveyor/i, /reduced\s*mass/i],
+            t2: [/linear\s*momentum/i, /collides?\s*(?:with|elastically|inelastically)/i, /rebounds?\s*(?:from|to\s*a\s*height)/i, /bounces?\s*(?:repeatedly|from\s*floor)/i, /impulse\s*(?:imparted|applied|exerted)/i, /man\s*walks?\s*on\s*(?:a\s*)?(?:plank|boat|trolley)/i, /shift\s*in\s*(?:the\s*)?(?:plank|boat|wedge|com)/i, /fragments?/i, /sand\s*drops?\s*on.*conveyor/i, /reduced\s*mass/i],
             t3: [/collision/i, /momentum/i, /impulse/i, /recoil/i, /bullet/i, /shell/i]
         },
         "Physics::Rigid Body Mechanics": {
@@ -385,9 +376,34 @@
         },
         "Physics::Simple Harmonic Motion": {
             hdr: [/simple\s*harmonic/i, /\bshm\b/i, /oscillation/i],
-            t1: [/simple\s*harmonic\s*motion/i, /\bS\.?H\.?M\.?\b/, /simple\s*harmonic\s*oscillator/i, /maximum\s*amplitude\s*(?:\([^)]*\)\s*)?of\s*oscillation/i, /amplitude\s*of\s*(?:the\s*)?(?:oscillation|shm)/i, /time\s*period\s*of\s*(?:small\s*)?oscillation/i, /frequency\s*of\s*(?:small\s*)?oscillation/i, /angular\s*frequency\s*of\s*(?:small\s*)?oscillation/i, /simple\s*pendulum/i, /compound\s*pendulum/i, /physical\s*pendulum/i, /torsional\s*pendulum/i, /seconds?\s*pendulum/i, /spring\s*-?\s*block\s*(?:system|oscillator)/i, /damped\s*oscillation/i, /forced\s*oscillation/i, /phase\s*difference.*shm/i, /mean\s*position.*extreme\s*position/i, /restoring\s*force\s*proportional/i, /x\s*=\s*A\s*(?:sin|cos)\s*\(\s*omega\s*t/i],
-            t2: [/oscillat(?:e|es|ing|ion|ions)/i, /time\s*period\s*(?:T\b|of\s*(?:the\s*)?(?:block|system|pendulum|bob|spring))/i, /mean\s*position/i, /extreme\s*position/i, /spring\s*constant/i, /springs?\s*in\s*(?:series|parallel)/i, /equivalent\s*spring\s*constant/i, /2\s*pi\s*sqrt\s*\(?\s*[ml]\s*\/\s*[kg]/i, /superposition\s*of\s*two\s*shm/i, /lissajous/i, /damping\s*constant/i, /amplitude\s*A/i, /restoring\s*torque/i],
-            t3: [/oscillation/i, /pendulum/i, /amplitude/i, /harmonic/i, /time\s*period/i]
+            t1: [
+                /simple\s*harmonic\s*motion/i, /\bSHM\b/, /simple\s*harmonic\s*oscillator/i, /harmonic\s*motion/i,
+                /maximum\s*amplitude\s*(?:\([^)]*\)\s*)?of\s*oscillation/i,
+                /amplitude\s*of\s*(?:the\s*)?(?:oscillation|shm|motion|vibration)/i,
+                /time\s*period\s*of\s*(?:small\s*)?(?:oscillation|shm|vibration|pendulum|spring)/i,
+                /frequency\s*of\s*(?:small\s*)?oscillation/i, /angular\s*frequency\s*of\s*(?:small\s*)?oscillation/i,
+                /simple\s*pendulum/i, /compound\s*pendulum/i, /physical\s*pendulum/i, /torsional\s*pendulum/i, /seconds?\s*pendulum/i,
+                /spring\s*-?\s*(?:block|mass)\s*(?:system|oscillator)/i,
+                /damped\s*oscillation/i, /forced\s*oscillation/i,
+                /phase\s*(?:difference|constant|angle).*(?:shm|oscillat)/i, /initial\s*phase/i,
+                /mean\s*position.*extreme\s*position/i, /extreme\s*position.*mean\s*position/i,
+                /restoring\s*(?:force|torque)/i,
+                /x\s*=\s*A\s*(?:sin|cos)\s*\(/i, /a\s*=\s*-\s*omega\s*2\s*x/i, /F\s*=\s*-\s*k\s*x/i,
+                /superposition\s*of\s*(?:two\s*)?shm/i, /lissajous/i, /executes?\s*(?:simple\s*)?harmonic/i,
+                /oscillates?\s*(?:harmonically|about|with\s*(?:amplitude|time\s*period|frequency))/i
+            ],
+            t2: [
+                /oscillat(?:e|es|ing|ion|ions|ory)/i,
+                /time\s*period\s*(?:T\b|of\s*(?:the\s*)?(?:block|system|pendulum|bob|spring|particle|cylinder|liquid))/i,
+                /mean\s*position/i, /extreme\s*position/i, /equilibrium\s*position.*(?:spring|oscillat|displaced|pulled)/i,
+                /spring\s*constant/i, /springs?\s*in\s*(?:series|parallel)/i, /equivalent\s*spring\s*constant/i,
+                /2\s*pi\s*sqrt\s*\(?\s*[ml]\s*\/\s*[kg]/i, /damping\s*constant/i,
+                /amplitude\s*(?:is|of|=)\s*\d/i, /half\s*(?:the\s*)?amplitude|A\/2/i,
+                /maximum\s*speed.*maximum\s*acceleration/i, /maximum\s*velocity.*maximum\s*acceleration/i,
+                /kinetic\s*energy.*equal.*potential\s*energy|potential\s*energy.*equal.*kinetic\s*energy/i,
+                /pendulum\s*bob/i, /displaced\s*slightly\s*(?:from|and\s*released)/i
+            ],
+            t3: [/oscillation/i, /pendulum/i, /amplitude/i, /harmonic/i, /time\s*period/i, /periodic/i]
         },
         "Physics::Transverse waves (String Waves)": {
             hdr: [/string\s*wave/i, /transverse\s*wave/i, /waves?\s*on\s*(?:a\s*)?string/i],
@@ -449,9 +465,9 @@
         // ====================================================================
         "Chemistry::Some Basic Concepts of Chemistry (Mole Concept)": {
             hdr: [/mole\s*concept/i, /some\s*basic\s*concepts/i, /stoichiometry/i],
-            t1: [/limiting\s*(?:reagent|reactant)/i, /empirical\s*formula/i, /molecular\s*formula/i, /percentage\s*purity/i, /percentage\s*yield/i, /percentage\s*composition/i, /avogadro'?s?\s*(?:number|constant|law)/i, /law\s*of\s*(?:multiple|reciprocal|definite|constant)\s*proportion/i, /conservation\s*of\s*mass/i, /principle\s*of\s*atom\s*conservation/i, /\bpoac\b/i, /eudiometry/i, /percentage\s*labelling\s*of\s*oleum/i, /free\s*SO3\s*in\s*oleum/i, /volume\s*strength\s*of\s*H2O2/i, /gram\s*atomic\s*mass/i, /gram\s*molecular\s*mass/i, /average\s*atomic\s*mass/i, /vapour\s*density\s*of\s*(?:gas|mixture)/i],
+            t1: [/limiting\s*(?:reagent|reactant)/i, /empirical\s*formula/i, /molecular\s*formula\s*(?:of\s*(?:the\s*)?(?:oxide|salt|hydrocarbon|compound)\s*(?:having|containing)\s*\d)/i, /percentage\s*purity/i, /percentage\s*yield/i, /percentage\s*composition/i, /avogadro'?s?\s*(?:number|constant|law)/i, /law\s*of\s*(?:multiple|reciprocal|definite|constant)\s*proportion/i, /conservation\s*of\s*mass/i, /principle\s*of\s*atom\s*conservation/i, /\bpoac\b/i, /eudiometry/i, /percentage\s*labelling\s*of\s*oleum/i, /free\s*SO3\s*in\s*oleum/i, /volume\s*strength\s*of\s*H2O2/i, /gram\s*atomic\s*mass/i, /gram\s*molecular\s*mass/i, /average\s*atomic\s*mass/i, /vapour\s*density\s*of\s*(?:gas|mixture)/i],
             t2: [/molarity\s*of\s*(?:the\s*)?solution/i, /molality\s*of\s*(?:the\s*)?solution/i, /mole\s*fraction/i, /moles?\s*of\b/i, /number\s*of\s*(?:atoms|molecules|moles)\s*(?:in|of|present)/i, /at\s*(?:STP|NTP)\b/i, /22\.4\s*(?:L|litre|dm3)/i, /22\.7\s*(?:L|litre)/i, /6\.02[23]\s*x?\s*10\s*23/i, /stoichiometr/i, /atomic\s*mass\s*unit/i, /\bamu\b/i, /g\/mol/i, /g\s*mol-1/i, /w\/w|w\/v|v\/v/i, /ppm\b/i, /complete\s*combustion\s*of.*hydrocarbon/i, /density\s*of\s*(?:the\s*)?solution/i],
-            t3: [/molar\s*mass/i, /molecular\s*weight/i, /moles/i, /atoms/i, /sample/i, /grams?/i]
+            t3: [/molar\s*mass/i, /molecular\s*weight/i, /moles\b/i, /grams?\b/i]
         },
         "Chemistry::Atomic Structure": {
             hdr: [/atomic\s*structure/i, /structure\s*of\s*atom/i],
@@ -526,10 +542,44 @@
             t3: [/substitution/i, /elimination/i, /mechanism/i, /rearrangement/i, /solvent/i]
         },
         "Chemistry::Stereochemistry": {
-            hdr: [/stereochem/i, /isomerism/i],
-            t1: [/optical\s*isomer/i, /optically\s*(?:active|inactive)/i, /geometrical\s*isomer/i, /conformational\s*isomer/i, /enantiomer/i, /diastereomer/i, /meso\s*compound/i, /racemic\s*(?:mixture|modification)/i, /chiral\s*(?:cent(?:er|re)|carbon|molecule|axis)/i, /achiral/i, /plane\s*of\s*symmetry/i, /cent(?:er|re)\s*of\s*symmetry/i, /alternating\s*axis\s*of\s*symmetry/i, /cahn\s*-?\s*ingold\s*-?\s*prelog|\bCIP\s*rule/i, /R\s*-?\s*S\s*(?:configuration|nomenclature)/i, /E\s*-?\s*Z\s*(?:configuration|isomer)/i, /newman\s*projection/i, /fischer\s*projection/i, /sawhorse\s*projection/i, /chair\s*conformation|boat\s*conformation|twist\s*boat/i, /gauche\s*conformer|anti\s*conformer|staggered|eclipsed/i, /specific\s*rotation/i, /enantiomeric\s*excess/i, /optical\s*purity/i, /atropisomer/i, /mutarotation/i, /epimer|anomer/i, /dextrorotatory|laevorotatory/i],
-            t2: [/stereoisomer/i, /stereocent(?:er|re)/i, /asymmetric\s*carbon/i, /cis\s*-?\s*trans/i, /syn\s*-?\s*anti/i, /erythro|threo/i, /dihedral\s*angle/i, /torsional\s*strain/i, /1,3\s*-?\s*diaxial/i, /axial.*equatorial/i, /ring\s*flip/i, /allene.*optical/i, /biphenyl.*optical/i, /polarimeter/i, /plane\s*polari[sz]ed\s*light/i, /total\s*number\s*of\s*(?:stereo|optical|geometrical|structural)?\s*isomers/i],
-            t3: [/isomer/i, /chiral/i, /conformer/i, /symmetry/i, /configuration/i]
+            hdr: [/stereochem/i, /isomerism/i, /stereo\b/i],
+            t1: [
+                /stereochemistry/i, /stereoisomer/i, /optical\s*isomer/i, /optical\s*activity/i,
+                /optically\s*(?:active|inactive)/i, /geometrical?\s*isomer/i, /conformational\s*isomer/i,
+                /enantiomer/i, /diastereomer/i, /meso\s*(?:compound|form|isomer|tartaric)/i,
+                /racemic\s*(?:mixture|modification|form)/i, /racemi[sz]ation/i, /resolution\s*of\s*racemic/i,
+                /chiral\s*(?:cent(?:er|re)|carbon|atom|molecule|axis|plane)/i, /\bachiral\b/i, /chirality/i,
+                /pseudo\s*-?\s*(?:asymmetric|chiral)/i, /stereogenic/i, /stereocent(?:er|re)/i,
+                /plane\s*of\s*symmetry/i, /cent(?:er|re)\s*of\s*symmetry/i, /alternating\s*axis\s*of\s*symmetry/i, /improper\s*axis/i,
+                /\bPOS\b.*\bCOS\b|\bCOS\b.*\bPOS\b/,
+                /cahn\s*-?\s*ingold\s*-?\s*prelog/i, /\bCIP\s*(?:rule|priority|sequence)/i,
+                /\bR\s*[/-]\s*S\s*(?:configuration|nomenclature|descriptor|system)/i,
+                /\bE\s*[/-]\s*Z\s*(?:configuration|nomenclature|isomer|system)/i,
+                /\(\s*\d?\s*[RS]\s*,\s*\d?\s*[RS]\s*\)/,
+                /newman\s*projection/i, /fischer\s*projection/i, /sawhorse\s*projection/i, /flying\s*wedge|wedge\s*-?\s*dash/i,
+                /chair\s*conformation|boat\s*conformation|twist\s*boat|half\s*chair/i,
+                /gauche\s*(?:conformer|form|conformation)|anti\s*(?:conformer|conformation)|staggered\s*(?:form|conformation)|eclipsed\s*(?:form|conformation)/i,
+                /specific\s*rotation/i, /observed\s*rotation/i, /enantiomeric\s*excess/i, /optical\s*purity/i,
+                /atropisomer/i, /homomer/i, /non\s*-?\s*superimposable/i, /superimposable\s*mirror/i, /mirror\s*image/i,
+                /mutarotation/i, /\bepimer/i, /\banomer/i, /dextrorotatory|laevorotatory|levorotatory/i,
+                /amine\s*inversion|umbrella\s*inversion|invertomer/i, /restricted\s*rotation/i,
+                /total\s*number\s*of\s*(?:stereo|optical|geometrical|structural)?\s*isomers/i,
+                /(?:exhibits?|shows?)\s*(?:geometrical|optical|stereo)\s*isomer/i
+            ],
+            t2: [
+                /\bchiral\b/i, /asymmetric\s*(?:carbon|cent(?:er|re))/i, /conformer|rotamer|conformation/i,
+                /\bcis\s*-?\s*trans\b/i, /\bcis\s*-\s*\d|\btrans\s*-\s*\d/i, /\bsyn\s*-?\s*anti\b/i,
+                /\berythro\b|\bthreo\b/i, /\bmeso\b/i, /\bdl\s*-?\s*pair\b|\bd\/l\b/i,
+                /dihedral\s*angle/i, /torsional\s*strain/i, /1,3\s*-?\s*diaxial/i, /flagpole/i,
+                /axial.*equatorial|equatorial.*axial/i, /ring\s*flip/i,
+                /allene|cumulene|biphenyl|decalin/i, /polarimeter/i, /plane\s*polari[sz]ed\s*light|\bPPL\b/i,
+                /tartaric\s*acid|lactic\s*acid|2,3\s*-?\s*dichlorobutane|2,3\s*-?\s*butanediol|1,[234]\s*-?\s*dimethylcyclohexane/i,
+                /structural\s*isomer|chain\s*isomer|position\s*isomer|functional\s*isomer|metamer|ring\s*-?\s*chain\s*isomer/i,
+                /number\s*of\s*(?:possible\s*)?isomers/i, /possible\s*isomers/i, /isomers?\s*(?:are\s*)?possible/i,
+                /\bGI\b.*\bOI\b|\bOI\b.*\bGI\b/, /double\s*bond\s*equivalent|degree\s*of\s*unsaturation/i,
+                /pair\s*of\s*(?:compounds|structures).*(?:identical|relationship|isomer)/i
+            ],
+            t3: [/isomer/i, /symmetry/i, /configuration/i, /gauche/i, /staggered/i, /eclipsed/i, /identical/i]
         },
         "Chemistry::Hydrocarbons": {
             hdr: [/hydrocarbon/i, /alkane/i, /alkene/i, /alkyne/i],
@@ -790,18 +840,18 @@
     };
 
     // ========================================================================
-    // 4. SUBJECT-LEVEL FINGERPRINTS (For Auto-Detect Subject Accuracy)
+    // 4. SUBJECT-LEVEL FINGERPRINTS
     // ========================================================================
     const SUBJECT_SIGNATURES = {
         Physics: [
             { rx: /\b(?:m\/s2|m\/s|N\/m|rad\/s|kg\s*m2|N\/m2|W\/mK|J\/kg\s*K|tesla|weber|henry|farad|ohm|dioptre|Hz|dB|MeV|eV)\b/i, w: 3.5 },
-            { rx: /\b(?:velocity|acceleration|friction|pulley|wedge|incline|spring\s*constant|torque|moment\s*of\s*inertia|angular\s*momentum|pendulum|oscillation|amplitude|buoyancy|viscosity|capillary|bernoulli|carnot|gravitation|satellite|kepler|capacitor|resistor|inductor|solenoid|galvanometer|refractive\s*index|focal\s*length|diffraction|photoelectric|semiconductor|diode|transistor)\b/i, w: 3.2 },
+            { rx: /\b(?:velocity|acceleration|friction|pulley|wedge|incline|spring\s*constant|torque|moment\s*of\s*inertia|angular\s*momentum|pendulum|oscillation|amplitude|buoyancy|viscosity|capillary|bernoulli|carnot|gravitation|satellite|kepler|capacitor|resistor|inductor|solenoid|galvanometer|refractive\s*index|focal\s*length|diffraction|photoelectric|semiconductor|diode|transistor|SHM)\b/i, w: 3.2 },
             { rx: /\b(?:block\s*of\s*mass|mass\s*m\s*=|g\s*=\s*(?:9\.8|10)|frictionless|smooth\s*surface|rigid\s*body|electric\s*field|magnetic\s*field|sound\s*wave|string\s*wave|young'?s\s*modulus|calorimeter|black\s*body)\b/i, w: 2.8 }
         ],
         Chemistry: [
-            { rx: /\b(?:molarity|molality|normality|kJ\/mol|kcal\/mol|J\/mol|g\/mol|amu|pH|pOH|pKa|pKb|Ksp|Kp|Kc|IUPAC|VSEPR|hybridi[sz]ation|enantiomer|diastereomer|carbocation|carbanion|ozonolysis|alkane|alkene|alkyne|aldehyde|ketone|carboxylic|phenol|aniline|ligand|chelate|CFSE|titration|moles?\s*of|limiting\s*reagent|oxidation\s*(?:number|state)|disproportionation|borax|diborane|solvay)\b/i, w: 4.2 },
+            { rx: /\b(?:molarity|molality|normality|kJ\/mol|kcal\/mol|J\/mol|g\/mol|amu|pH|pOH|pKa|pKb|Ksp|Kp|Kc|IUPAC|VSEPR|hybridi[sz]ation|enantiomer|diastereomer|stereoisomer|chiral|achiral|meso|racemic|newman|fischer|conformer|carbocation|carbanion|ozonolysis|alkane|alkene|alkyne|aldehyde|ketone|carboxylic|phenol|aniline|ligand|chelate|CFSE|titration|moles?\s*of|limiting\s*reagent|oxidation\s*(?:number|state)|disproportionation|borax|diborane|solvay)\b/i, w: 4.2 },
             { rx: /\b(?:CH3|CH2|C6H6|C2H5|COOH|CHO|NH2|H2SO4|HNO3|HCl|NaOH|KOH|KMnO4|K2Cr2O7|Na2CO3|NaHCO3|CaCO3|H2O2|NH3|SO2|SO3|PCl5|N2O4|AgNO3|BaSO4|AgCl|Fe2\+|Fe3\+|Cr3\+|Mn2\+|Cu2\+|XeF2|XeF4|B2H6|H3BO3|H3PO4|NaBH4|LiAlH4|RMgX|Na2S2O3)\b/, w: 3.6 },
-            { rx: /\b(?:organic\s*compound|inorganic|reagent|catalyst|precipitate|aqueous\s*solution|acidic\s*medium|basic\s*medium|alkaline|compound\s*[A-Z]\s*reacts|major\s*product|isomer|hydrolysis|electrophil|nucleophil|enthalpy|entropy|exothermic|endothermic|anion|cation|halide|oxide|hydride|hydroxide|carbonate|sulphate|nitrate)\b/i, w: 2.6 }
+            { rx: /\b(?:organic\s*compound|inorganic|reagent|catalyst|precipitate|aqueous\s*solution|acidic\s*medium|basic\s*medium|alkaline|compound\s*[A-Z]\s*reacts|major\s*product|isomer|isomers|hydrolysis|electrophil|nucleophil|enthalpy|entropy|exothermic|endothermic|anion|cation|halide|oxide|hydride|hydroxide|carbonate|sulphate|nitrate)\b/i, w: 2.6 }
         ],
         Mathematics: [
             { rx: /\b(?:f\s*\(\s*x\s*\)|g\s*\(\s*x\s*\)|dy\/dx|d2y\/dx2|lim\s*_?\s*x|integral.*dx|det\s*\(|adj\s*\(|matrix|determinant|parabola|ellipse|hyperbola|radical\s*axis|latus\s*rectum|orthocentre|circumcentre|incentre|binomial\s*coefficient|arithmetic\s*progression|geometric\s*progression|harmonic\s*progression|permutation|combination|bayes'?\s*theorem|conditional\s*probability|standard\s*deviation|variance|argand|de\s*moivre|rolle'?s?\s*theorem|lagrange'?s?\s*mean|skew\s*lines|equivalence\s*relation)\b/i, w: 4.2 },
@@ -810,8 +860,7 @@
     };
 
     // ========================================================================
-    // 5. JEE FACULTY MULTI-CONCEPT DISAMBIGUATION MATRIX (50+ Rules!)
-    //    Resolves tricky cross-chapter overlaps where naive keyword counts fail
+    // 5. JEE FACULTY MULTI-CONCEPT DISAMBIGUATION MATRIX (v5.1)
     // ========================================================================
     function applyDisambiguationRules(norm, scores, addEvidence, subjectHint) {
         const L = norm.lower;
@@ -828,41 +877,43 @@
                              /\([sglaq]{1,2}\)\s*->/.test(C);
         const isPhysThermo = /carnot|heat\s*engine|refrigerator|coefficient\s*of\s*performance|P\s*-?\s*V\s*(?:diagram|graph|cycle)|cyclic\s*process|polytropic|piston.*cylinder|dQ\s*=\s*dU\s*\+\s*dW|work\s*done\s*by\s*(?:the\s*)?gas|molar\s*heat\s*capacity\s*(?:in|of|for)\s*(?:the\s*)?process/i.test(L);
         if (isChemThermo && !isPhysThermo && subjectHint !== 'Physics') {
-            boost('Chemistry::Thermodynamics', 7.5, 'chemical thermochemistry signature');
+            boost('Chemistry::Thermodynamics', 7.5, 'chemical thermochemistry');
             damp('Physics::Thermodynamics', 0.35);
         } else if (isPhysThermo && !isChemThermo && subjectHint !== 'Chemistry') {
-            boost('Physics::Thermodynamics', 7.5, 'physics thermodynamic cycle/process');
+            boost('Physics::Thermodynamics', 7.5, 'physics thermodynamic cycle');
             damp('Chemistry::Thermodynamics', 0.35);
         }
 
-        // --- B. PHYSICS SHM vs NLM vs WPE (The #1 Mechanics Overlap!) ---
-        const hasOscGoal = /oscillat|amplitude|time\s*period|frequency|simple\s*harmonic|\bshm\b|mean\s*position|pendulum/i.test(G) ||
-                           /simple\s*harmonic|\bshm\b|maximum\s*amplitude.*oscillat|time\s*period\s*of\s*(?:small\s*)?oscillat/i.test(L);
+        // --- B. PHYSICS SHM vs WPE vs NLM (Completely Fixed!) ---
+        const hasAnyShmSignal =
+            /\bshm\b|simple\s*harmonic|harmonic\s*motion|oscillat|amplitude|time\s*period|mean\s*position|extreme\s*position|pendulum|restoring\s*(?:force|torque)|phase\s*(?:difference|constant)|initial\s*phase|a\s*=\s*-\s*omega|F\s*=\s*-\s*k\s*x|x\s*=\s*A\s*(?:sin|cos)|lissajous|damped\s*oscillation|forced\s*oscillation|superposition\s*of.*shm|springs?\s*in\s*(?:series|parallel)|equivalent\s*spring\s*constant|displaced\s*slightly/i.test(L);
         const hasSpring = /spring|k\s*=\s*\d|N\/m/i.test(L);
-        if (hasOscGoal) {
-            boost('Physics::Simple Harmonic Motion', hasSpring ? 10.5 : 8.0, 'oscillation/SHM goal');
-            damp("Physics::Newton's Laws of Motion", 0.42);
-            damp('Physics::Work, Power and Energy', 0.48);
-        } else if (hasSpring && /maximum\s*(?:compression|elongation|extension)|kinetic\s*energy|potential\s*energy|work\s*done|speed\s*when|velocity\s*when/i.test(L)) {
-            boost('Physics::Work, Power and Energy', 6.5, 'spring energy/compression');
+        const isWaveNotShm = /transverse\s*wave|longitudinal\s*wave|sound\s*wave|sonometer|organ\s*pipe|doppler|tuning\s*fork|beats?\s*per\s*second|wavelength|progressive\s*wave|standing\s*wave/i.test(L);
+
+        if (hasAnyShmSignal && !isWaveNotShm) {
+            const shmGoalMatch = /oscillat|amplitude|time\s*period|frequency|shm|harmonic|mean\s*position|extreme\s*position|pendulum|phase/i.test(G);
+            boost('Physics::Simple Harmonic Motion', (hasSpring || shmGoalMatch) ? 10.5 : 8.5, 'SHM/oscillation signal');
+            damp("Physics::Newton's Laws of Motion", 0.38);
+            damp('Physics::Work, Power and Energy', 0.38);
+        } else if (hasSpring && !hasAnyShmSignal && /maximum\s*(?:compression|elongation|extension)|kinetic\s*energy|potential\s*energy|work\s*done|falls?\s*(?:on|from\s*a\s*height)|hits?\s*(?:a\s*)?spring|collides?\s*with.*spring/i.test(L)) {
+            boost('Physics::Work, Power and Energy', 7.0, 'non-oscillatory spring energy');
             damp("Physics::Newton's Laws of Motion", 0.55);
-            damp('Physics::Simple Harmonic Motion', 0.45);
+            damp('Physics::Simple Harmonic Motion', 0.40);
         }
 
         // --- C. PHYSICS RIGID BODY MECHANICS vs NLM / COM / WPE ---
-        const isRollingOrRot = /moment\s*of\s*inertia|rolling\s*without\s*slipping|pure\s*rolling|rolls?\s*(?:down|up|without|on|over)|torque|angular\s*momentum|angular\s*acceleration|toppl|hinged\s*(?:rod|bar|plate)|pivoted\s*(?:rod|disc|bar)|radius\s*of\s*gyration|parallel\s*axis|perpendicular\s*axis|instantaneous\s*axis/i.test(L);
-        if (isRollingOrRot) {
+        const isRollingOrRot = /moment\s*of\s*inertia|rolling\s*without\s*slipping|pure\s*rolling|rolls?\s*(?:down|up|without|on|over)|torque|angular\s*momentum|angular\s*acceleration|toppl|hinged\s*(?:rod|bar|plate)|pivoted\s*(?:rod|disc|bar)|radius\s*of\s*gyration|parallel\s*axis|perpendicular\s*axis|instantaneous\s*axis|pulley\s*of\s*mass\s*[mM].*radius/i.test(L);
+        if (isRollingOrRot && !hasAnyShmSignal) {
             boost('Physics::Rigid Body Mechanics', 9.5, 'rigid body rotation/rolling');
             damp("Physics::Newton's Laws of Motion", 0.42);
             damp('Physics::Work, Power and Energy', 0.50);
-            // Rolling cylinder/sphere asking for "acceleration of its center of mass" is Rigid Body Mechanics!
             if (!/collision|restitution|explodes?|recoil|bullet/i.test(L)) {
                 damp('Physics::COM, Momentum and Collision', 0.38);
             }
         }
 
         // --- D. PHYSICS COM & COLLISION vs WPE / NLM ---
-        const isTrueComOrColl = /coefficient\s*of\s*restitution|elastic\s*collision|inelastic\s*collision|head\s*-?\s*on|recoil|ballistic\s*pendulum|explodes?\s*into|bullet.*(?:block|embedded|pierce)|linear\s*momentum|rocket\s*propulsion|variable\s*mass|cavity\s*is\s*(?:cut|removed)/i.test(L) ||
+        const isTrueComOrColl = /coefficient\s*of\s*restitution|elastic\s*collision|inelastic\s*collision|head\s*-?\s*on|recoil|ballistic\s*pendulum|explodes?\s*into|bullet.*(?:block|embedded|pierce)|linear\s*momentum|rocket\s*propulsion|variable\s*mass|cavity\s*is\s*(?:cut|removed)|shift\s*in\s*(?:the\s*)?(?:plank|boat|wedge)/i.test(L) ||
                                 (/cent(?:er|re)\s*of\s*mass/i.test(L) && !isRollingOrRot);
         if (isTrueComOrColl) {
             boost('Physics::COM, Momentum and Collision', 8.5, 'COM/collision/momentum');
@@ -884,9 +935,9 @@
             boost('Physics::Circular Kinematics', 7.5, 'circular kinematics');
             damp('Physics::Rectilinear Motion', 0.45);
         }
-        if (/vertical\s*circle|vertical\s*circular\s*motion|string\s*(?:becomes?|goes?)\s*slack|minimum\s*(?:velocity|speed)\s*at\s*(?:the\s*)?(?:lowest|bottom)\s*point/i.test(L)) {
-            boost('Physics::Work, Power and Energy', 8.0, 'vertical circular motion (WPE)');
-            damp('Physics::Circular Kinematics', 0.55);
+        if (/vertical\s*circle|vertical\s*circular\s*motion|looping\s*the\s*loop|string\s*(?:becomes?|goes?)\s*slack|minimum\s*(?:velocity|speed)\s*at\s*(?:the\s*)?(?:lowest|bottom)\s*point|leaves?\s*(?:the\s*)?hemisphere/i.test(L)) {
+            boost('Physics::Work, Power and Energy', 8.5, 'vertical circular motion (WPE)');
+            damp('Physics::Circular Kinematics', 0.50);
         }
 
         // --- F. PHYSICS THERMAL 5-WAY SPLIT ---
@@ -911,7 +962,7 @@
         }
 
         // --- G. PHYSICS FLUIDS vs ELASTICITY ---
-        if (/surface\s*tension|capillary|soap\s*bubble|excess\s*pressure|buoyant|upthrust|archimedes|bernoulli|venturi|torricelli|efflux|stokes|terminal\s*velocity|viscosity|poiseuille|manometer/i.test(L)) {
+        if (/surface\s*tension|capillary|soap\s*bubble|excess\s*pressure|buoyant|upthrust|archimedes|bernoulli|venturi|torricelli|efflux|stokes|terminal\s*velocity|viscosity|poiseuille|manometer/i.test(L) && !hasAnyShmSignal) {
             boost('Physics::Fluid Mechanics', 8.5, 'fluid mechanics signature');
             damp('Physics::Mechanical properties of Solids (Elasticity)', 0.4);
         }
@@ -947,7 +998,7 @@
         if (/\bpH\b|\bpOH\b|\bpKa\b|\bpKb\b|\bKsp\b|solubility\s*product|buffer\s*(?:solution|capacity|pH)|common\s*ion|salt\s*hydrolysis|henderson|ostwald\s*dilution/i.test(C)) {
             boost('Chemistry::Ionic Equilibrium', 9.5, 'ionic equilibrium (pH/Ksp/buffer)');
             damp('Chemistry::Chemical Equilibrium', 0.4);
-            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.4);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.35);
         } else if (/\bKp\b|\bKc\b|le\s*chatelier|reaction\s*quotient|equilibrium\s*constant|law\s*of\s*mass\s*action/i.test(C)) {
             boost('Chemistry::Chemical Equilibrium', 9.0, 'chemical equilibrium (Kp/Kc)');
             damp('Chemistry::Ionic Equilibrium', 0.45);
@@ -956,49 +1007,61 @@
 
         if (/normality|gram\s*equivalent|equivalent\s*(?:weight|mass)|\bmeq\b|milliequivalent|back\s*titration|double\s*titration|iodometr|iodimetr|titrated\s*(?:against|with)|available\s*chlorine|hardness\s*of\s*water.*ppm/i.test(L)) {
             boost('Chemistry::Equivalent Concept and Volumetric Analysis', 9.0, 'volumetric/equivalent analysis');
-            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.5);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.45);
             damp('Chemistry::Redox Reactions', 0.55);
         } else if (/oxidation\s*(?:number|state)|disproportionation|comproportionation|oxidi[sz]ing\s*agent|reducing\s*agent|balancing.*redox/i.test(L)) {
             boost('Chemistry::Redox Reactions', 8.5, 'redox/oxidation state');
-            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.5);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.45);
         }
 
-        // --- K. CHEMISTRY ORGANIC 6-WAY DISAMBIGUATION ---
+        // --- K. CHEMISTRY ORGANIC 6-WAY DISAMBIGUATION (Stereochemistry Strengthened!) ---
+        const isStereoSignal =
+            /stereochem|stereoisomer|enantiomer|diastereomer|meso\b|racemic|racemi[sz]ation|optically\s*(?:active|inactive)|optical\s*(?:isomer|activity|purity)|chiral|achiral|geometrical?\s*isomer|plane\s*of\s*symmetry|cent(?:er|re)\s*of\s*symmetry|newman|fischer|sawhorse|chair\s*conformation|twist\s*boat|gauche|staggered|eclipsed|conformational|conformer|rotamer|homomer|mirror\s*image|superimposable|specific\s*rotation|enantiomeric\s*excess|atropisomer|allene|erythro|threo|1,3\s*-?\s*diaxial|axial.*equatorial|ring\s*flip|number\s*of\s*(?:possible\s*)?(?:stereo|optical|geometrical|structural)?\s*isomers|possible\s*isomers|isomers?\s*possible/i.test(L) ||
+            /\b(?:R\s*[/-]\s*S|E\s*[/-]\s*Z|CIP\s*rule|POS\b.*\bCOS|GI\b.*\bOI|PPL)\b/.test(C) ||
+            /\(\s*\d?\s*[RS]\s*,\s*\d?\s*[RS]\s*\)/.test(C);
+
         if (/iupac\s*name|correct\s*iupac|systematic\s*name/i.test(L)) {
             boost('Chemistry::IUPAC Nomenclature', 11.0, 'explicit IUPAC ask');
             damp('Chemistry::GOC-I', 0.35);
             damp('Chemistry::Hydrocarbons', 0.35);
             damp('Chemistry::Stereochemistry', 0.45);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.25);
         }
-        if (/enantiomer|diastereomer|meso\s*compound|racemic|optically\s*(?:active|inactive)|chiral|geometrical\s*isomer|plane\s*of\s*symmetry|newman|fischer|chair\s*conformation|gauche|staggered|eclipsed|R\s*-?\s*S|E\s*-?\s*Z|specific\s*rotation/i.test(C)) {
-            boost('Chemistry::Stereochemistry', 9.5, 'stereochemistry/isomerism');
-            damp('Chemistry::GOC-I', 0.45);
-            damp('Chemistry::Hydrocarbons', 0.45);
+        if (isStereoSignal) {
+            boost('Chemistry::Stereochemistry', 10.5, 'stereochemistry/isomerism');
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.20);
+            damp('Chemistry::GOC-I', 0.42);
+            damp('Chemistry::Hydrocarbons', 0.42);
         }
         if (/\bSN1\b|\bSN2\b|\bE1cb\b|rate\s*of\s*(?:solvolysis|SN1|SN2|E1|E2)|nucleophilic\s*substitution|electrophilic\s*aromatic\s*substitution|leaving\s*group|hydride\s*shift|ring\s*expansion|friedel\s*-?\s*crafts/i.test(C)) {
             boost('Chemistry::GOC-II', 9.0, 'reaction mechanism (GOC-II)');
             damp('Chemistry::GOC-I', 0.5);
             damp('Chemistry::Hydrocarbons', 0.55);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.25);
         }
         if (/acidic\s*strength|basic\s*strength|stability\s*of\s*(?:carbocation|carbanion|free\s*radical)|hyperconjugation|inductive\s*effect|mesomeric\s*effect|huckel|anti\s*-?\s*aromatic|tautomerism|keto\s*-?\s*enol|ortho\s*effect|resonating\s*structure/i.test(L)) {
             boost('Chemistry::GOC-I', 9.0, 'electronic effects/stability (GOC-I)');
             damp('Chemistry::GOC-II', 0.5);
             damp('Chemistry::Hydrocarbons', 0.45);
             damp('Chemistry::Ionic Equilibrium', 0.45);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.25);
         }
         if (/ozonolysis|O3\s*\/\s*Zn|wurtz|kolbe'?s?\s*electro|hydroboration|oxymercuration|markovnikov|lindlar|birch\s*reduction|baeyer'?s?\s*reagent|kharasch|soda\s*lime\s*decarboxylation|terminal\s*alkyne/i.test(L)) {
             boost('Chemistry::Hydrocarbons', 9.5, 'hydrocarbon named reaction');
             damp('Chemistry::GOC-I', 0.45);
             damp('Chemistry::GOC-II', 0.55);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.25);
         }
         if (/aldol|cannizzaro|grignard|williamson|reimer\s*-?\s*tiemann|clemmensen|wolff\s*-?\s*kishner|tollens|fehling|iodoform|lucas\s*test|\bHVZ\b|hell\s*-?\s*volhard/i.test(L)) {
             boost('Chemistry::Carbonyl Compounds, Alcohols & Acids', 9.5, 'carbonyl/alcohol named reaction');
             damp('Chemistry::Hydrocarbons', 0.45);
             damp('Chemistry::GOC-I', 0.45);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.25);
         }
         if (/hofmann\s*bromamide|gabriel\s*phthalimide|carbylamine|hinsberg|sandmeyer|diazonium|zwitter\s*ion|peptide\s*bond|glycosidic|reducing\s*sugar|glucose|fructose|sucrose|amino\s*acid/i.test(L)) {
             boost('Chemistry::Amines & Biomolecules', 9.5, 'amines/biomolecules signature');
             damp('Chemistry::GOC-I', 0.45);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.25);
         }
 
         // --- L. CHEMISTRY: BONDING vs PERIODIC vs BLOCK CHEMISTRY ---
@@ -1019,7 +1082,7 @@
         // --- M. CHEMISTRY: SOLUTIONS vs ELECTROCHEMISTRY/KINETICS vs GASEOUS ---
         if (/raoult|henry'?s?\s*law|colligative|boiling\s*point\s*elevation|elevation.*boiling\s*point|depression.*freezing\s*point|osmotic\s*pressure|van'?t\s*hoff\s*factor|azeotrope|isotonic/i.test(L)) {
             boost('Chemistry::Solutions & Colligative Properties', 9.5, 'colligative/Raoult');
-            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.45);
+            damp('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 0.40);
         }
         if (/nernst|kohlrausch|molar\s*conductivity|faraday.*electrolysis|arrhenius|activation\s*energy|first\s*order\s*reaction|zero\s*order|second\s*order|rate\s*constant/i.test(L)) {
             boost('Chemistry::Electrochemistry & Kinetics', 9.5, 'electrochem/kinetics');
@@ -1040,7 +1103,6 @@
         }
 
         // --- O. SPARSE / FORMULA-ONLY CHEMISTRY & PHYSICS BOOSTERS ---
-        // Chemical reaction arrow with inorganic/organic formulas when text is sparse
         if (/(?:CH3|C2H5|C6H5|C6H6|Ph-|COOH|CHO|CH=CH|C=C)/.test(C) && /->|product|reagent|major/i.test(L)) {
             if (/HBr.*peroxide|O3|Zn\/H2O|Na\/liq|Lindlar|BH3|Hg\(OAc\)2|alc\.?\s*KOH|NaNH2|Br2\/CCl4|KMnO4|AlCl3/i.test(C)) {
                 boost('Chemistry::Hydrocarbons', 6.5, 'hydrocarbon reagent formula');
@@ -1050,19 +1112,16 @@
                 boost('Chemistry::Amines & Biomolecules', 6.5, 'amine reagent formula');
             }
         }
-        // Mole/stoichiometry formula-only questions ("X g of CaCO3 heated / reacts with Y mL of Z M HCl")
         if (/(?:\d+\.?\d*\s*(?:g|gm|grams?)\s*of\s*[A-Z][a-z]?\d*|(?:mL|ml|L)\s*of\s*\d*\.?\d*\s*M\s+[A-Z])/.test(C) &&
-            !/pH|pKa|Ksp|Kp|Kc|titrat|normality|\d\s*N\s+|deltaH|enthalpy|nernst|boiling\s*point|freezing\s*point|osmotic/i.test(C)) {
+            !/pH|pKa|Ksp|Kp|Kc|titrat|normality|\d\s*N\s+|deltaH|enthalpy|nernst|boiling\s*point|freezing\s*point|osmotic|isomer|enantiomer|chiral/i.test(C)) {
             boost('Chemistry::Some Basic Concepts of Chemistry (Mole Concept)', 5.8, 'stoichiometry mass/molarity');
         }
-        // Physics NLM: blocks/pulleys/strings/inclines with friction/acceleration & NO SHM/rolling/collision/energy
-        if (!hasOscGoal && !isRollingOrRot && !isTrueComOrColl &&
+        if (!hasAnyShmSignal && !isRollingOrRot && !isTrueComOrColl &&
             /(?:pulley|wedge|incline|two\s*blocks?|string|rope|tension|normal\s*reaction|lift|elevator)/i.test(L) &&
             /(?:acceleration|tension|friction|mu\s*=|normal|force\s*F|minimum\s*force|maximum\s*force|slip)/i.test(L) &&
             !/work\s*done|kinetic\s*energy|potential\s*energy|power|spring\s*constant/i.test(L)) {
             boost("Physics::Newton's Laws of Motion", 6.5, 'NLM block/pulley/friction');
         }
-        // Physics Electrostatics vs Current Electricity vs Magnetism vs EMI subtle clues
         if (/(?:capacitor|capacitance|dielectric|mu\s*F|pF|parallel\s*plate)/i.test(L) && !/reactance|LCR|RLC|impedance|AC\s*source|inductor/i.test(L)) {
             boost('Physics::Electrostatics & Capacitors', 6.5, 'capacitor network');
             damp('Physics::Current Electricity', 0.55);
@@ -1070,20 +1129,16 @@
         if (/(?:resistor|resistance|ohm|wheatstone|potentiometer|meter\s*bridge|galvanometer.*shunt|internal\s*resistance)/i.test(L) && !/inductor|LCR|RLC|AC\s*source|reactance/i.test(L)) {
             boost('Physics::Current Electricity', 6.5, 'DC circuit/resistance');
         }
-        // Physics Optics: focal length / mirror / lens / prism / slit
         if (/(?:concave|convex|focal\s*length|refractive\s*index|prism|slit|fringe|polaroid|brewster|microscope|telescope)/i.test(L)) {
             boost('Physics::Ray & Wave Optics', 6.5, 'optics element');
         }
-        // Physics Units & Errors: percentage error in quantity X = A^a B^b / C^c
         if (/(?:percentage\s*error|maximum\s*error|fractional\s*error|dimensions?\s*of|dimensional\s*formula|vernier|screw\s*gauge|least\s*count)/i.test(L)) {
             boost('Physics::Units and Measurements, Errors and Experiments', 8.5, 'units/errors/dimensions');
         }
-        // Chemistry Periodic vs Chemical Bonding: Bond angle / geometry / hybridization of species like NH3, H2O, BF3, SF4, PCl5
         if (/(?:shape|geometry|bond\s*angle|hybridi[sz]ation|dipole\s*moment|lone\s*pairs?|bond\s*order|paramagnetic|diamagnetic)/i.test(L) &&
             !/(?:ligand|complex|CFSE|CFT|crystal\s*field|\[(?:Fe|Co|Ni|Cr|Cu|Pt))/i.test(C)) {
             boost('Chemistry::Chemical Bonding', 6.5, 'molecular structure/bonding');
         }
-
         if (/differential\s*equation|integrating\s*factor|area\s*(?:bounded|enclosed)\s*by/i.test(L)) {
             boost('Mathematics::Differential Equations & Area', 9.0, 'diff eq / area');
             damp('Mathematics::Indefinite & Definite Integration', 0.5);
@@ -1091,25 +1146,150 @@
     }
 
     // ========================================================================
-    // 6. PERSISTENT SELF-LEARNING NAIVE BAYES (Unigrams + Scientific Bigrams)
+    // 6. CONTRASTIVE CLOUD-SYNCABLE SELF-LEARNING ENGINE (v5.2.0 CRDT Merge)
     // ========================================================================
     const STOP_WORDS = new Set([
         'the','and','for','that','with','from','this','which','then','find','value','what','when','where','into','over',
         'each','both','between','given','shown','figure','following','correct','option','statement','true','false',
         'calculate','determine','equal','respectively','assume','consider','about','under','their','there','these',
-        'have','been','will','does','such','only','more','less','than','same','two','one','three','four','five'
+        'have','been','will','does','such','only','more','less','than','same','two','one','three','four','five',
+        'compound','compounds','solution','reaction','particle','system','block','mass','body','ratio','number'
     ]);
 
-    function extractNbFeatures(cleanLower) {
-        const words = (cleanLower.match(/[a-z][a-z0-9]{2,}/g) || []).filter(w => !STOP_WORDS.has(w));
+    const SHORT_SCI_TOKENS = new Set([
+        'ph','kp','kc','ka','kb','kw','gi','oi','dl','rs','ez','e1','e2','mu','ke','pe','nm','hz','db','ev','ac','dc','rc','lc','lr'
+    ]);
+
+    const MAX_SYNCED_EVENTS = 1800;
+
+    function hashEventKey(str) {
+        let h = 0x811c9dc5;
+        for (let i = 0; i < str.length; i++) {
+            h ^= str.charCodeAt(i);
+            h = Math.imul(h, 0x01000193);
+        }
+        return (h >>> 0).toString(36);
+    }
+
+    function extractNbFeatures(norm) {
+        const lower = norm.lower || '';
+        const cased = norm.cased || '';
+        const rawWords = (lower.match(/[a-z][a-z0-9]{1,}/g) || []).filter(w => {
+            if (STOP_WORDS.has(w)) return false;
+            return w.length >= 3 || SHORT_SCI_TOKENS.has(w);
+        });
         const feats = new Set();
-        for (let i = 0; i < words.length; i++) {
-            feats.add(words[i]);
-            if (i + 1 < words.length) {
-                feats.add(`${words[i]}_${words[i + 1]}`);
+        for (let i = 0; i < rawWords.length; i++) {
+            feats.add(rawWords[i]);
+            if (i + 1 < rawWords.length) {
+                feats.add(`${rawWords[i]}_${rawWords[i + 1]}`);
             }
         }
-        return Array.from(feats).slice(0, 60);
+        // Also capture cased scientific/chemical tokens (CH3, Ksp, SN1, pH, H2SO4, N/m)
+        const formulas = cased.match(/\b(?:[A-Z][a-z]?\d+[A-Za-z0-9]*|SN[12]|E1cb|Ksp|pKa|pKb|pH|VSEPR|IUPAC|SHM|CFSE)\b/g) || [];
+        for (const f of formulas) feats.add(`SYM:${f}`);
+        return Array.from(feats).slice(0, 75);
+    }
+
+    function cloneChaptersMap(src) {
+        const out = {};
+        if (!src || typeof src !== 'object') return out;
+        for (const [k, v] of Object.entries(src)) {
+            if (!v || typeof v !== 'object') continue;
+            out[k] = {
+                docs: Number(v.docs) || 0,
+                tokens: { ...(v.tokens || {}) },
+                negTokens: { ...(v.negTokens || {}) }
+            };
+        }
+        return out;
+    }
+
+    function rebuildStoreCounts(store) {
+        const base = store.legacyBase && typeof store.legacyBase === 'object' ? store.legacyBase : null;
+        const chapters = base ? cloneChaptersMap(base.chapters) : {};
+        const tokenDocFreq = base && base.tokenDocFreq ? { ...base.tokenDocFreq } : {};
+        let totalDocs = base ? (Number(base.totalDocs) || 0) : 0;
+
+        const events = store.events && typeof store.events === 'object' ? store.events : {};
+        const entries = Object.entries(events);
+
+        // Trim oldest events only if over MAX_SYNCED_EVENTS
+        if (entries.length > MAX_SYNCED_EVENTS) {
+            entries.sort((a, b) => (Number(b[1]?.ts) || 0) - (Number(a[1]?.ts) || 0));
+            const trimmed = {};
+            for (let i = 0; i < MAX_SYNCED_EVENTS; i++) {
+                trimmed[entries[i][0]] = entries[i][1];
+            }
+            store.events = trimmed;
+        }
+
+        for (const ev of Object.values(store.events || {})) {
+            if (!ev || !ev.s || !ev.c || !Array.isArray(ev.f) || ev.f.length === 0) continue;
+            const canonChap = canonicalizeChapter(ev.s, ev.c);
+            const key = `${ev.s}::${canonChap}`;
+            if (!CHAPTER_KB[key]) continue;
+
+            totalDocs += 1;
+            if (!chapters[key]) chapters[key] = { docs: 0, tokens: {}, negTokens: {} };
+            chapters[key].docs += 1;
+            for (const f of ev.f) {
+                chapters[key].tokens[f] = (chapters[key].tokens[f] || 0) + 1;
+                tokenDocFreq[f] = (tokenDocFreq[f] || 0) + 1;
+            }
+
+            if (ev.ws && ev.wc) {
+                const canonWrong = canonicalizeChapter(ev.ws, ev.wc);
+                const wrongKey = `${ev.ws}::${canonWrong}`;
+                if (wrongKey !== key && CHAPTER_KB[wrongKey]) {
+                    if (!chapters[wrongKey]) chapters[wrongKey] = { docs: 0, tokens: {}, negTokens: {} };
+                    for (const f of ev.f) {
+                        chapters[wrongKey].negTokens[f] = (chapters[wrongKey].negTokens[f] || 0) + 1;
+                    }
+                }
+            }
+        }
+
+        store.version = VERSION;
+        store.totalDocs = totalDocs;
+        store.chapters = chapters;
+        store.tokenDocFreq = tokenDocFreq;
+        return store;
+    }
+
+    function normalizeLoadedStore(rawObj) {
+        if (!rawObj || typeof rawObj !== 'object') {
+            return { version: VERSION, updatedAt: 0, totalDocs: 0, chapters: {}, tokenDocFreq: {}, events: {}, legacyBase: null };
+        }
+        const updatedAt = typeof rawObj.updatedAt === 'number'
+            ? rawObj.updatedAt
+            : (rawObj.updatedAt ? Date.parse(rawObj.updatedAt) || 0 : 0);
+
+        // Migrate any pre-v5.2 store (which had chapters/tokenDocFreq but no events map) into legacyBase
+        const hasEventsObj = rawObj.events && typeof rawObj.events === 'object';
+        let legacyBase = rawObj.legacyBase && typeof rawObj.legacyBase === 'object' ? rawObj.legacyBase : null;
+        if (!hasEventsObj && !legacyBase && (Number(rawObj.totalDocs) > 0 || Object.keys(rawObj.chapters || {}).length > 0)) {
+            legacyBase = {
+                updatedAt,
+                totalDocs: Number(rawObj.totalDocs) || 0,
+                chapters: cloneChaptersMap(rawObj.chapters),
+                tokenDocFreq: { ...(rawObj.tokenDocFreq || {}) }
+            };
+        }
+
+        const store = {
+            version: VERSION,
+            updatedAt,
+            totalDocs: Number(rawObj.totalDocs) || 0,
+            chapters: cloneChaptersMap(rawObj.chapters),
+            tokenDocFreq: { ...(rawObj.tokenDocFreq || {}) },
+            events: hasEventsObj ? { ...rawObj.events } : {},
+            legacyBase
+        };
+        if (hasEventsObj || legacyBase) {
+            rebuildStoreCounts(store);
+        }
+        return store;
     }
 
     function loadNbStore() {
@@ -1117,10 +1297,10 @@
             const raw = localStorage.getItem(NB_STORAGE_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === 'object' && parsed.chapters) return parsed;
+                if (parsed && typeof parsed === 'object') return normalizeLoadedStore(parsed);
             }
         } catch (_) {}
-        return { totalDocs: 0, chapters: {} };
+        return { version: VERSION, updatedAt: 0, totalDocs: 0, chapters: {}, tokenDocFreq: {}, events: {}, legacyBase: null };
     }
 
     function saveNbStore(store) {
@@ -1129,53 +1309,252 @@
         } catch (_) {}
     }
 
-    function learnCorrection(rawText, subject, chapter) {
+    function learnCorrection(rawText, subject, chapter, wrongSubject = null, wrongChapter = null) {
         const canonChap = canonicalizeChapter(subject, chapter);
         const key = `${subject}::${canonChap}`;
         if (!CHAPTER_KB[key]) return false;
 
         const norm = normalizeScientificText(rawText);
-        const feats = extractNbFeatures(norm.lower);
+        const feats = extractNbFeatures(norm);
         if (feats.length === 0) return false;
 
+        const canonWrong = (wrongSubject && wrongChapter) ? canonicalizeChapter(wrongSubject, wrongChapter) : null;
+        const wrongKey = (wrongSubject && canonWrong) ? `${wrongSubject}::${canonWrong}` : '';
+        const validWrong = wrongKey && wrongKey !== key && CHAPTER_KB[wrongKey];
+
         const store = loadNbStore();
-        store.totalDocs = (store.totalDocs || 0) + 1;
-        if (!store.chapters[key]) store.chapters[key] = { docs: 0, tokens: {} };
-        const cEntry = store.chapters[key];
-        cEntry.docs += 1;
-        for (const f of feats) {
-            cEntry.tokens[f] = (cEntry.tokens[f] || 0) + 1;
-        }
+        if (!store.events) store.events = {};
+
+        // Deterministic event ID per question text -> editing the same question updates its correction cleanly without double-counting
+        const sigSource = `${norm.lower.slice(0, 220)}|${feats.slice(0, 12).join(',')}`;
+        const eventId = `ev_${hashEventKey(sigSource)}`;
+        const now = Date.now();
+
+        store.events[eventId] = {
+            ts: now,
+            s: subject,
+            c: canonChap,
+            ws: validWrong ? wrongSubject : null,
+            wc: validWrong ? canonWrong : null,
+            f: feats
+        };
+        store.updatedAt = Math.max(store.updatedAt || 0, now);
+
+        rebuildStoreCounts(store);
         saveNbStore(store);
         return true;
     }
 
-    function scoreFromNbMemory(normLower, subjectFilter) {
+    function exportLearningMemory() {
         const store = loadNbStore();
-        if (!store.totalDocs || !store.chapters) return {};
-        const feats = extractNbFeatures(normLower);
-        if (feats.length === 0) return {};
+        return {
+            app: 'JEE Local Chapter Engine Memory',
+            version: VERSION,
+            updatedAt: store.updatedAt || 0,
+            updatedAtISO: store.updatedAt ? new Date(store.updatedAt).toISOString() : null,
+            totalDocs: store.totalDocs || 0,
+            chapters: store.chapters || {},
+            tokenDocFreq: store.tokenDocFreq || {},
+            events: store.events || {},
+            legacyBase: store.legacyBase || null
+        };
+    }
 
-        const bonuses = {};
-        for (const [key, cEntry] of Object.entries(store.chapters)) {
-            if (subjectFilter && !key.startsWith(`${subjectFilter}::`)) continue;
-            let hits = 0;
-            for (const f of feats) {
-                const cnt = cEntry.tokens?.[f] || 0;
-                if (cnt > 0) {
-                    const isBigram = f.includes('_');
-                    hits += (isBigram ? 1.8 : 0.85) * Math.min(2.5, 1 + Math.log2(cnt));
-                }
-            }
-            if (hits > 1.2) {
-                bonuses[key] = Math.min(7.5, hits);
+    function mergeLearningMemory(remoteRaw) {
+        const local = loadNbStore();
+        if (!remoteRaw || typeof remoteRaw !== 'object') {
+            return {
+                merged: local,
+                totalCorrections: local.totalDocs || 0,
+                chaptersTrained: Object.keys(local.chapters || {}).length,
+                localHadNewer: (local.totalDocs || 0) > 0,
+                remoteHadNewer: false
+            };
+        }
+
+        const remote = normalizeLoadedStore(remoteRaw);
+        const mergedEvents = { ...(local.events || {}) };
+        let remoteHadNewer = false;
+        let localHadNewer = false;
+
+        // Union-merge events: newest timestamp wins per eventId; never drops corrections from other devices!
+        for (const [evId, rEv] of Object.entries(remote.events || {})) {
+            const lEv = mergedEvents[evId];
+            if (!lEv || (Number(rEv?.ts) || 0) > (Number(lEv?.ts) || 0)) {
+                mergedEvents[evId] = rEv;
+                remoteHadNewer = true;
             }
         }
-        return bonuses;
+        for (const [evId, lEv] of Object.entries(local.events || {})) {
+            const rEv = remote.events?.[evId];
+            if (!rEv || (Number(lEv?.ts) || 0) > (Number(rEv?.ts) || 0)) {
+                localHadNewer = true;
+            }
+        }
+
+        // Preserve richer/newer legacyBase if either side migrated from v5.1
+        let mergedLegacy = local.legacyBase || null;
+        if (remote.legacyBase) {
+            const lDocs = Number(local.legacyBase?.totalDocs) || 0;
+            const rDocs = Number(remote.legacyBase?.totalDocs) || 0;
+            const lTs = Number(local.legacyBase?.updatedAt) || 0;
+            const rTs = Number(remote.legacyBase?.updatedAt) || 0;
+            if (!mergedLegacy || rDocs > lDocs || (rDocs === lDocs && rTs > lTs)) {
+                mergedLegacy = remote.legacyBase;
+                remoteHadNewer = true;
+            } else if (lDocs > rDocs || (lDocs === rDocs && lTs > rTs)) {
+                localHadNewer = true;
+            }
+        } else if (local.legacyBase) {
+            localHadNewer = true;
+        }
+
+        const merged = {
+            version: VERSION,
+            updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
+            totalDocs: 0,
+            chapters: {},
+            tokenDocFreq: {},
+            events: mergedEvents,
+            legacyBase: mergedLegacy
+        };
+
+        rebuildStoreCounts(merged);
+        saveNbStore(merged);
+
+        return {
+            merged,
+            totalCorrections: merged.totalDocs || 0,
+            chaptersTrained: Object.keys(merged.chapters || {}).length,
+            localHadNewer,
+            remoteHadNewer
+        };
+    }
+
+    function getLearningStats() {
+        const store = loadNbStore();
+        return {
+            totalCorrections: store.totalDocs || 0,
+            chaptersTrained: Object.keys(store.chapters || {}).length,
+            updatedAt: store.updatedAt || 0
+        };
+    }
+
+    function scoreFromNbMemory(norm, subjectFilter, allowedSet) {
+        const store = loadNbStore();
+        if (!store.totalDocs || !store.chapters) return {};
+        const feats = extractNbFeatures(norm);
+        if (feats.length === 0) return {};
+
+        const totalDocs = Math.max(1, store.totalDocs);
+        const docFreq = store.tokenDocFreq || {};
+        const adjustments = {};
+
+        for (const [key, cEntry] of Object.entries(store.chapters)) {
+            if (subjectFilter && !key.startsWith(`${subjectFilter}::`)) continue;
+            if (allowedSet && !allowedSet.has(key)) continue;
+
+            let posScore = 0;
+            let negScore = 0;
+            for (const f of feats) {
+                const df = docFreq[f] || 1;
+                // IDF specificity: rare terms carry much higher weight than ubiquitous words
+                const idf = Math.max(0.45, Math.min(2.2, Math.log2((totalDocs + 2) / (df + 0.5))));
+                const isSpecial = f.includes('_') || f.startsWith('SYM:');
+                const baseW = isSpecial ? 1.55 : 0.75;
+
+                const pCnt = cEntry.tokens?.[f] || 0;
+                if (pCnt > 0) {
+                    posScore += baseW * idf * Math.min(2.4, 1 + Math.log2(pCnt));
+                }
+                const nCnt = cEntry.negTokens?.[f] || 0;
+                if (nCnt > 0) {
+                    negScore += baseW * 0.55 * idf * Math.min(2.0, 1 + Math.log2(nCnt));
+                }
+            }
+            const net = Math.max(-4.5, Math.min(8.0, posScore - negScore));
+            if (Math.abs(net) > 0.9) {
+                adjustments[key] = net;
+            }
+        }
+        return adjustments;
     }
 
     // ========================================================================
-    // 7. CORE MULTI-CHANNEL CLASSIFICATION ALGORITHM
+    // 7. HELPER: ALLOWED SYLLABUS SCOPE + SMART DOMAIN FALLBACK
+    // ========================================================================
+    function buildAllowedChapterSets(allowedChapters) {
+        if (!allowedChapters || typeof allowedChapters !== 'object') return null;
+        const perSubj = { Physics: null, Chemistry: null, Mathematics: null };
+        let anyRestricted = false;
+
+        for (const subj of ['Physics', 'Chemistry', 'Mathematics']) {
+            const arr = allowedChapters[subj];
+            if (Array.isArray(arr) && arr.length > 0) {
+                const set = new Set();
+                for (const rawChap of arr) {
+                    const c = canonicalizeChapter(subj, rawChap);
+                    if (CHAPTER_KB[`${subj}::${c}`]) set.add(`${subj}::${c}`);
+                }
+                if (set.size > 0) {
+                    perSubj[subj] = set;
+                    anyRestricted = true;
+                }
+            }
+        }
+        return anyRestricted ? perSubj : null;
+    }
+
+    function pickSmartFallbackChapter(bestSubject, norm, headerMatch, documentPrior, allowedForSubj) {
+        const isAllowed = (chap) => !allowedForSubj || allowedForSubj.has(`${bestSubject}::${chap}`);
+
+        if (headerMatch && headerMatch.subject === bestSubject && isAllowed(headerMatch.chapter)) {
+            return headerMatch.chapter;
+        }
+        if (documentPrior?.subject === bestSubject) {
+            const pc = canonicalizeChapter(bestSubject, documentPrior.chapter);
+            if (isAllowed(pc)) return pc;
+        }
+
+        // Domain-smart fallback instead of blindly picking index 0 (Mole Concept / Basic Maths)!
+        const L = norm.lower;
+        const C = norm.cased;
+        const preferredCandidates = [];
+
+        if (bestSubject === 'Chemistry') {
+            if (/isomer|chiral|optical|mirror|conformer|cis|trans|structure|pair\s*of/i.test(L)) {
+                preferredCandidates.push('Stereochemistry', 'GOC-I');
+            } else if (/CH3|CH2|C6H5|C6H6|C=C|COOH|CHO|OH\b|organic|major\s*product|reagent/i.test(C)) {
+                preferredCandidates.push('GOC-I', 'Hydrocarbons', 'Stereochemistry', 'GOC-II');
+            } else if (/bond|shape|hybrid|geometry|dipole|oxide|element|group|period/i.test(L)) {
+                preferredCandidates.push('Chemical Bonding', 'Periodic Classification', 'p-Block Elements');
+            } else if (/equilibrium|acid|base|salt|solution|pH/i.test(L)) {
+                preferredCandidates.push('Ionic Equilibrium', 'Chemical Equilibrium');
+            }
+        } else if (bestSubject === 'Physics') {
+            if (/spring|oscillat|pendulum|amplitude|period/i.test(L)) {
+                preferredCandidates.push('Simple Harmonic Motion', 'Work, Power and Energy');
+            } else if (/block|pulley|wedge|incline|friction|string|tension|force/i.test(L)) {
+                preferredCandidates.push("Newton's Laws of Motion", 'Work, Power and Energy');
+            } else if (/disc|ring|sphere|cylinder|rod|rotat|torque/i.test(L)) {
+                preferredCandidates.push('Rigid Body Mechanics');
+            } else if (/charge|field|potential|capacitor|circuit|current|resistor/i.test(L)) {
+                preferredCandidates.push('Electrostatics & Capacitors', 'Current Electricity');
+            }
+        }
+
+        for (const c of preferredCandidates) {
+            if (isAllowed(c)) return c;
+        }
+
+        if (allowedForSubj && allowedForSubj.size > 0) {
+            return Array.from(allowedForSubj)[0].split('::')[1];
+        }
+        return CANONICAL_CHAPTERS[bestSubject][0];
+    }
+
+    // ========================================================================
+    // 8. CORE MULTI-CHANNEL CLASSIFICATION ALGORITHM (v5.1)
     // ========================================================================
     function matchHeaderForChapter(headerLower) {
         if (!headerLower) return null;
@@ -1185,7 +1564,6 @@
             for (const rx of entry.hdr) {
                 if (rx.test(headerLower)) {
                     const [subject, chapter] = key.split('::');
-                    // Prefer more specific longer matches
                     const matchLen = (headerLower.match(rx)?.[0] || '').length;
                     if (!best || matchLen > best.matchLen) {
                         best = { key, subject, chapter, matchLen };
@@ -1202,6 +1580,7 @@
         const defaultSubject = options.defaultSubject || 'AUTO';
         const runningSectionSubject = options.runningSectionSubject || null;
         const explicitHeaderSubj = detectExplicitSectionSubject(`${pageHeader} ${paperName}`);
+        const allowedPerSubj = buildAllowedChapterSets(options.allowedChapters);
 
         let lockedSubject = null;
         if (['Physics', 'Chemistry', 'Mathematics'].includes(options.subjectOverride)) {
@@ -1214,13 +1593,20 @@
             lockedSubject = runningSectionSubject;
         }
 
+        const isKeyAllowed = (key) => {
+            const subj = key.split('::')[0];
+            if (lockedSubject && subj !== lockedSubject) return false;
+            if (allowedPerSubj && allowedPerSubj[subj] && !allowedPerSubj[subj].has(key)) return false;
+            return true;
+        };
+
         const norm = normalizeScientificText(rawText);
         const headerNorm = normalizeScientificText(`${paperName} ${pageHeader}`);
 
-        // Score dictionary: key ("Subject::Chapter") -> { score, t1Hits, goalHits, reasons[] }
         const scores = {};
         const addEvidence = (key, pts, reason, meta = {}) => {
             if (!CHAPTER_KB[key]) return;
+            if (!isKeyAllowed(key)) return;
             if (!scores[key]) scores[key] = { score: 0, t1Hits: 0, goalHits: 0, reasons: [] };
             scores[key].score += pts;
             if (meta.isT1) scores[key].t1Hits += 1;
@@ -1230,20 +1616,20 @@
             }
         };
 
-        // Channel 1: Direct Filename / Page Header Chapter Match (huge signal for chapter sheets/DPPs!)
+        // Channel 1: Direct Filename / Page Header Chapter Match
         const headerMatch = matchHeaderForChapter(headerNorm.lower);
-        if (headerMatch && (!lockedSubject || headerMatch.subject === lockedSubject)) {
-            addEvidence(headerMatch.key, 7.2, `header:"${headerMatch.chapter}"`, { isT1: true });
+        if (headerMatch && isKeyAllowed(headerMatch.key)) {
+            addEvidence(headerMatch.key, 6.5, `header:"${headerMatch.chapter}"`, { isT1: true });
         }
 
-        // Channel 2: Document / Worksheet Prior & Running Session Coherence
+        // Channel 2: Safe Document Prior & High-Threshold Session Consensus (NO 2-question poisoning!)
         if (options.documentPrior && options.documentPrior.subject && options.documentPrior.chapter) {
             const pChap = canonicalizeChapter(options.documentPrior.subject, options.documentPrior.chapter);
             const pKey = `${options.documentPrior.subject}::${pChap}`;
-            if (!lockedSubject || options.documentPrior.subject === lockedSubject) {
-                const priorStrength = typeof options.documentPrior.strength === 'number'
+            if (isKeyAllowed(pKey)) {
+                const priorStrength = Math.min(3.5, typeof options.documentPrior.strength === 'number'
                     ? options.documentPrior.strength
-                    : 4.0;
+                    : 2.5);
                 addEvidence(pKey, priorStrength, 'sheet-prior');
             }
         }
@@ -1252,29 +1638,31 @@
             const counts = options.sessionChapterCounts;
             let totalSeen = 0, topSeenKey = null, topSeenVal = 0;
             for (const [k, v] of Object.entries(counts)) {
-                if (lockedSubject && !k.startsWith(`${lockedSubject}::`)) continue;
+                if (!isKeyAllowed(k)) continue;
                 totalSeen += v;
                 if (v > topSeenVal) { topSeenVal = v; topSeenKey = k; }
             }
-            if (totalSeen >= 2 && topSeenKey) {
-                const dominance = topSeenVal / totalSeen;
-                // If >= 75% of questions seen so far in this subject are the same chapter -> Worksheet Mode!
-                if (dominance >= 0.75) {
-                    addEvidence(topSeenKey, 4.2, 'worksheet-consensus');
-                } else {
-                    // Mixed test -> gentle syllabus-subset tie-breaker (+1.1) for chapters already seen
-                    for (const [k, v] of Object.entries(counts)) {
-                        if (v >= 2 && (!lockedSubject || k.startsWith(`${lockedSubject}::`))) {
-                            addEvidence(k, 1.0, 'test-syllabus');
-                        }
+            // Only treat as single-chapter worksheet after >= 5 high-conf questions with >= 85% dominance!
+            if (totalSeen >= 5 && topSeenKey && (topSeenVal / totalSeen) >= 0.85) {
+                addEvidence(topSeenKey, 2.2, 'worksheet-consensus');
+            } else if (totalSeen >= 3) {
+                // Tiny tie-breaker (+0.55) for chapters already observed in a mixed test
+                for (const [k, v] of Object.entries(counts)) {
+                    if (v >= 2 && isKeyAllowed(k)) {
+                        addEvidence(k, 0.55, null);
                     }
                 }
             }
         }
 
-        // Channel 3: Tier-1, Tier-2, Tier-3 Domain Pattern Matching + Goal-Clause Boost
+        // Channel 3: Tier-1, Tier-2, Tier-3 Pattern Matching + Goal-Clause Weighting
         const subjectScores = { Physics: 0, Chemistry: 0, Mathematics: 0 };
         if (lockedSubject) subjectScores[lockedSubject] += 18;
+        if (allowedPerSubj) {
+            for (const subj of ['Physics', 'Chemistry', 'Mathematics']) {
+                if (allowedPerSubj[subj]) subjectScores[subj] += 1.5;
+            }
+        }
 
         for (const [subj, rules] of Object.entries(SUBJECT_SIGNATURES)) {
             for (const r of rules) {
@@ -1289,9 +1677,8 @@
 
         for (const [key, entry] of Object.entries(CHAPTER_KB)) {
             const [subj] = key.split('::');
-            if (lockedSubject && subj !== lockedSubject) continue;
+            if (!isKeyAllowed(key)) continue;
 
-            // Tier-1 Smoking Guns (7.0 pts each, 1.55x in Goal Clause)
             for (const rx of (entry.t1 || [])) {
                 const target = rx.ignoreCase ? norm.lower : norm.cased;
                 const m = target.match(rx);
@@ -1304,7 +1691,6 @@
                 }
             }
 
-            // Tier-2 Concepts, Units, Formulas, Reagents (3.4 pts each, 1.45x in Goal Clause)
             for (const rx of (entry.t2 || [])) {
                 const target = rx.ignoreCase ? norm.lower : norm.cased;
                 const m = target.match(rx);
@@ -1317,14 +1703,13 @@
                 }
             }
 
-            // Tier-3 Context Words (1.1 pts each, strictly capped at 3.3 pts total per chapter!)
             let t3Total = 0;
             for (const rx of (entry.t3 || [])) {
-                if (t3Total >= 3.3) break;
+                if (t3Total >= 3.0) break;
                 const target = rx.ignoreCase ? norm.lower : norm.cased;
                 if (rx.test(target)) {
-                    t3Total += 1.1;
-                    subjectScores[subj] += 0.6;
+                    t3Total += 1.0;
+                    subjectScores[subj] += 0.55;
                 }
             }
             if (t3Total > 0) {
@@ -1335,16 +1720,26 @@
         // Channel 4: Multi-Concept JEE Faculty Disambiguation Matrix
         applyDisambiguationRules(norm, scores, addEvidence, lockedSubject);
 
-        // Channel 5: Self-Learning Local Naive Bayes Memory (from user manual corrections)
-        const nbBonuses = scoreFromNbMemory(norm.lower, lockedSubject);
-        for (const [k, bonus] of Object.entries(nbBonuses)) {
-            addEvidence(k, bonus, 'learned-memory');
+        // Channel 5: Contrastive Self-Learning Memory (Positive + Negative Adjustments)
+        const combinedAllowedSet = allowedPerSubj
+            ? new Set([
+                ...(allowedPerSubj.Physics ? allowedPerSubj.Physics : CANONICAL_CHAPTERS.Physics.map(c => `Physics::${c}`)),
+                ...(allowedPerSubj.Chemistry ? allowedPerSubj.Chemistry : CANONICAL_CHAPTERS.Chemistry.map(c => `Chemistry::${c}`)),
+                ...(allowedPerSubj.Mathematics ? allowedPerSubj.Mathematics : CANONICAL_CHAPTERS.Mathematics.map(c => `Mathematics::${c}`))
+            ])
+            : null;
+        const nbAdjustments = scoreFromNbMemory(norm, lockedSubject, combinedAllowedSet);
+        for (const [k, delta] of Object.entries(nbAdjustments)) {
+            if (delta > 0) {
+                addEvidence(k, delta, 'learned-memory');
+            } else if (scores[k]) {
+                scores[k].score = Math.max(0, scores[k].score + delta);
+            }
         }
 
         // Pick winning subject if not locked
         let bestSubject = lockedSubject;
         if (!bestSubject) {
-            // Add top chapter score per subject into subject decision
             const chapTopBySubj = { Physics: 0, Chemistry: 0, Mathematics: 0 };
             for (const [k, info] of Object.entries(scores)) {
                 const s = k.split('::')[0];
@@ -1359,23 +1754,36 @@
             if (combinedSubj[bestSubject] <= 0.01) bestSubject = 'Physics';
         }
 
-        // Rank chapters strictly within winning subject
+        const allowedForSubj = allowedPerSubj ? allowedPerSubj[bestSubject] : null;
+
+        // Special fast-path: If user explicitly picked ONLY 1 chapter for this subject in Test Syllabus Scope!
+        if (allowedForSubj && allowedForSubj.size === 1) {
+            const onlyChapter = Array.from(allowedForSubj)[0].split('::')[1];
+            return {
+                subject: bestSubject,
+                chapter: onlyChapter,
+                confidence: 0.97,
+                needsReview: false,
+                topMatches: [{ chapter: onlyChapter, score: 20 }],
+                reasoning: `Syllabus scope locked to 1 ${bestSubject} chapter`
+            };
+        }
+
+        // Rank chapters strictly within winning subject (and allowed syllabus scope!)
         const ranked = Object.entries(scores)
-            .filter(([k]) => k.startsWith(`${bestSubject}::`))
+            .filter(([k, v]) => k.startsWith(`${bestSubject}::`) && v.score > 0 && (!allowedForSubj || allowedForSubj.has(k)))
             .sort((a, b) => b[1].score - a[1].score);
 
         if (ranked.length === 0 || ranked[0][1].score < 0.8) {
-            // Fallback to prior or first chapter in subject with low honest confidence
-            const fallbackChap = (headerMatch && headerMatch.subject === bestSubject)
-                ? headerMatch.chapter
-                : (options.documentPrior?.subject === bestSubject ? canonicalizeChapter(bestSubject, options.documentPrior.chapter) : CANONICAL_CHAPTERS[bestSubject][0]);
+            const fallbackChap = pickSmartFallbackChapter(bestSubject, norm, headerMatch, options.documentPrior, allowedForSubj);
+            const scopeNote = allowedForSubj ? ` within ${allowedForSubj.size} selected chapters` : '';
             return {
                 subject: bestSubject,
                 chapter: fallbackChap,
-                confidence: 0.42,
+                confidence: allowedForSubj && allowedForSubj.size <= 3 ? 0.56 : 0.44,
                 needsReview: true,
                 topMatches: [],
-                reasoning: 'Sparse OCR text — fallback match (please verify chapter)'
+                reasoning: `Sparse/diagram-heavy text — smart fallback${scopeNote} (please verify)`
             };
         }
 
@@ -1384,10 +1792,7 @@
         const runnerScore = ranked.length > 1 ? ranked[1][1].score : 0;
         const runnerChapter = ranked.length > 1 ? ranked[1][0].split('::')[1] : null;
 
-        // Calibrated Confidence Calculation (Honest & High-Resolution!)
-        // E: Evidence strength (saturates smoothly around 12–20 pts)
         const evidenceStrength = 1 - Math.exp(-topInfo.score / 6.2);
-        // M: Separation margin against runner-up
         const margin = runnerScore <= 0
             ? 1.0
             : Math.max(0, Math.min(1.0, (topInfo.score - runnerScore) / Math.max(3.8, topInfo.score * 0.58)));
@@ -1396,10 +1801,12 @@
         if (topInfo.t1Hits >= 1) conf += 0.05;
         if (topInfo.t1Hits >= 2) conf += 0.03;
         if (topInfo.goalHits >= 1) conf += 0.035;
+        if (allowedForSubj && allowedForSubj.size <= 5) conf += 0.03;
         if (topInfo.score < 3.5) conf = Math.min(conf, 0.64);
         conf = Math.max(0.35, Math.min(0.98, Number(conf.toFixed(3))));
 
         const matchedTerms = topInfo.reasons.slice(0, 3).join(', ');
+        const scopeTag = allowedForSubj ? ` • Scope(${allowedForSubj.size})` : '';
         const runnerNote = runnerChapter && runnerScore > topInfo.score * 0.55
             ? ` (alt: ${runnerChapter})`
             : '';
@@ -1414,23 +1821,25 @@
                 score: Number(v.score.toFixed(2))
             })),
             reasoning: matchedTerms
-                ? `Signals: ${matchedTerms}${topInfo.goalHits > 0 ? ' • Goal-boosted' : ''}${runnerNote}`
-                : `Local pattern match (${Math.round(conf * 100)}%)${runnerNote}`
+                ? `Signals: ${matchedTerms}${topInfo.goalHits > 0 ? ' • Goal-boosted' : ''}${scopeTag}${runnerNote}`
+                : `Local pattern match (${Math.round(conf * 100)}%)${scopeTag}${runnerNote}`
         };
     }
 
     // ========================================================================
-    // 8. AUTO-HOOK INTO window.JEELocalVisionEngine (Lossless Upgrade!)
-    //    Preserves 100% of existing PDF geometry/border/stitching code!
+    // 9. AUTO-HOOK INTO window.JEELocalVisionEngine
     // ========================================================================
     function hookIntoVisionEngine() {
         const ve = globalScope.JEELocalVisionEngine;
-        if (!ve || ve._chapterEngineV5Hooked) return;
+        if (!ve || ve._chapterEngineV51Hooked) return;
 
-        ve._chapterEngineV5Hooked = true;
+        ve._chapterEngineV51Hooked = true;
         ve.chapterEngineVersion = VERSION;
         ve.classifyQuestion = classifyQuestion;
         ve.learnCorrection = learnCorrection;
+        ve.getLearningStats = getLearningStats;
+        ve.exportLearningMemory = exportLearningMemory;
+        ve.mergeLearningMemory = mergeLearningMemory;
         ve.detectExplicitSectionSubject = detectExplicitSectionSubject;
         ve.canonicalizeChapter = canonicalizeChapter;
 
@@ -1442,18 +1851,16 @@
 
                 const paperName = opts.paperName || '';
                 const defaultSubject = opts.defaultSubject || 'AUTO';
-                const runningCounts = {};
+                const allowedChapters = opts.allowedChapters || null;
                 let activeSectionSubj = detectExplicitSectionSubject(paperName) || (defaultSubject !== 'AUTO' ? defaultSubject : null);
 
-                // Check if paper title itself names a single chapter
+                // Only set a worksheet prior if the paper TITLE itself explicitly names a single chapter!
+                // Never propagate a 1-page heuristic prior onto a multi-chapter test paper!
                 const titleChap = matchHeaderForChapter(normalizeScientificText(paperName).lower);
-                if (titleChap && !res.detectedWorksheetPrior) {
-                    res.detectedWorksheetPrior = {
-                        subject: titleChap.subject,
-                        chapter: titleChap.chapter,
-                        strength: 5.5
-                    };
-                }
+                res.detectedWorksheetPrior = titleChap
+                    ? { subject: titleChap.subject, chapter: titleChap.chapter, strength: 3.5 }
+                    : null;
+                res.subjectPriors = {};
 
                 for (const page of res.pages) {
                     if (!page || page.isAnswerKeyPage || !Array.isArray(page.blocks)) continue;
@@ -1467,7 +1874,7 @@
                         if (bSubj) activeSectionSubj = bSubj;
 
                         const textPayload = `${b.sharedPassage?.text || ''} ${b.ocrText || ''} ${b.firstLineSnippet || ''} ${b.lastLineSnippet || ''}`.trim();
-                        if (textPayload.length < 8) continue;
+                        if (textPayload.length < 6) continue;
 
                         const cRes = classifyQuestion(textPayload, {
                             paperName,
@@ -1475,18 +1882,14 @@
                             defaultSubject,
                             subjectOverride: b.subjectOverride || null,
                             runningSectionSubject: activeSectionSubj,
-                            documentPrior: res.detectedWorksheetPrior || null,
-                            sessionChapterCounts: runningCounts
+                            documentPrior: res.detectedWorksheetPrior,
+                            allowedChapters
                         });
 
                         b.subject = cRes.subject;
                         b.chapter = cRes.chapter;
                         b.chapterConfidence = cRes.confidence;
                         b.chapterReasoning = cRes.reasoning;
-                        if (cRes.confidence >= 0.78) {
-                            const ck = `${cRes.subject}::${cRes.chapter}`;
-                            runningCounts[ck] = (runningCounts[ck] || 0) + 1;
-                        }
                     }
                 }
                 return res;
@@ -1502,6 +1905,9 @@
         canonicalizeChapter,
         classifyQuestion,
         learnCorrection,
+        getLearningStats,
+        exportLearningMemory,
+        mergeLearningMemory,
         hookIntoVisionEngine
     };
 
@@ -1510,7 +1916,6 @@
     }
     globalScope.JEELocalChapterEngine = PublicAPI;
 
-    // Immediately upgrade JEELocalVisionEngine if already loaded
     hookIntoVisionEngine();
     if (typeof document !== 'undefined') {
         document.addEventListener('DOMContentLoaded', hookIntoVisionEngine);
