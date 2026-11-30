@@ -33,24 +33,37 @@ const GEMINI_MODELS = [
 })();
 
 function initM3ExpressiveShapes() {
-    const makeSoftStarburst = (lobes, innerR, outerR) => {
+    const makeSoftStarburst = (lobes, innerR, outerR, rotOffset = 0) => {
         const pts = 180;
         let d = '';
         const mid = (outerR + innerR) / 2;
         const amp = (outerR - innerR) / 2;
         for (let i = 0; i <= pts; i++) {
             const a = (i / pts) * Math.PI * 2;
-            const r = mid + amp * Math.cos(lobes * a);
+            const r = mid + amp * Math.cos(lobes * (a + rotOffset));
             const x = (0.5 + r * Math.cos(a)).toFixed(4);
             const y = (0.5 + r * Math.sin(a)).toFixed(4);
             d += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
         }
         return d + ' Z';
     };
-    const p12 = document.getElementById('m3Cookie12Path');
-    const p8 = document.getElementById('m3Clover8Path');
-    if (p12) p12.setAttribute('d', makeSoftStarburst(12, 0.448, 0.495));
-    if (p8) p8.setAttribute('d', makeSoftStarburst(8, 0.445, 0.495));
+    const makeSoftGem = () => {
+        const pts = 144;
+        let d = '';
+        for (let i = 0; i <= pts; i++) {
+            const a = (i / pts) * Math.PI * 2;
+            const r = 0.455 + 0.042 * Math.cos(4 * a) - 0.012 * Math.cos(8 * a);
+            const x = (0.5 + r * Math.cos(a)).toFixed(4);
+            const y = (0.5 + r * Math.sin(a)).toFixed(4);
+            d += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+        }
+        return d + ' Z';
+    };
+    document.getElementById('m3Cookie12Path')?.setAttribute('d', makeSoftStarburst(12, 0.448, 0.495));
+    document.getElementById('m3Clover8Path')?.setAttribute('d', makeSoftStarburst(8, 0.442, 0.495));
+    document.getElementById('m3Flower4Path')?.setAttribute('d', makeSoftStarburst(4, 0.395, 0.495, Math.PI / 4));
+    document.getElementById('m3Sunny16Path')?.setAttribute('d', makeSoftStarburst(16, 0.452, 0.496));
+    document.getElementById('m3GemPath')?.setAttribute('d', makeSoftGem());
 }
 
 const M3_MORPH_SHAPES = [
@@ -319,39 +332,6 @@ const QUESTION_TAGS = [
     { value: 'Redo', label: 'Redo' }
 ];
 
-// ===================================================================
-// MARKDOWN & KATEX MATH PARSER HELPER
-// ===================================================================
-const markdownParser = {
-    render(rawText) {
-        if (!rawText) return '';
-        let text = String(rawText);
-
-        // 1. Render Block Math ($$...$$)
-        text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match, math) => {
-            try {
-                return typeof katex !== 'undefined' ? katex.renderToString(math.trim(), { displayMode: true, throwOnError: false }) : match;
-            } catch (e) { return match; }
-        });
-
-        // 2. Render Inline Math ($...$)
-        text = text.replace(/\$([^\$\n]+?)\$/g, (match, math) => {
-            try {
-                return typeof katex !== 'undefined' ? katex.renderToString(math.trim(), { displayMode: false, throwOnError: false }) : match;
-            } catch (e) { return match; }
-        });
-
-        // 3. Parse Markdown via Marked.js if present
-        let html = typeof marked !== 'undefined' ? marked.parse(text) : text
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;");
-
-        return html;
-    }
-};
-
-
 const state = {
     questions: [],
     nextId: 1,
@@ -410,14 +390,8 @@ const state = {
     blindModeActive: false,
     timerInterval: null,
     timerPaused: true,
-    mockTest: {
-        active: false,
-        questionIds: [],
-        remainingSec: 0,
-        totalSec: 0,
-        intervalId: null,
-        startedAt: 0
-    },
+    fabMenuOpen: false,
+    lastDeletedUndo: null,
     isHandlingHash: false,
     isSyncingCloud: true,
     hasPendingCloudPush: false,
@@ -932,333 +906,6 @@ function inferSubjectAndChapterFromText(text, fallbackSubject = 'AUTO') {
 
     const subj = (fallbackSubject && fallbackSubject !== 'AUTO') ? fallbackSubject : 'Physics';
     return { subject: subj, chapter: JEE_CHAPTERS[subj]?.[0] || 'General' };
-}
-
-async function extractPage2DTextTokens(page) {
-    try {
-        const vp = page.getViewport({ scale: 1.0 });
-        const pageW = vp.width || 1;
-        const pageH = vp.height || 1;
-        const textContent = await page.getTextContent();
-        const tokens = [];
-
-        for (const item of (textContent.items || [])) {
-            const rawStr = String(item.str || '');
-            if (!rawStr.trim() || !item.transform) continue;
-            const fontH = Math.max(7, Math.hypot(item.transform[2] || 0, item.transform[3] || 10));
-            const xPt = item.transform[4];
-            const baselineY = item.transform[5];
-            const wPt = Math.max(4, item.width || (rawStr.length * fontH * 0.48));
-
-            const xmin = Math.max(0, Math.min(1000, (xPt / pageW) * 1000));
-            const xmax = Math.max(xmin + 2, Math.min(1000, ((xPt + wPt) / pageW) * 1000));
-            const botNorm = Math.min(1000, ((pageH - baselineY + fontH * 0.38) / pageH) * 1000);
-            const topNorm = Math.max(0, ((pageH - (baselineY + fontH * 1.18)) / pageH) * 1000);
-
-            tokens.push({
-                str: rawStr.trim(),
-                xmin,
-                xmax,
-                topNorm,
-                botNorm,
-                yMid: (topNorm + botNorm) / 2,
-                fontH
-            });
-        }
-        return tokens;
-    } catch (_) {
-        return [];
-    }
-}
-
-function detectPageColumnStructure(tokens, sourceCanvas) {
-    const bodyTokens = tokens.filter(t => t.topNorm > 95 && t.botNorm < 935);
-    let leftStarts = 0, rightStarts = 0, crossingMid = 0;
-
-    for (const t of bodyTokens) {
-        if (t.xmin >= 35 && t.xmin <= 165) leftStarts++;
-        if (t.xmin >= 485 && t.xmin <= 585) rightStarts++;
-        if (t.xmin < 455 && t.xmax > 545 && (t.xmax - t.xmin) > 130) crossingMid++;
-    }
-
-    // Only treat as 2-column if there are genuine question anchors or text starts in both halves
-    // AND not a full-width table (where horizontal lines cross the middle)
-    if (leftStarts >= 4 && rightStarts >= 4 && crossingMid <= Math.max(2, (leftStarts + rightStarts) * 0.08)) {
-        return { isTwoColumn: true, gutterNormX: 500 };
-    }
-    return { isTwoColumn: false, gutterNormX: 500 };
-}
-
-function groupTokensIntoColumnLines(colTokens) {
-    const sorted = [...colTokens].sort((a, b) => a.topNorm !== b.topNorm ? a.topNorm - b.topNorm : a.xmin - b.xmin);
-    const lines = [];
-
-    for (const tok of sorted) {
-        let matchedLine = null;
-        for (let i = lines.length - 1; i >= Math.max(0, lines.length - 6); i--) {
-            const ln = lines[i];
-            if (Math.abs(tok.yMid - ln.yMid) <= 6.5) {
-                matchedLine = ln;
-                break;
-            }
-        }
-        if (matchedLine) {
-            matchedLine.tokens.push(tok);
-            matchedLine.xmin = Math.min(matchedLine.xmin, tok.xmin);
-            matchedLine.xmax = Math.max(matchedLine.xmax, tok.xmax);
-            matchedLine.topNorm = Math.min(matchedLine.topNorm, tok.topNorm);
-            matchedLine.botNorm = Math.max(matchedLine.botNorm, tok.botNorm);
-            matchedLine.yMid = (matchedLine.topNorm + matchedLine.botNorm) / 2;
-        } else {
-            lines.push({
-                tokens: [tok],
-                xmin: tok.xmin,
-                xmax: tok.xmax,
-                topNorm: tok.topNorm,
-                botNorm: tok.botNorm,
-                yMid: tok.yMid
-            });
-        }
-    }
-
-    lines.forEach(ln => {
-        ln.tokens.sort((a, b) => a.xmin - b.xmin);
-        ln.text = ln.tokens.map(t => t.str).join(' ').replace(/\s+/g, ' ').trim();
-    });
-    return lines.sort((a, b) => a.topNorm - b.topNorm);
-}
-
-function matchQuestionStartAnchor(lineText, relIndentNorm) {
-    const txt = String(lineText || '').trim();
-    if (!txt) return null;
-    if (/^\([A-D1-4]\)/i.test(txt)) return null;
-
-    const explicitMatch = txt.match(/^(?:Q(?:uestion|\.)?\s*|Prob(?:lem|\.)?\s*)(\d{1,3}[a-zA-Z]?)(?:\s*\[.*?\]|\s*[\.\)\:\-]|\s+)/i);
-    if (explicitMatch && relIndentNorm < 140) {
-        return explicitMatch[1];
-    }
-
-    const tightQMatch = txt.match(/^Q\.?\s*(\d{1,3}[a-zA-Z]?)\b/i);
-    if (tightQMatch && relIndentNorm < 140) {
-        return tightQMatch[1];
-    }
-
-    if (relIndentNorm < 75) {
-        const numMatch = txt.match(/^(\d{1,3})\s*[\.\)]\s*(?:[A-Za-z\(\$\[]|$)/);
-        if (numMatch) {
-            return numMatch[1];
-        }
-    }
-    return null;
-}
-
-// Pixel-Ink Horizontal Table / Row Divider Detector (Handles boxed table sheets like Page 6 in your screenshot!)
-function detectPixelInkQuestionBands(sourceCanvas, defaultSubj, paperTitle) {
-    const w = sourceCanvas.width, h = sourceCanvas.height;
-    const ctx = sourceCanvas.getContext('2d');
-    const imgData = ctx.getImageData(0, 0, w, h).data;
-
-    // Detect full-width horizontal table borders or deep whitespace bands
-    const rowDarkRatio = new Float32Array(h);
-    const xStart = Math.floor(w * 0.06), xEnd = Math.floor(w * 0.94);
-    const spanW = Math.max(1, xEnd - xStart);
-
-    for (let y = 0; y < h; y++) {
-        let dark = 0;
-        for (let x = xStart; x < xEnd; x += 2) {
-            const idx = (y * w + x) * 4;
-            if (imgData[idx] < 225 || imgData[idx + 1] < 225 || imgData[idx + 2] < 225) dark++;
-        }
-        rowDarkRatio[y] = dark / (spanW / 2);
-    }
-
-    // 1. Check for horizontal table rules (rows where >55% of width is continuous dark line)
-    const hRules = [];
-    for (let y = Math.floor(h * 0.04); y < Math.floor(h * 0.96); y++) {
-        if (rowDarkRatio[y] > 0.52) {
-            if (hRules.length === 0 || y - hRules[hRules.length - 1] > Math.floor(h * 0.06)) {
-                hRules.push(y);
-            }
-        }
-    }
-
-    const blocks = [];
-    if (hRules.length >= 3) {
-        for (let i = 0; i < hRules.length - 1; i++) {
-            const y0 = hRules[i], y1 = hRules[i + 1];
-            if ((y1 - y0) < h * 0.07) continue;
-            // Check if band actually contains ink inside
-            let inkRows = 0;
-            for (let r = y0 + 8; r < y1 - 8; r++) {
-                if (rowDarkRatio[r] > 0.012 && rowDarkRatio[r] < 0.45) inkRows++;
-            }
-            if (inkRows > 12) {
-                const { subject, chapter } = inferSubjectAndChapterFromText(paperTitle, defaultSubj);
-                blocks.push({
-                    questionNumber: `${blocks.length + 1}`,
-                    subject,
-                    chapter,
-                    xmin: 12,
-                    xmax: 988,
-                    ymin: Math.round((y0 / h) * 1000),
-                    ymax: Math.round((y1 / h) * 1000),
-                    ocrText: '',
-                    firstLineSnippet: '',
-                    lastLineSnippet: '',
-                    isContinuationFromPrevPage: false,
-                    continuesToNextPage: false,
-                    colLines: []
-                });
-            }
-        }
-        if (blocks.length >= 2) return blocks;
-    }
-
-    // 2. Otherwise segment by vertical whitespace gaps (> 1.8% of page height)
-    const minGapPx = Math.max(18, Math.floor(h * 0.018));
-    const minBlockPx = Math.max(55, Math.floor(h * 0.065));
-    let inContent = false, blockStart = 0, whiteRun = 0;
-
-    for (let y = Math.floor(h * 0.05); y < Math.floor(h * 0.95); y++) {
-        const hasInk = rowDarkRatio[y] > 0.008;
-        if (hasInk) {
-            if (!inContent) {
-                inContent = true;
-                blockStart = Math.max(0, y - 10);
-            }
-            whiteRun = 0;
-        } else if (inContent) {
-            whiteRun++;
-            if (whiteRun >= minGapPx) {
-                const blockEnd = y - whiteRun + 10;
-                if (blockEnd - blockStart >= minBlockPx) {
-                    const { subject, chapter } = inferSubjectAndChapterFromText(paperTitle, defaultSubj);
-                    blocks.push({
-                        questionNumber: `${blocks.length + 1}`,
-                        subject,
-                        chapter,
-                        xmin: 12,
-                        xmax: 988,
-                        ymin: Math.round((blockStart / h) * 1000),
-                        ymax: Math.round((blockEnd / h) * 1000),
-                        ocrText: '',
-                        firstLineSnippet: '',
-                        lastLineSnippet: '',
-                        isContinuationFromPrevPage: false,
-                        continuesToNextPage: false,
-                        colLines: []
-                    });
-                }
-                inContent = false;
-                whiteRun = 0;
-            }
-        }
-    }
-    if (inContent && (h * 0.95 - blockStart) >= minBlockPx) {
-        const { subject, chapter } = inferSubjectAndChapterFromText(paperTitle, defaultSubj);
-        blocks.push({
-            questionNumber: `${blocks.length + 1}`,
-            subject,
-            chapter,
-            xmin: 12,
-            xmax: 988,
-            ymin: Math.round((blockStart / h) * 1000),
-            ymax: 955,
-            ocrText: '',
-            firstLineSnippet: '',
-            lastLineSnippet: '',
-            isContinuationFromPrevPage: false,
-            continuesToNextPage: false,
-            colLines: []
-        });
-    }
-    return blocks;
-}
-
-// Stage 1 Local Candidate Generator (Combines Native Vector Anchors + Pixel Table/Band Detector)
-function generateLocal2DCandidateBlocks(tokens, sourceCanvas, paperTitle, defaultSubj) {
-    if (tokens && tokens.length >= 10) {
-        const { isTwoColumn, gutterNormX } = detectPageColumnStructure(tokens, sourceCanvas);
-        const columns = isTwoColumn
-            ? [
-                { colIdx: 0, xmin: 12, xmax: Math.max(450, gutterNormX - 6) },
-                { colIdx: 1, xmin: Math.min(550, gutterNormX + 6), xmax: 988 }
-            ]
-            : [{ colIdx: 0, xmin: 10, xmax: 990 }];
-
-        const pageHeaderText = tokens.filter(t => t.topNorm < 130).map(t => t.str).join(' ');
-        const detectedBlocks = [];
-
-        for (const col of columns) {
-            const colTokens = tokens.filter(t => {
-                const cx = (t.xmin + t.xmax) / 2;
-                return cx >= col.xmin && cx <= col.xmax && t.botNorm <= 958;
-            });
-            const colLines = groupTokensIntoColumnLines(colTokens);
-            if (colLines.length === 0) continue;
-
-            const colLeftMargin = Math.min(...colLines.map(l => l.xmin));
-            const anchors = [];
-
-            for (let i = 0; i < colLines.length; i++) {
-                const ln = colLines[i];
-                if (ln.topNorm > 925 && /^\d{1,3}$/.test(ln.text)) continue;
-                const relIndent = ln.xmin - colLeftMargin;
-                const qNum = matchQuestionStartAnchor(ln.text, relIndent);
-                if (qNum) {
-                    anchors.push({ lineIdx: i, qNum, line: ln });
-                }
-            }
-
-            for (let aIdx = 0; aIdx < anchors.length; aIdx++) {
-                const currA = anchors[aIdx];
-                const nextA = anchors[aIdx + 1];
-                const startLineIdx = currA.lineIdx;
-                const endLineIdx = nextA ? nextA.lineIdx - 1 : colLines.length - 1;
-
-                const sliceLines = colLines.slice(startLineIdx, endLineIdx + 1).filter(l => {
-                    if (l.topNorm > 925 && /^\d{1,3}$/.test(l.text)) return false;
-                    return true;
-                });
-                if (sliceLines.length === 0) continue;
-
-                const rawYMin = Math.max(8, currA.line.topNorm - 10);
-                const lastLineBot = Math.max(...sliceLines.map(l => l.botNorm));
-                const nextAnchorTop = nextA ? nextA.line.topNorm : 950;
-                const rawYMax = nextA
-                    ? Math.max(lastLineBot + 10, nextAnchorTop - 6)
-                    : Math.min(960, Math.max(lastLineBot + 22, 945));
-
-                const fullQText = sliceLines.map(l => l.text).join(' ');
-                const { subject, chapter } = inferSubjectAndChapterFromText(`${paperTitle} ${pageHeaderText} ${fullQText}`, defaultSubj);
-
-                detectedBlocks.push({
-                    questionNumber: currA.qNum,
-                    subject,
-                    chapter,
-                    xmin: Math.round(col.xmin),
-                    xmax: Math.round(col.xmax),
-                    ymin: Math.round(rawYMin),
-                    ymax: Math.round(rawYMax),
-                    ocrText: cleanQuestionTextOnly(fullQText),
-                    firstLineSnippet: sliceLines[0]?.text || '',
-                    lastLineSnippet: sliceLines[sliceLines.length - 1]?.text || '',
-                    isContinuationFromPrevPage: false,
-                    continuesToNextPage: false,
-                    colLines
-                });
-            }
-        }
-
-        // If vector anchor detector found at least 2 questions, return them;
-        // if it only found 0 or 1 on a multi-row table page, check pixel bands too!
-        if (detectedBlocks.length >= 2) return detectedBlocks;
-        const pixelBlocks = detectPixelInkQuestionBands(sourceCanvas, defaultSubj, paperTitle);
-        if (pixelBlocks.length > detectedBlocks.length) return pixelBlocks;
-        if (detectedBlocks.length > 0) return detectedBlocks;
-    }
-
-    return detectPixelInkQuestionBands(sourceCanvas, defaultSubj, paperTitle);
 }
 
 // Stage 2: Sends Local Candidate Borders to Gemini 3.8 Flash so Gemini Verifies, Splits, or Corrects them!
@@ -1836,13 +1483,13 @@ function hexToHsl(hex) {
 }
 
 function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true) {
-    const cleanHex = /^#[0-9A-Fa-f]{6}$/.test(hexSeed) ? hexSeed : (localStorage.getItem('jee_m3_seed_color') || '#7c3aed');
+    const cleanHex = /^#[0-9A-Fa-f]{6}$/.test(hexSeed) ? hexSeed : (localStorage.getItem('jee_m3_seed_color') || '#4f46e5');
     const mode = modeOverride || getThemeMode();
     const { h, s } = hexToHsl(cleanHex);
     const root = document.documentElement;
-    const sat = Math.max(68, s);
-    const hSec = (h + 20) % 360;
-    const hTer = (h + 55) % 360;
+    const sat = Math.max(66, s);
+    const hSec = (h + 18) % 360;
+    const hTer = (h + 150) % 360;
 
     root.classList.toggle('dark', mode === 'dark');
     if (persist) {
@@ -1850,90 +1497,120 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
         localStorage.setItem('jee_m3_seed_color', cleanHex);
     }
 
+    const setRole = (name, val) => root.style.setProperty(`--md-sys-color-${name}`, val);
+
     if (mode === 'light') {
-        root.style.setProperty('--md-primary', `hsl(${h}, ${Math.min(85, sat)}%, 44%)`);
-        root.style.setProperty('--md-on-primary', `#ffffff`);
-        root.style.setProperty('--md-primary-container', `hsl(${h}, 78%, 91%)`);
-        root.style.setProperty('--md-on-primary-container', `hsl(${h}, 85%, 18%)`);
-        root.style.setProperty('--md-secondary-container', `hsl(${hSec}, 28%, 89%)`);
-        root.style.setProperty('--md-on-secondary-container', `hsl(${hSec}, 40%, 16%)`);
-        root.style.setProperty('--md-tertiary-container', `hsl(${hTer}, 72%, 91%)`);
-        root.style.setProperty('--md-on-tertiary-container', `hsl(${hTer}, 78%, 18%)`);
-        root.style.setProperty('--md-surface', `hsl(${h}, 20%, 95%)`);
-        root.style.setProperty('--md-surface-low', `hsl(${h}, 24%, 98%)`);
-        root.style.setProperty('--md-surface-container', `#ffffff`);
-        root.style.setProperty('--md-surface-high', `hsl(${h}, 18%, 93%)`);
-        root.style.setProperty('--md-surface-highest', `hsl(${h}, 18%, 88%)`);
-        root.style.setProperty('--md-on-surface', `hsl(${h}, 24%, 11%)`);
-        root.style.setProperty('--md-on-surface-variant', `hsl(${h}, 14%, 38%)`);
-        root.style.setProperty('--md-outline', `hsl(${h}, 14%, 56%)`);
-        root.style.setProperty('--md-outline-variant', `hsl(${h}, 16%, 84%)`);
-        // Light semantic + inverse roles
-        root.style.setProperty('--md-error', `hsl(354, 78%, 46%)`);
-        root.style.setProperty('--md-on-error', `#ffffff`);
-        root.style.setProperty('--md-error-container', `hsl(354, 92%, 93%)`);
-        root.style.setProperty('--md-on-error-container', `hsl(354, 78%, 22%)`);
-        root.style.setProperty('--md-success', `hsl(154, 72%, 34%)`);
-        root.style.setProperty('--md-on-success', `#ffffff`);
-        root.style.setProperty('--md-success-container', `hsl(154, 72%, 90%)`);
-        root.style.setProperty('--md-on-success-container', `hsl(154, 78%, 16%)`);
-        root.style.setProperty('--md-warning', `hsl(36, 86%, 40%)`);
-        root.style.setProperty('--md-on-warning', `#ffffff`);
-        root.style.setProperty('--md-warning-container', `hsl(40, 94%, 90%)`);
-        root.style.setProperty('--md-on-warning-container', `hsl(36, 84%, 18%)`);
-        root.style.setProperty('--md-inverse-surface', `hsl(${h}, 22%, 17%)`);
-        root.style.setProperty('--md-inverse-on-surface', `hsl(${h}, 20%, 95%)`);
-        root.style.setProperty('--md-inverse-primary', `hsl(${h}, ${sat}%, 78%)`);
-        root.style.setProperty('--md-scrim', `rgba(12, 10, 24, 0.48)`);
-        root.style.setProperty('--md-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.10), 0 1px 2px rgba(15, 23, 42, 0.06)`);
-        root.style.setProperty('--md-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08)`);
-        root.style.setProperty('--md-elevation-3', `0 12px 28px -4px rgba(15, 23, 42, 0.20), 0 4px 10px -2px rgba(15, 23, 42, 0.10)`);
+        setRole('primary', `hsl(${h}, ${Math.min(86, sat)}%, 44%)`);
+        setRole('on-primary', `#ffffff`);
+        setRole('primary-container', `hsl(${h}, 84%, 90%)`);
+        setRole('on-primary-container', `hsl(${h}, 88%, 16%)`);
+
+        setRole('secondary', `hsl(${hSec}, 32%, 40%)`);
+        setRole('on-secondary', `#ffffff`);
+        setRole('secondary-container', `hsl(${hSec}, 42%, 88%)`);
+        setRole('on-secondary-container', `hsl(${hSec}, 52%, 14%)`);
+
+        setRole('tertiary', `hsl(${hTer}, 58%, 36%)`);
+        setRole('on-tertiary', `#ffffff`);
+        setRole('tertiary-container', `hsl(${hTer}, 64%, 89%)`);
+        setRole('on-tertiary-container', `hsl(${hTer}, 76%, 14%)`);
+
+        // Full Light Tonal Ladder (Zero flat 1px borders!)
+        setRole('background', `hsl(${h}, 22%, 96%)`);
+        setRole('surface', `hsl(${h}, 22%, 96%)`);
+        setRole('surface-container-lowest', `#ffffff`);
+        setRole('surface-container-low', `hsl(${h}, 22%, 94%)`);
+        setRole('surface-container', `hsl(${h}, 20%, 91%)`);
+        setRole('surface-container-high', `hsl(${h}, 18%, 88%)`);
+        setRole('surface-container-highest', `hsl(${h}, 18%, 84%)`);
+
+        setRole('on-surface', `hsl(${h}, 24%, 11%)`);
+        setRole('on-surface-variant', `hsl(${h}, 14%, 36%)`);
+        setRole('outline', `hsl(${h}, 14%, 52%)`);
+        setRole('outline-variant', `hsl(${h}, 16%, 80%)`);
+
+        setRole('error', `hsl(354, 78%, 46%)`);
+        setRole('on-error', `#ffffff`);
+        setRole('error-container', `hsl(354, 92%, 92%)`);
+        setRole('on-error-container', `hsl(354, 78%, 20%)`);
+        setRole('success', `hsl(154, 72%, 34%)`);
+        setRole('on-success', `#ffffff`);
+        setRole('success-container', `hsl(154, 72%, 89%)`);
+        setRole('on-success-container', `hsl(154, 78%, 15%)`);
+        setRole('warning', `hsl(36, 86%, 40%)`);
+        setRole('on-warning', `#ffffff`);
+        setRole('warning-container', `hsl(40, 94%, 89%)`);
+        setRole('on-warning-container', `hsl(36, 84%, 17%)`);
+
+        setRole('inverse-surface', `hsl(${h}, 22%, 17%)`);
+        setRole('inverse-on-surface', `hsl(${h}, 20%, 95%)`);
+        setRole('inverse-primary', `hsl(${h}, ${sat}%, 78%)`);
+        setRole('scrim', `rgba(10, 11, 24, 0.44)`);
+
+        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.05)`);
+        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.07)`);
+        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(15, 23, 42, 0.18), 0 4px 10px -2px rgba(15, 23, 42, 0.09)`);
     } else {
-        root.style.setProperty('--md-primary', `hsl(${h}, ${sat}%, 78%)`);
-        root.style.setProperty('--md-on-primary', `hsl(${h}, 82%, 14%)`);
-        root.style.setProperty('--md-primary-container', `hsl(${h}, 68%, 28%)`);
-        root.style.setProperty('--md-on-primary-container', `hsl(${h}, 98%, 92%)`);
-        root.style.setProperty('--md-secondary-container', `hsl(${hSec}, 42%, 22%)`);
-        root.style.setProperty('--md-on-secondary-container', `hsl(${hSec}, 88%, 91%)`);
-        root.style.setProperty('--md-tertiary-container', `hsl(${hTer}, 50%, 25%)`);
-        root.style.setProperty('--md-on-tertiary-container', `hsl(${hTer}, 95%, 92%)`);
-        root.style.setProperty('--md-surface', `hsl(${h}, 24%, 7%)`);
-        root.style.setProperty('--md-surface-low', `hsl(${h}, 24%, 10%)`);
-        root.style.setProperty('--md-surface-container', `hsl(${h}, 24%, 13%)`);
-        root.style.setProperty('--md-surface-high', `hsl(${h}, 24%, 17%)`);
-        root.style.setProperty('--md-surface-highest', `hsl(${h}, 24%, 22%)`);
-        root.style.setProperty('--md-on-surface', `hsl(${h}, 20%, 96%)`);
-        root.style.setProperty('--md-on-surface-variant', `hsl(${h}, 15%, 72%)`);
-        root.style.setProperty('--md-outline', `hsl(${h}, 18%, 36%)`);
-        root.style.setProperty('--md-outline-variant', `hsl(${h}, 18%, 20%)`);
-        // Dark semantic + inverse roles
-        root.style.setProperty('--md-error', `hsl(354, 92%, 75%)`);
-        root.style.setProperty('--md-on-error', `hsl(354, 72%, 14%)`);
-        root.style.setProperty('--md-error-container', `hsl(354, 58%, 26%)`);
-        root.style.setProperty('--md-on-error-container', `hsl(354, 100%, 92%)`);
-        root.style.setProperty('--md-success', `hsl(154, 68%, 62%)`);
-        root.style.setProperty('--md-on-success', `hsl(154, 80%, 10%)`);
-        root.style.setProperty('--md-success-container', `hsl(154, 50%, 20%)`);
-        root.style.setProperty('--md-on-success-container', `hsl(154, 90%, 88%)`);
-        root.style.setProperty('--md-warning', `hsl(38, 92%, 68%)`);
-        root.style.setProperty('--md-on-warning', `hsl(38, 82%, 12%)`);
-        root.style.setProperty('--md-warning-container', `hsl(38, 56%, 22%)`);
-        root.style.setProperty('--md-on-warning-container', `hsl(38, 96%, 90%)`);
-        root.style.setProperty('--md-inverse-surface', `hsl(${h}, 22%, 92%)`);
-        root.style.setProperty('--md-inverse-on-surface', `hsl(${h}, 24%, 12%)`);
-        root.style.setProperty('--md-inverse-primary', `hsl(${h}, 74%, 46%)`);
-        root.style.setProperty('--md-scrim', `rgba(6, 5, 14, 0.72)`);
-        root.style.setProperty('--md-elevation-1', `0 1px 3px rgba(0, 0, 0, 0.28), 0 1px 2px rgba(0, 0, 0, 0.18)`);
-        root.style.setProperty('--md-elevation-2', `0 4px 12px -2px rgba(0, 0, 0, 0.36), 0 2px 4px rgba(0, 0, 0, 0.22)`);
-        root.style.setProperty('--md-elevation-3', `0 12px 28px -4px rgba(0, 0, 0, 0.48), 0 4px 10px -2px rgba(0, 0, 0, 0.28)`);
+        setRole('primary', `hsl(${h}, ${sat}%, 78%)`);
+        setRole('on-primary', `hsl(${h}, 82%, 14%)`);
+        setRole('primary-container', `hsl(${h}, 66%, 30%)`);
+        setRole('on-primary-container', `hsl(${h}, 100%, 94%)`);
+
+        setRole('secondary', `hsl(${hSec}, 46%, 78%)`);
+        setRole('on-secondary', `hsl(${hSec}, 46%, 16%)`);
+        setRole('secondary-container', `hsl(${hSec}, 38%, 25%)`);
+        setRole('on-secondary-container', `hsl(${hSec}, 92%, 92%)`);
+
+        setRole('tertiary', `hsl(${hTer}, 58%, 74%)`);
+        setRole('on-tertiary', `hsl(${hTer}, 72%, 12%)`);
+        setRole('tertiary-container', `hsl(${hTer}, 52%, 23%)`);
+        setRole('on-tertiary-container', `hsl(${hTer}, 92%, 92%)`);
+
+        // Full Dark Tonal Ladder (Zero flat 1px borders!)
+        setRole('background', `hsl(${h}, 24%, 7%)`);
+        setRole('surface', `hsl(${h}, 24%, 7%)`);
+        setRole('surface-container-lowest', `hsl(${h}, 26%, 5%)`);
+        setRole('surface-container-low', `hsl(${h}, 24%, 10%)`);
+        setRole('surface-container', `hsl(${h}, 23%, 13%)`);
+        setRole('surface-container-high', `hsl(${h}, 22%, 17%)`);
+        setRole('surface-container-highest', `hsl(${h}, 21%, 22%)`);
+
+        setRole('on-surface', `hsl(${h}, 22%, 95%)`);
+        setRole('on-surface-variant', `hsl(${h}, 14%, 72%)`);
+        setRole('outline', `hsl(${h}, 16%, 40%)`);
+        setRole('outline-variant', `hsl(${h}, 16%, 22%)`);
+
+        setRole('error', `hsl(354, 92%, 75%)`);
+        setRole('on-error', `hsl(354, 72%, 14%)`);
+        setRole('error-container', `hsl(354, 58%, 26%)`);
+        setRole('on-error-container', `hsl(354, 100%, 93%)`);
+        setRole('success', `hsl(154, 68%, 62%)`);
+        setRole('on-success', `hsl(154, 80%, 10%)`);
+        setRole('success-container', `hsl(154, 50%, 20%)`);
+        setRole('on-success-container', `hsl(154, 90%, 90%)`);
+        setRole('warning', `hsl(38, 92%, 68%)`);
+        setRole('on-warning', `hsl(38, 82%, 12%)`);
+        setRole('warning-container', `hsl(38, 56%, 22%)`);
+        setRole('on-warning-container', `hsl(38, 96%, 92%)`);
+
+        setRole('inverse-surface', `hsl(${h}, 22%, 92%)`);
+        setRole('inverse-on-surface', `hsl(${h}, 24%, 12%)`);
+        setRole('inverse-primary', `hsl(${h}, 76%, 48%)`);
+        setRole('scrim', `rgba(5, 6, 14, 0.72)`);
+
+        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.16)`);
+        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.20)`);
+        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(0, 0, 0, 0.48), 0 4px 12px -2px rgba(0, 0, 0, 0.26)`);
     }
 
     document.getElementById('themeModeDarkBtn')?.classList.toggle('active', mode === 'dark');
     document.getElementById('themeModeLightBtn')?.classList.toggle('active', mode === 'light');
+    const railThemeIcon = document.getElementById('railThemeIcon');
+    if (railThemeIcon) {
+        railThemeIcon.className = mode === 'dark' ? 'ph-bold ph-sun text-base' : 'ph-bold ph-moon text-base';
+    }
     requestAnimationFrame(() => updateAllSegmentedGliders());
 
-    const picker = document.getElementById('customThemeColorPicker');
-    if (picker) picker.value = cleanHex;
     const customPreview = document.getElementById('customColorSwatchPreview');
     if (customPreview) customPreview.style.background = cleanHex;
     const customHexLbl = document.getElementById('customColorHexLabel');
@@ -2187,24 +1864,51 @@ function toast(msg, type = 'info') {
     const isWarn = type === 'warn';
     const isSuccess = type === 'success';
     const el = document.createElement('div');
-    el.className = `m3-snackbar ${isWarn ? 'is-warn' : ''}`;
-    const iconName = isWarn ? 'ph-warning-circle' : (isSuccess ? 'ph-check-circle' : 'ph-info');
-    const iconColor = isWarn ? 'var(--md-error)' : 'var(--md-inverse-primary)';
-    el.innerHTML = `<i class="ph-fill ${iconName} text-base shrink-0" style="color: ${iconColor}"></i><span class="leading-snug">${msg}</span>`;
+    el.className = `m3-android-toast ${isWarn ? 'is-warn' : ''}`;
+    const iconName = isWarn ? 'ph-warning-circle' : (isSuccess ? 'ph-check' : 'ph-sparkle');
+    el.innerHTML = `
+        <span class="m3-android-toast-badge"><i class="ph-bold ${iconName}"></i></span>
+        <span class="truncate">${msg}</span>
+    `;
 
     const dismiss = () => {
         if (el._dismissed) return;
         el._dismissed = true;
         el.classList.add('is-exiting');
-        setTimeout(() => el.remove(), 210);
+        setTimeout(() => el.remove(), 200);
     };
     el.onclick = dismiss;
-    box.appendChild(el);
-    // Keep snackbar stack tidy (max 3 visible)
-    while (box.children.length > 3) {
+    // Android System Toast replaces previous passive toast cleanly
+    while (box.children.length >= 2) {
         box.firstElementChild?.remove();
     }
-    setTimeout(dismiss, isWarn ? 3600 : 2900);
+    box.appendChild(el);
+    setTimeout(dismiss, isWarn ? 3200 : 2500);
+}
+
+function showUndoSnackbar(msg, actionLabel = 'Undo', onAction = null, durationMs = 5000) {
+    const host = document.getElementById('snackbarBox');
+    if (!host) return;
+    host.innerHTML = '';
+    const el = document.createElement('div');
+    el.className = 'm3-undo-snackbar';
+    el.innerHTML = `
+        <span class="leading-snug">${msg}</span>
+        <button type="button" class="m3-undo-snackbar-btn">${actionLabel}</button>
+    `;
+    const dismiss = () => {
+        if (el._dismissed) return;
+        el._dismissed = true;
+        el.classList.add('is-exiting');
+        setTimeout(() => el.remove(), 200);
+    };
+    el.querySelector('.m3-undo-snackbar-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        dismiss();
+        if (typeof onAction === 'function') onAction();
+    });
+    host.appendChild(el);
+    setTimeout(dismiss, durationMs);
 }
 
 // ===================================================================
@@ -2216,7 +1920,7 @@ function toast(msg, type = 'info') {
 function initM3Ripples() {
     if (document._m3RippleBound) return;
     document._m3RippleBound = true;
-    const RIPPLE_SELECTOR = '.m3-btn-filled, .m3-btn-tonal, .m3-btn-error, .m3-btn-error-tonal, .m3-btn-success, .m3-seg-btn, .m3-icon-group-btn, .m3-group-item, .m3-custom-menu-item, .m3-extended-fab, .m3-dropdown-trigger, .m3-dropdown-field, .m3-swatch-btn, .m3-filter-chip, .m3-stepper-btn, .m3-nudge-btn, .br-palette-pill, .m3-custom-color-trigger, .syl-chip';
+    const RIPPLE_SELECTOR = '.m3-interactive, .m3-btn-filled, .m3-btn-tonal, .m3-btn-error, .m3-btn-error-tonal, .m3-btn-success, .m3-seg-btn, .m3-exp-btn, .m3-icon-group-btn, .m3-group-item, .m3-custom-menu-item, .m3-extended-fab, .m3-fab-menu-item, .m3-dropdown-trigger, .m3-dropdown-field, .m3-swatch-btn, .m3-filter-chip, .m3-stepper-btn, .m3-nudge-btn, .br-palette-pill, .m3-custom-color-trigger, .m3-rail-dest, .m3-bottom-dest, .m3-split-lead, .m3-split-trail, .m3-float-tool-btn, .syl-chip';
 
     document.addEventListener('pointerdown', (e) => {
         const target = e.target?.closest?.(RIPPLE_SELECTOR);
@@ -4231,11 +3935,6 @@ async function startPdfExtraction() {
 const normalizeForSearch = (str) => String(str || '').toLowerCase().replace(/[^\w\s.]/g, ' ').replace(/\s+/g, ' ').trim();
 
 function getFiltered() {
-    if (state.mockTest.active && state.mockTest.questionIds.length > 0) {
-        return state.mockTest.questionIds
-            .map(id => state.questions.find(q => q.id === id))
-            .filter(Boolean);
-    }
     const queryTokens = normalizeForSearch(state.search).split(' ').filter(Boolean);
     return state.questions.filter(q => {
         if (state.subject !== 'ALL' && q.subject !== state.subject) return false;
@@ -4255,33 +3954,26 @@ function getFiltered() {
     });
 }
 
-function renderMockTestActiveBar() {
-    const bar = document.getElementById('mockTestActiveBar');
-    const cdEl = document.getElementById('mockTestCountdownText');
-    const paletteEl = document.getElementById('mockTestPaletteStrip');
-    if (!bar || !cdEl || !paletteEl) return;
-
-    bar.classList.toggle('hidden', !state.mockTest.active);
-    bar.classList.toggle('flex', state.mockTest.active);
-    if (!state.mockTest.active) return;
-
-    cdEl.textContent = formatTimeSeconds(state.mockTest.remainingSec);
-    const currOpenId = state.activePadId || state.activePopupId;
-
-    paletteEl.innerHTML = state.mockTest.questionIds.map((qId, idx) => {
-        const q = state.questions.find(item => item.id === qId);
-        if (!q) return '';
-        const isCurr = Number(currOpenId) === qId;
-        let bgClass = 'm3-surface-low m3-text-muted';
-        if (q.solved) bgClass = 'bg-emerald-600 text-white';
-        else if (q.starred) bgClass = 'bg-amber-500 text-slate-950';
-        const ringClass = isCurr ? 'ring-2 ring-[var(--md-primary)] scale-105' : '';
-        return `
-            <button type="button" onclick="window.app.jumpToMockQuestion(${qId})" class="h-6 min-w-[26px] px-1.5 rounded-full text-[10px] font-extrabold transition shrink-0 ${bgClass} ${ringClass}">
-                ${idx + 1}
-            </button>
-        `;
-    }).join('');
+function syncNavRailAndBottomBar() {
+    const all = state.questions;
+    const counts = {
+        ALL: all.length,
+        Physics: all.filter(q => q.subject === 'Physics').length,
+        Chemistry: all.filter(q => q.subject === 'Chemistry').length,
+        Mathematics: all.filter(q => q.subject === 'Mathematics').length
+    };
+    for (const [k, v] of Object.entries(counts)) {
+        const b = document.getElementById(`railCount_${k}`);
+        if (b) b.textContent = v;
+    }
+    document.querySelectorAll('#androidNavRail [data-rail-subj]').forEach(btn => {
+        const s = btn.getAttribute('data-rail-subj');
+        btn.classList.toggle('is-active', s === state.subject);
+    });
+    document.querySelectorAll('#androidBottomNav [data-bottom-nav]').forEach(btn => {
+        const key = btn.getAttribute('data-bottom-nav');
+        btn.classList.toggle('is-active', key === 'VAULT');
+    });
 }
 
 function refreshCountsAndDrawerOnly() {
@@ -4297,7 +3989,6 @@ function refreshCountsAndDrawerOnly() {
     });
     requestAnimationFrame(() => updateAllSegmentedGliders());
 
-
     document.querySelectorAll('.drawer-tag-chip').forEach(chip => {
         const t = chip.getAttribute('data-tag-chip');
         chip.classList.toggle('selected', t === state.tagFilter);
@@ -4311,7 +4002,7 @@ function refreshCountsAndDrawerOnly() {
     if (paperLbl) {
         paperLbl.textContent = state.paper === 'ALL' ? `All Papers (${papers.length})` : state.paper;
     }
-    renderMockTestActiveBar();
+    syncNavRailAndBottomBar();
     renderDrawerChapters();
 }
 
@@ -4322,20 +4013,21 @@ function renderAll() {
 
 function renderDrawerChapters() {
     const list = document.getElementById('drawerChapterList');
+    if (!list) return;
     const qFilter = (document.getElementById('drawerChapterSearch')?.value || '').toLowerCase();
     const all = state.questions;
 
     const subjectsMeta = [
-        { name: 'Physics', dot: 'bg-sky-400' },
-        { name: 'Chemistry', dot: 'bg-amber-400' },
-        { name: 'Mathematics', dot: 'bg-rose-400' }
+        { name: 'Physics', shape: 'm3-clover-8', icon: 'ph-atom' },
+        { name: 'Chemistry', shape: 'm3-cookie-12', icon: 'ph-flask' },
+        { name: 'Mathematics', shape: 'm3-gem', icon: 'ph-function' }
     ];
 
     const isAllSelected = state.subject === 'ALL' && state.chapter === 'ALL';
     let html = `
-        <button onclick="window.app.selectSubjectChapter('ALL', 'ALL')" class="w-full px-4 py-2.5 rounded-full flex items-center justify-between text-xs font-extrabold transition ${isAllSelected ? 'm3-btn-filled' : 'm3-surface-high hover:brightness-105'}">
-            <span>All Subjects & Chapters</span>
-            <span class="px-2 py-0.5 rounded-full bg-black/15 text-[11px]">${all.length}</span>
+        <button type="button" onclick="window.app.selectSubjectChapter('ALL', 'ALL')" class="m3-drawer-dest m3-interactive ${isAllSelected ? 'is-active' : ''}">
+            <span class="m3-label-large-emp flex items-center gap-2"><i class="ph-fill ph-squares-four text-base"></i> All Subjects &amp; Chapters</span>
+            <span class="px-2.5 py-0.5 rounded-full font-mono text-[11px] font-extrabold m3-surface-high">${all.length}</span>
         </button>
     `;
 
@@ -4360,28 +4052,28 @@ function renderDrawerChapters() {
 
         html += `
             <div class="pt-1">
-                <button onclick="window.app.selectSubjectChapter('${sMeta.name}', 'ALL')" class="w-full px-3.5 py-2 mb-1.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider transition ${isSubjAllActive ? 'm3-btn-filled' : 'm3-surface-low rounded-2xl hover:brightness-105'}">
-                    <div class="flex items-center gap-2">
-                        <span class="w-3 h-3 m3-cookie-12 ${sMeta.dot}"></span>
+                <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', 'ALL')" class="w-full px-3.5 py-2.5 mb-1.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider rounded-full m3-interactive cursor-pointer ${isSubjAllActive ? 'm3-secondary-pill' : 'm3-surface-container'}">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-6 h-6 ${sMeta.shape} m3-tertiary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
                         <span>${sMeta.name}</span>
                     </div>
-                    <span class="px-2 py-0.5 rounded-full bg-black/15 text-[11px] font-bold">${subjQuestions.length}</span>
+                    <span class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold m3-surface-high">${subjQuestions.length}</span>
                 </button>
                 <div class="m3-group-list">
         `;
 
         if (rows.length === 0) {
-            html += `<div class="px-3.5 py-2 m3-group-item text-[11px] m3-text-muted italic">No questions yet</div>`;
+            html += `<div class="px-4 py-2.5 m3-group-item text-[11px] m3-text-muted italic">No questions yet</div>`;
         } else {
             rows.forEach(([cName, st]) => {
                 const active = state.subject === sMeta.name && state.chapter === cName;
                 const safeName = cName.replace(/'/g, "\\'");
                 html += `
-                    <button onclick="window.app.selectSubjectChapter('${sMeta.name}', '${safeName}')" class="w-full px-3.5 py-2 m3-group-item flex items-center justify-between text-xs font-semibold ${active ? 'font-extrabold' : ''}" style="${active ? 'background: var(--md-primary); color: var(--md-on-primary); border-radius: 9999px;' : ''}">
+                    <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', '${safeName}')" class="w-full px-4 py-2.5 m3-group-item flex items-center justify-between text-xs cursor-pointer ${active ? 'm3-secondary-pill !rounded-full font-extrabold' : 'font-semibold'}">
                         <span class="truncate pr-2">${cName}</span>
-                        <div class="flex items-center gap-1 shrink-0 text-[11px]">
+                        <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10.5px]">
                             ${st.starred > 0 ? `<span class="text-amber-400 font-extrabold">★${st.starred}</span>` : ''}
-                            <span class="px-2 py-0.5 rounded-full bg-black/15">${st.solved}/${st.total}</span>
+                            <span class="px-2 py-0.5 rounded-full m3-surface-container font-bold">${st.solved}/${st.total}</span>
                         </div>
                     </button>
                 `;
@@ -4393,7 +4085,8 @@ function renderDrawerChapters() {
     list.innerHTML = html;
 
     const solvedTotal = all.filter(q => q.solved).length;
-    document.getElementById('drawerProgressText').textContent = `Solved: ${solvedTotal} / ${all.length}`;
+    const progEl = document.getElementById('drawerProgressText');
+    if (progEl) progEl.textContent = `Solved: ${solvedTotal} / ${all.length}`;
 }
 
 function questionHasSavedWork(q) {
@@ -4405,58 +4098,59 @@ function questionHasSavedWork(q) {
 }
 
 function buildCardHtml(q) {
-    const borderStyle = q.starred ? 'border-color: var(--md-primary);' : (q.solved ? 'border-color: #10b981;' : '');
+    const stateCls = q.starred ? 'is-starred' : (q.solved ? 'is-solved' : '');
     const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
+    const subjShape = q.subject === 'Physics' ? 'm3-clover-8' : (q.subject === 'Mathematics' ? 'm3-gem' : 'm3-cookie-12');
     const hasTime = (Number(q.timeSpent) || 0) > 0;
     const hasRough = questionHasSavedWork(q);
 
     return `
-    <article data-card-id="${q.id}" class="m3-card min-w-0" style="${borderStyle}">
-        <div class="px-2.5 py-1.5 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
-            <div class="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
-                <span class="w-6 h-6 m3-cookie-12 font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-primary); color: var(--md-on-primary);">Q.${q.questionNumber}</span>
+    <article data-card-id="${q.id}" class="m3-card min-w-0 ${stateCls}">
+        <div class="px-3 py-2 m3-card-top-segment flex items-center justify-between gap-2 flex-nowrap overflow-hidden">
+            <div class="flex items-center gap-2 min-w-0 flex-nowrap overflow-hidden">
+                <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
 
                 <div class="m3-card-dropdown-group shrink-0 min-w-0">
                     <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn">
                         <span class="card-subj-label">${shortSubj}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
                     </button>
-                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn max-w-[125px] sm:max-w-[175px]">
+                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn max-w-[130px] sm:max-w-[190px]">
                         <span class="card-chap-label truncate">${q.chapter}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
                     </button>
                 </div>
 
-                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
-                ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
-                ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-surface-low text-[9px] font-bold m3-text-muted shrink-0" title="Saved whiteboard notes"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
+                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2.5 py-0.5 rounded-full m3-tertiary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
+                ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
+                ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
             </div>
 
             <div class="m3-icon-group m3-icon-group-card shrink-0 ml-auto">
-                <button onclick="window.app.toggleQBool(${q.id}, 'starred')" class="card-star-btn m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star">
+                <button type="button" onclick="window.app.toggleQBool(${q.id}, 'starred')" class="card-star-btn m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star">
                     <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
                 </button>
 
-                <button onclick="window.app.toggleQBool(${q.id}, 'solved')" class="card-solved-btn m3-icon-group-btn ${q.solved ? 'active-state' : ''}" title="${q.solved ? 'Solved' : 'Unsolved'}">
+                <button type="button" onclick="window.app.toggleQBool(${q.id}, 'solved')" class="card-solved-btn m3-icon-group-btn ${q.solved ? 'active-state' : ''}" title="${q.solved ? 'Solved' : 'Unsolved'}">
                     <i class="${q.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'}"></i>
                 </button>
 
-                <button onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="m3-icon-group-btn" title="Tag">
+                <button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="m3-icon-group-btn" title="Tag">
                     <i class="ph-bold ph-tag"></i>
                 </button>
 
-                <button onclick="window.app.openSplitModal(${q.id})" class="m3-icon-group-btn" title="Split or Trim">
+                <button type="button" onclick="window.app.openSplitModal(${q.id})" class="m3-icon-group-btn" title="Split or Trim">
                     <i class="ph-bold ph-scissors"></i>
                 </button>
 
-                <button onclick="window.app.deleteQ(${q.id})" class="m3-icon-group-btn hover:!bg-rose-600 hover:!text-white" title="Delete">
+                <button type="button" onclick="window.app.deleteQ(${q.id})" class="m3-icon-group-btn hover:!bg-rose-600 hover:!text-white" title="Delete">
                     <i class="ph-bold ph-trash"></i>
                 </button>
             </div>
         </div>
 
-        <div class="p-2.5 m3-card-img-segment flex items-center justify-center min-w-0">
-            <img src="${q.imageDataUrl}" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
+        <div class="p-3 m3-card-img-segment flex items-center justify-center min-w-0">
+            <img src="${q.imageDataUrl}" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
         </div>
     </article>
     `;
@@ -4469,39 +4163,39 @@ function renderFeed() {
     if (list.length === 0) {
         container.innerHTML = `
             <div class="max-w-lg w-full m-auto m3-dialog p-8 text-center space-y-4">
-                <div class="w-16 h-16 m3-cookie-12 flex items-center justify-center mx-auto" style="background: var(--md-primary-container); color: var(--md-primary);">
+                <div class="m3-loading-orb mx-auto">
                     ${state.isSyncingCloud
-                        ? `<svg class="w-9 h-9" viewBox="0 0 24 24"><path class="m3-morph-loader-path" fill="currentColor" d=""></path></svg>`
-                        : `<i class="ph-bold ph-scissors text-3xl"></i>`
+                        ? `<svg class="w-8 h-8" viewBox="0 0 24 24"><path class="m3-morph-loader-path" fill="currentColor" d=""></path></svg>`
+                        : `<i class="ph-bold ph-cards text-3xl"></i>`
                     }
                 </div>
-                <h2 class="text-lg font-extrabold">
+                <h2 class="m3-headline-small-emp">
                     ${state.isSyncingCloud
-                        ? 'Syncing Questions from GitHub Cloud...'
+                        ? 'Syncing Vault from GitHub Cloud...'
                         : state.questions.length === 0
-                        ? 'Material 3 Expressive Vault Ready!'
-                        : 'No Questions Match Current Search / Filter'}
+                        ? 'JEE Questions Vault Ready'
+                        : 'No Questions Match Current Filter'}
                 </h2>
                 <div id="emptyStateWaveWrap" class="${state.isSyncingCloud ? 'py-1' : 'hidden'}"></div>
                 <p class="text-xs sm:text-sm m3-text-muted leading-relaxed">
                     ${state.isSyncingCloud
-                        ? 'Fetching your latest question bank from your GitHub Secret Gist...'
+                        ? 'Pulling your questions, whiteboard notes, and synced chapter memory...'
                         : state.questions.length === 0
-                        ? 'Tap the floating "+ Add Questions" button to extract any 1-column or 2-column JEE PDF with automatic Gemini 3.8 Flash border verification & AI Hints!'
-                        : 'Try clearing the search box, swiping the Status pill to "All", or selecting "All Subjects & Chapters" inside the Chapters drawer.'}
+                        ? 'Tap "Add Questions" to extract any JEE PDF or photo with chapter sorting, rough-work whiteboard, and AI Answer Keys.'
+                        : 'Try clearing the search pill, switching Status to "All", or selecting "All Subjects & Chapters" from the Navigation Rail.'}
                 </p>
                 ${!state.isSyncingCloud ? `
-                <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                     ${state.search || state.tagFilter !== 'ALL' ? `
-                        <button onclick="window.app.clearSearch(); window.app.setTagFilter('ALL');" class="h-10 px-5 m3-btn-tonal text-xs sm:text-sm flex items-center gap-2">
-                            <i class="ph-bold ph-x"></i> Clear Search Filter
+                        <button type="button" onclick="window.app.clearSearch(); window.app.setTagFilter('ALL');" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
+                            <i class="ph-bold ph-x"></i> Clear Filter
                         </button>
                     ` : ''}
-                    <button onclick="window.app.openUploadModal()" class="h-10 px-5 m3-btn-filled text-xs sm:text-sm flex items-center gap-2 shadow-lg">
+                    <button type="button" onclick="window.app.openUploadModal()" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
                         <i class="ph-bold ph-file-pdf"></i> Add Questions
                     </button>
-                    <button onclick="window.app.pullFromCloudGist(true)" class="h-10 px-5 m3-btn-tonal text-xs sm:text-sm flex items-center gap-2">
-                        <i class="ph-bold ph-cloud-arrow-down"></i> Pull from Cloud
+                    <button type="button" onclick="window.app.pullFromCloudGist(true)" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
+                        <i class="ph-bold ph-cloud-arrow-down"></i> Pull Cloud
                     </button>
                 </div>
                 ` : ''}
@@ -4514,9 +4208,9 @@ function renderFeed() {
         return;
     }
 
-    const isTwoCol = window.innerWidth >= 1024 && !isVerticalScreen();
+    const isTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
     if (!isTwoCol) {
-        container.innerHTML = `<div class="flex flex-col gap-4 pb-24 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>`;
+        container.innerHTML = `<div class="flex flex-col gap-3.5 pb-28 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>`;
     } else {
         const colLeft = [], colRight = [];
         let leftHeight = 0, rightHeight = 0;
@@ -4526,7 +4220,7 @@ function renderFeed() {
             else { colRight.push(buildCardHtml(q)); rightHeight += estH; }
         });
         container.innerHTML = `
-            <div class="grid grid-cols-2 gap-4 items-start pb-24 w-full">
+            <div class="grid grid-cols-2 gap-4 items-start pb-28 w-full">
                 <div class="flex flex-col gap-4 min-w-0">${colLeft.join('')}</div>
                 <div class="flex flex-col gap-4 min-w-0">${colRight.join('')}</div>
             </div>
@@ -4535,19 +4229,12 @@ function renderFeed() {
 }
 
 function capturePadNavigationContext(currentQId) {
-    if (state.mockTest.active && state.mockTest.questionIds.length > 0) {
-        state.padContextIds = [...state.mockTest.questionIds];
-        return;
-    }
     const filtered = getFiltered();
     const list = filtered.some(item => item.id === Number(currentQId)) ? filtered : state.questions;
     state.padContextIds = list.map(item => item.id);
 }
 
 function getLockedPadContextList(currentQId) {
-    if (state.mockTest.active && state.mockTest.questionIds.length > 0) {
-        return state.mockTest.questionIds.map(id => state.questions.find(q => q.id === id)).filter(Boolean);
-    }
     if (Array.isArray(state.padContextIds) && state.padContextIds.includes(Number(currentQId))) {
         const resolved = state.padContextIds
             .map(id => state.questions.find(q => q.id === id))
@@ -4657,7 +4344,6 @@ function renderPopupCarouselSlots() {
         track.style.transition = 'none';
         track.style.transform = 'translate3d(-100vw, 0, 0)';
     }
-    renderMockTestActiveBar();
 }
 
 function animatePopupCarouselToNeighbor(dir) {
@@ -5320,7 +5006,6 @@ function refreshScratchpadTopBarAndHints() {
 
     updateTimerUI();
     refreshWhiteboardPageIndicator();
-    renderMockTestActiveBar();
 
     const drawer = document.getElementById('padHintAnswerDrawer');
     const blindBanner = document.getElementById('padBlindBanner');
@@ -5524,8 +5209,34 @@ function snapSegmentEndpointAngle(p1, p2, snapTolDeg = 5.5) {
     return { x: p2.x, y: p2.y };
 }
 
-function recognizeAndConvertStrokeToShape(rawPts) {
-    if (!state.wbAutoShape || !rawPts || rawPts.length < 6) return null;
+let wbSnapPillTimer = null;
+function showWhiteboardShapeSnapFeedback(label = 'Shape snapped') {
+    const pill = document.getElementById('wbShapeSnapPill');
+    const txt = document.getElementById('wbShapeSnapText');
+    if (!pill || !txt) return;
+    txt.textContent = label;
+    pill.classList.remove('hidden');
+    pill.classList.add('inline-flex');
+    clearTimeout(wbSnapPillTimer);
+    wbSnapPillTimer = setTimeout(() => {
+        pill.classList.add('hidden');
+        pill.classList.remove('inline-flex');
+    }, 1100);
+}
+
+/**
+ * Smart Handwriting-Safe Shape Recognizer (v5.0):
+ * - Normal handwriting (words, digits 0/1/6/7/8/9, letters o/l/L/V/D/c/u/a/d,
+ *   equations, slashes, minus signs) NEVER falsely converts to shapes on quick lift!
+ * - Hold pen/mouse steady for ~320ms at the end of ANY stroke (`isHeld === true`)
+ *   to intentionally snap lines, L-axes, circles, ellipses, rectangles, squares,
+ *   parallelograms, or triangles of ANY size right under the stylus tip!
+ * - On quick lift (`isHeld === false`), only large, deliberate geometric diagrams
+ *   (screen diagonal >= 120px, straight lines >= 150px, zero cursive jitter) snap.
+ */
+function recognizeAndConvertStrokeToShape(rawPts, opts = {}) {
+    if (!state.wbAutoShape || !rawPts || rawPts.length < 8) return null;
+    const isHeld = Boolean(opts.isHeld);
 
     let pathLen = 0;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -5540,15 +5251,27 @@ function recognizeAndConvertStrokeToShape(rawPts) {
 
     const w = maxX - minX, h = maxY - minY;
     const diag = Math.hypot(w, h);
-    const minSize = 20 / state.wbScale;
-    if (diag < minSize || pathLen < minSize) return null;
+    const scale = state.wbScale || 1.0;
+
+    // Screen-pixel dimensions (independent of canvas zoom!)
+    const screenW = w * scale;
+    const screenH = h * scale;
+    const screenDiag = diag * scale;
+    const screenPathLen = pathLen * scale;
+
+    // Handwriting guard: tiny strokes are ALWAYS handwriting unless explicitly held
+    const minDiagScreen = isHeld ? 26 : 122;
+    if (screenDiag < minDiagScreen || screenPathLen < minDiagScreen) return null;
 
     const startPt = rawPts[0];
     const endPt = rawPts[rawPts.length - 1];
     const endDist = Math.hypot(endPt.x - startPt.x, endPt.y - startPt.y);
+    const screenEndDist = endDist * scale;
 
-    // 1. STRAIGHT LINE DETECTION (Path-to-Chord Ratio + Max Perpendicular Deviation)
-    if (endDist > minSize && (pathLen / endDist) < 1.085) {
+    // 1. STRAIGHT LINE DETECTION
+    // On quick lift, require >= 155px screen length (so 1, l, -, /, =, fraction bars NEVER snap!)
+    const minLineScreen = isHeld ? 28 : 155;
+    if (screenEndDist >= minLineScreen && (pathLen / Math.max(1e-3, endDist)) < (isHeld ? 1.08 : 1.045)) {
         const vx = (endPt.x - startPt.x) / endDist;
         const vy = (endPt.y - startPt.y) / endDist;
         let maxPerpDev = 0;
@@ -5556,17 +5279,35 @@ function recognizeAndConvertStrokeToShape(rawPts) {
             const perp = Math.abs((p.x - startPt.x) * (-vy) + (p.y - startPt.y) * vx);
             if (perp > maxPerpDev) maxPerpDev = perp;
         }
-        if (maxPerpDev < Math.max(12 / state.wbScale, endDist * 0.065)) {
-            const snappedEnd = snapSegmentEndpointAngle(startPt, endPt, 5.5);
-            return [{ x: startPt.x, y: startPt.y }, snappedEnd];
+        const maxAllowedPerp = Math.max((isHeld ? 11 : 8) / scale, endDist * (isHeld ? 0.062 : 0.038));
+        if (maxPerpDev < maxAllowedPerp) {
+            const snappedEnd = snapSegmentEndpointAngle(startPt, endPt, 6.0);
+            return { points: [{ x: startPt.x, y: startPt.y }, snappedEnd], label: 'Straight Line' };
         }
     }
 
-    // Trim tail overshoot if the user closed a loop and slightly overlapped the start point
+    // Check total angular winding / direction reversals — cursive writing has sharp cusps & multi-turn squiggles!
+    const resampledAll = resamplePointsByArcLength(rawPts, 48);
+    let sharpTurnCount = 0;
+    let totalAbsTurnDeg = 0;
+    for (let i = 1; i < resampledAll.length - 1; i++) {
+        const a1 = Math.atan2(resampledAll[i].y - resampledAll[i - 1].y, resampledAll[i].x - resampledAll[i - 1].x);
+        const a2 = Math.atan2(resampledAll[i + 1].y - resampledAll[i].y, resampledAll[i + 1].x - resampledAll[i].x);
+        let dAng = Math.abs(a2 - a1) * (180 / Math.PI);
+        if (dAng > 180) dAng = 360 - dAng;
+        totalAbsTurnDeg += dAng;
+        if (dAng > 105) sharpTurnCount++;
+    }
+    // Cursive words/letters have excessive total curvature (> 500 deg) or many hairpin turns
+    if (!isHeld && (totalAbsTurnDeg > 470 || sharpTurnCount >= 4)) {
+        return null;
+    }
+
+    // Trim slight loop closure overshoot
     let workingPts = rawPts;
     let minCloseDist = endDist;
     if (rawPts.length > 16) {
-        const startSearch = Math.floor(rawPts.length * 0.68);
+        const startSearch = Math.floor(rawPts.length * 0.72);
         let bestIdx = rawPts.length - 1;
         for (let i = startSearch; i < rawPts.length; i++) {
             const d = Math.hypot(rawPts[i].x - startPt.x, rawPts[i].y - startPt.y);
@@ -5575,49 +5316,51 @@ function recognizeAndConvertStrokeToShape(rawPts) {
                 bestIdx = i;
             }
         }
-        if (minCloseDist < Math.max(42 / state.wbScale, pathLen * 0.22)) {
+        const closeTol = Math.max((isHeld ? 38 : 26) / scale, pathLen * (isHeld ? 0.20 : 0.14));
+        if (minCloseDist < closeTol) {
             workingPts = rawPts.slice(0, bestIdx + 1);
         }
     }
 
-    const isClosed = minCloseDist < Math.max(44 / state.wbScale, pathLen * 0.24) &&
-                     w > minSize * 0.32 && h > minSize * 0.32;
+    const closeThreshold = Math.max((isHeld ? 40 : 28) / scale, pathLen * (isHeld ? 0.22 : 0.14));
+    const minClosedDimScreen = isHeld ? 20 : 76;
+    const isClosed = minCloseDist < closeThreshold && screenW >= minClosedDimScreen && screenH >= minClosedDimScreen;
 
     const resampled = resamplePointsByArcLength(workingPts, 64);
 
-    // 2. OPEN POLYLINE / L-AXES / OPEN TRIANGLE DETECTION (2 or 3 straight segments)
+    // 2. OPEN L-AXIS / RIGHT-ANGLE CORNER — ONLY when intentionally HELD (never steals L, V, 7, <, >, √!)
     if (!isClosed) {
+        if (!isHeld) return null;
         const openCorners = shortStrawFindCorners(resampled, false);
         if (openCorners.length === 3) {
-            // 2-segment L-axis or V-angle: check if both legs are straight
             const p0 = resampled[openCorners[0]];
             const p1 = resampled[openCorners[1]];
             const p2 = resampled[openCorners[2]];
             const seg1 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
             const seg2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-            if (seg1 > minSize * 0.5 && seg2 > minSize * 0.5 && (seg1 + seg2) / pathLen > 0.91) {
+            if (seg1 * scale > 22 && seg2 * scale > 22 && (seg1 + seg2) / pathLen > 0.92) {
                 const s0 = snapSegmentEndpointAngle(p1, p0, 6);
                 const s2 = snapSegmentEndpointAngle(p1, p2, 6);
-                return [s0, { x: p1.x, y: p1.y }, s2];
+                return { points: [s0, { x: p1.x, y: p1.y }, s2], label: 'Angle / Axes' };
             }
         }
         return null;
     }
 
-    // 3. CLOSED SHAPE CLASSIFICATION (PaleoSketch Circularity + ShortStraw Corners)
+    // Reject skinny handwriting loops on quick lift (like cursive 'e', 'l', '0', '8')
+    const aspectRatio = Math.max(w, h) / Math.max(1, Math.min(w, h));
+    if (!isHeld && aspectRatio > 2.6) return null;
+
+    // 3. CLOSED SHAPE CLASSIFICATION
     const closedSample = [...resampled, resampled[0]];
     let area2 = 0, perim = 0;
     for (let i = 0; i < closedSample.length - 1; i++) {
         area2 += (closedSample[i].x * closedSample[i + 1].y - closedSample[i + 1].x * closedSample[i].y);
-        perim += Math.hypot(
-            closedSample[i + 1].x - closedSample[i].x,
-            closedSample[i + 1].y - closedSample[i].y
-        );
+        perim += Math.hypot(closedSample[i + 1].x - closedSample[i].x, closedSample[i + 1].y - closedSample[i].y);
     }
     const polyArea = Math.abs(area2) / 2;
     const bboxArea = Math.max(1, w * h);
     const areaFillRatio = polyArea / bboxArea;
-    // Isoperimetric Quotient: 1.0 for ideal circle, ~0.785 for square, ~0.60 for equilateral triangle
     const circularity = (4 * Math.PI * polyArea) / Math.max(1, perim * perim);
 
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
@@ -5629,29 +5372,28 @@ function recognizeAndConvertStrokeToShape(rawPts) {
     }
     const meanRadialErr = radialErrSum / resampled.length;
 
-    const rdpCorners = rdpSimplify(closedSample, diag * 0.062);
+    const rdpCorners = rdpSimplify(closedSample, diag * 0.065);
     const filteredVerts = [rdpCorners[0]];
     for (let i = 1; i < rdpCorners.length - 1; i++) {
         const prev = filteredVerts[filteredVerts.length - 1];
         const curr = rdpCorners[i];
         const next = rdpCorners[i + 1];
-        if (Math.hypot(curr.x - prev.x, curr.y - prev.y) < diag * 0.12) continue;
+        if (Math.hypot(curr.x - prev.x, curr.y - prev.y) < diag * 0.13) continue;
         const a1 = Math.atan2(curr.y - prev.y, curr.x - prev.x);
         const a2 = Math.atan2(next.y - curr.y, next.x - curr.x);
         let diff = Math.abs(a2 - a1) * (180 / Math.PI);
         if (diff > 180) diff = 360 - diff;
-        if (diff > 26) filteredVerts.push({ x: curr.x, y: curr.y });
+        if (diff > 28) filteredVerts.push({ x: curr.x, y: curr.y });
     }
     if (filteredVerts.length > 2 &&
         Math.hypot(filteredVerts[filteredVerts.length - 1].x - filteredVerts[0].x,
-                   filteredVerts[filteredVerts.length - 1].y - filteredVerts[0].y) < diag * 0.14) {
+                   filteredVerts[filteredVerts.length - 1].y - filteredVerts[0].y) < diag * 0.15) {
         filteredVerts.pop();
     }
 
-    // A. TRIANGLE (3 distinct corners or triangular area fill ~0.42..0.64)
-    if (filteredVerts.length === 3 || (filteredVerts.length === 4 && areaFillRatio < 0.61 && meanRadialErr > 0.125)) {
+    // A. TRIANGLE
+    if (filteredVerts.length === 3 && areaFillRatio > 0.34 && areaFillRatio < 0.64) {
         const tri = filteredVerts.slice(0, 3).map(v => ({ x: v.x, y: v.y }));
-        // Snap nearly horizontal/vertical triangle edges (e.g., right-angled triangle on incline/axes)
         for (let i = 0; i < 3; i++) {
             const pA = tri[i], pB = tri[(i + 1) % 3];
             const deg = Math.abs(Math.atan2(pB.y - pA.y, pB.x - pA.x) * (180 / Math.PI));
@@ -5663,71 +5405,56 @@ function recognizeAndConvertStrokeToShape(rawPts) {
                 pA.x = avgX; pB.x = avgX;
             }
         }
-        return [{ ...tri[0] }, { ...tri[1] }, { ...tri[2] }, { ...tri[0] }];
+        return { points: [{ ...tri[0] }, { ...tri[1] }, { ...tri[2] }, { ...tri[0] }], label: 'Triangle' };
     }
 
-    // B. CIRCLE / ELLIPSE (Low radial error & high circularity, no sharp 90° box corners)
-    if (meanRadialErr < 0.118 && circularity > 0.79 && filteredVerts.length !== 4) {
-        if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.22) {
-            rx = ry = (rx + ry) / 2;
-        }
-        const circlePts = [];
-        const steps = 64;
-        for (let i = 0; i <= steps; i++) {
-            const a = (i / steps) * Math.PI * 2;
-            circlePts.push({ x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) });
-        }
-        return circlePts;
-    }
-
-    // C. RECTANGLE / SQUARE / PARALLELOGRAM (4 corners or high bounding-box fill)
-    if (filteredVerts.length === 4 || (areaFillRatio >= 0.76 && meanRadialErr >= 0.11)) {
-        // Check if the 4 vertices form a tilted parallelogram vs axis-aligned rectangle
-        if (filteredVerts.length === 4) {
-            const v = filteredVerts;
-            const edgeAngles = [0, 1, 2, 3].map(i => {
-                const next = v[(i + 1) % 4];
-                return Math.atan2(next.y - v[i].y, next.x - v[i].x) * (180 / Math.PI);
-            });
-            const isAxisAligned = edgeAngles.every(ang => {
-                const a = Math.abs(ang);
-                return a < 12 || a > 168 || Math.abs(a - 90) < 12;
-            });
-            if (!isAxisAligned) {
-                // Rectify into a clean parallelogram by making v[3] = v[0] + (v[2] - v[1])
-                const p0 = v[0], p1 = v[1], p2 = v[2];
-                const p3 = { x: p0.x + (p2.x - p1.x), y: p0.y + (p2.y - p1.y) };
-                return [{ ...p0 }, { ...p1 }, { ...p2 }, p3, { ...p0 }];
-            }
-        }
-
-        let halfW = w / 2, halfH = h / 2;
-        if (Math.abs(w - h) / Math.max(w, h) < 0.17) {
-            halfW = halfH = (halfW + halfH) / 2;
-        }
-        return [
-            { x: cx - halfW, y: cy - halfH },
-            { x: cx + halfW, y: cy - halfH },
-            { x: cx + halfW, y: cy + halfH },
-            { x: cx - halfW, y: cy + halfH },
-            { x: cx - halfW, y: cy - halfH }
-        ];
-    }
-
-    // Fallback: if circularity is still high, snap to circle/ellipse
-    if (meanRadialErr < 0.132 && circularity > 0.75) {
-        if (Math.abs(rx - ry) / Math.max(rx, ry) < 0.22) rx = ry = (rx + ry) / 2;
+    // B. CIRCLE / ELLIPSE (tighter tolerance on quick lift so '0'/'o'/'O' never false-snap)
+    const maxCircRadialErr = isHeld ? 0.125 : 0.092;
+    const minCircQuotient = isHeld ? 0.78 : 0.84;
+    if (meanRadialErr < maxCircRadialErr && circularity > minCircQuotient && filteredVerts.length !== 4) {
+        const isCircle = Math.abs(rx - ry) / Math.max(rx, ry) < 0.22;
+        if (isCircle) rx = ry = (rx + ry) / 2;
         const circlePts = [];
         for (let i = 0; i <= 64; i++) {
             const a = (i / 64) * Math.PI * 2;
             circlePts.push({ x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) });
         }
-        return circlePts;
+        return { points: circlePts, label: isCircle ? 'Circle' : 'Ellipse' };
+    }
+
+    // C. RECTANGLE / SQUARE / PARALLELOGRAM
+    if (filteredVerts.length === 4 && areaFillRatio >= (isHeld ? 0.68 : 0.78)) {
+        const v = filteredVerts;
+        const edgeAngles = [0, 1, 2, 3].map(i => {
+            const next = v[(i + 1) % 4];
+            return Math.atan2(next.y - v[i].y, next.x - v[i].x) * (180 / Math.PI);
+        });
+        const isAxisAligned = edgeAngles.every(ang => {
+            const a = Math.abs(ang);
+            return a < 12 || a > 168 || Math.abs(a - 90) < 12;
+        });
+        if (!isAxisAligned && isHeld) {
+            const p0 = v[0], p1 = v[1], p2 = v[2];
+            const p3 = { x: p0.x + (p2.x - p1.x), y: p0.y + (p2.y - p1.y) };
+            return { points: [{ ...p0 }, { ...p1 }, { ...p2 }, p3, { ...p0 }], label: 'Parallelogram' };
+        }
+        let halfW = w / 2, halfH = h / 2;
+        const isSquare = Math.abs(w - h) / Math.max(w, h) < 0.17;
+        if (isSquare) halfW = halfH = (halfW + halfH) / 2;
+        return {
+            points: [
+                { x: cx - halfW, y: cy - halfH },
+                { x: cx + halfW, y: cy - halfH },
+                { x: cx + halfW, y: cy + halfH },
+                { x: cx - halfW, y: cy + halfH },
+                { x: cx - halfW, y: cy - halfH }
+            ],
+            label: isSquare ? 'Square' : 'Rectangle'
+        };
     }
 
     return null;
 }
-
 
 function createPresetShapePoints(shapeType, cx, cy) {
     const r = 85 / state.wbScale;
@@ -5987,6 +5714,10 @@ function initStylusCanvas() {
 
     const activePointers = new Map();
     let currentStroke = null;
+    let strokeHoldTimer = null;
+    let strokeHoldAnchor = null;
+    let strokeLastMoveTime = 0;
+    let strokeSnappedLive = false;
     let lastPanMid = null;
     let lastPinchDist = null;
     let dragAction = null;
@@ -6191,6 +5922,11 @@ function initStylusCanvas() {
 
         pushBoardUndoState();
         const board = getActiveBoard();
+        clearTimeout(strokeHoldTimer);
+        strokeHoldTimer = null;
+        strokeHoldAnchor = { x: sx, y: sy };
+        strokeLastMoveTime = performance.now();
+        strokeSnappedLive = false;
         currentStroke = {
             id: generateUniqueId(),
             type: 'STROKE',
@@ -6360,7 +6096,30 @@ function initStylusCanvas() {
         }
 
         if (currentStroke) {
+            if (strokeSnappedLive) {
+                // Once snapped live on hold, keep crisp shape intact while pointer rests
+                return;
+            }
             currentStroke.points.push(wPt);
+            const movedPx = strokeHoldAnchor ? Math.hypot(sx - strokeHoldAnchor.x, sy - strokeHoldAnchor.y) : 99;
+            if (movedPx > 7) {
+                strokeHoldAnchor = { x: sx, y: sy };
+                strokeLastMoveTime = performance.now();
+                clearTimeout(strokeHoldTimer);
+                if (state.wbAutoShape && currentStroke.points.length >= 10) {
+                    const targetStroke = currentStroke;
+                    strokeHoldTimer = setTimeout(() => {
+                        if (currentStroke !== targetStroke || strokeSnappedLive || !state.wbAutoShape) return;
+                        const snapped = recognizeAndConvertStrokeToShape(currentStroke.points, { isHeld: true });
+                        if (snapped && snapped.points) {
+                            currentStroke.points = snapped.points;
+                            strokeSnappedLive = true;
+                            renderWhiteboardCanvas();
+                            showWhiteboardShapeSnapFeedback(`${snapped.label} snapped`);
+                        }
+                    }, 320);
+                }
+            }
             renderWhiteboardCanvas();
         }
     };
@@ -6448,12 +6207,20 @@ function initStylusCanvas() {
 
         dragAction = null;
 
+        clearTimeout(strokeHoldTimer);
+        strokeHoldTimer = null;
         if (currentStroke) {
-            const snappedShapePts = recognizeAndConvertStrokeToShape(currentStroke.points);
-            if (snappedShapePts) {
-                currentStroke.points = snappedShapePts;
+            if (!strokeSnappedLive) {
+                const holdDuration = performance.now() - strokeLastMoveTime;
+                const snapped = recognizeAndConvertStrokeToShape(currentStroke.points, { isHeld: holdDuration >= 280 });
+                if (snapped && snapped.points) {
+                    currentStroke.points = snapped.points;
+                    showWhiteboardShapeSnapFeedback(`${snapped.label} snapped`);
+                }
             }
             currentStroke = null;
+            strokeSnappedLive = false;
+            strokeHoldAnchor = null;
             renderWhiteboardCanvas();
             syncActiveBoardToQuestionGist();
         }
@@ -7179,9 +6946,9 @@ function brRenderCurrent() {
 
     // Sync Edit Mode toolbars & overlays (Borders / Split / Trim)
     const mode = brState.editMode || 'BOUNDS';
-    document.getElementById('brModeBoundsBtn')?.classList.toggle('active', mode === 'BOUNDS');
-    document.getElementById('brModeSplitBtn')?.classList.toggle('active', mode === 'SPLIT');
-    document.getElementById('brModeTrimBtn')?.classList.toggle('active', mode === 'TRIM');
+    document.getElementById('brModeBoundsBtn')?.classList.toggle('active-state', mode === 'BOUNDS');
+    document.getElementById('brModeSplitBtn')?.classList.toggle('active-state', mode === 'SPLIT');
+    document.getElementById('brModeTrimBtn')?.classList.toggle('active-state', mode === 'TRIM');
 
     const boundsBar = document.getElementById('brBoundsToolbar');
     const splitBar = document.getElementById('brSplitToolbar');
@@ -7885,20 +7652,7 @@ window.app = {
         animateModalClose('solverModal');
     },
 
-    // --- Animated Mock Test Modals ---
-    openMockTestSetupModal() {
-        closeCustomDropdown();
-        if (state.mockTest.active) {
-            return toast('Mock test is already running! Click Submit Test to finish.', 'info');
-        }
-        animateModalOpen('mockTestSetupModal');
-    },
-    closeMockTestSetupModal() {
-        animateModalClose('mockTestSetupModal');
-    },
-    closeMockTestSummaryModal() {
-        animateModalClose('mockTestSummaryModal');
-    },
+
 
     // --- Animated Upload Modal ---
     openUploadModal(initialImageBlob = null) {
@@ -8196,7 +7950,7 @@ window.app = {
         state.activePadId = Number(id);
         state.padShowHint = false;
         state.padShowAns = false;
-        if (!state.mockTest.active) state.blindModeActive = false;
+        state.blindModeActive = false;
         state.wbSelectedIds = [];
         state.wbScale = 1.0;
         state.wbPanX = 0;
@@ -8250,7 +8004,7 @@ window.app = {
         setWhiteboardLoadingLock(false);
         state.wbSelectedIds = [];
         state.activePadId = null;
-        if (!state.mockTest.active) state.blindModeActive = false;
+        state.blindModeActive = false;
         clearQuestionUrlHash();
 
         // Update lightweight counters only; individual cards are already updated in-place via toggleQBool!
@@ -8274,7 +8028,6 @@ window.app = {
     },
 
     // --- Animated Whiteboard Open, Close & 3-Finger Slide Navigation ---
-    getActivePadId: () => state.activePadId,
     navigatePadQuestion(dir) {
         closeCustomDropdown();
         const q = state.questions.find(i => i.id === Number(state.activePadId));
@@ -8437,96 +8190,6 @@ window.app = {
         }
         scheduleCloudAutoSync(true);
     },
-    startMockTestSession() {
-        const count = Math.max(1, Math.min(60, parseInt(document.getElementById('mockQCountInput').value, 10) || 10));
-        const mins = Math.max(1, Math.min(240, parseInt(document.getElementById('mockTimeMinsInput').value, 10) || 30));
-        const unsolvedOnly = document.getElementById('mockUnsolvedOnlyChk').checked;
-        const blindOn = document.getElementById('mockBlindModeChk').checked;
-
-        let pool = getFiltered();
-        if (unsolvedOnly) {
-            const unsolvedPool = pool.filter(q => !q.solved);
-            if (unsolvedPool.length > 0) pool = unsolvedPool;
-        }
-        if (pool.length === 0) {
-            return toast('No questions available in current filter for a mock set!', 'warn');
-        }
-
-        const shuffled = [...pool];
-        for (let i = shuffled.length - 1; i > 0; i--) {
-            const j = Math.floor(Math.random() * (i + 1));
-            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-        }
-        const picked = shuffled.slice(0, Math.min(count, shuffled.length));
-
-        clearInterval(state.mockTest.intervalId);
-        state.mockTest.active = true;
-        state.mockTest.questionIds = picked.map(q => q.id);
-        state.mockTest.totalSec = mins * 60;
-        state.mockTest.remainingSec = mins * 60;
-        state.mockTest.startedAt = Date.now();
-        state.blindModeActive = Boolean(blindOn);
-        state.padContextIds = [...state.mockTest.questionIds];
-
-        state.mockTest.intervalId = setInterval(() => {
-            if (!state.mockTest.active) return;
-            state.mockTest.remainingSec--;
-            renderMockTestActiveBar();
-            if (state.mockTest.remainingSec <= 0) {
-                this.finishMockTest(true);
-            }
-        }, 1000);
-
-        this.closeMockTestSetupModal();
-        renderAll();
-        toast(`Launched Mock Set (${picked.length} questions, ${mins} mins)!`, 'success');
-        if (!isVerticalScreen()) {
-            this.openScratchpad(picked[0].id, true);
-        } else {
-            this.openImagePopup(picked[0].id, true);
-        }
-    },
-    jumpToMockQuestion(qId) {
-        const isWbOpen = !document.getElementById('scratchpadModal')?.classList.contains('hidden');
-        const isPopupOpen = !document.getElementById('imagePopupModal')?.classList.contains('hidden');
-        if (isWbOpen) this.openScratchpad(qId, true);
-        else if (isPopupOpen) this.openImagePopup(qId, true);
-        else if (!isVerticalScreen()) this.openScratchpad(qId, true);
-        else this.openImagePopup(qId, true);
-    },
-    finishMockTest(timeUp = false) {
-        if (!state.mockTest.active) return;
-        clearInterval(state.mockTest.intervalId);
-        const qList = state.mockTest.questionIds.map(id => state.questions.find(q => q.id === id)).filter(Boolean);
-        const solvedCount = qList.filter(q => q.solved).length;
-        const elapsedSec = Math.max(1, state.mockTest.totalSec - Math.max(0, state.mockTest.remainingSec));
-
-        state.mockTest.active = false;
-        state.mockTest.questionIds = [];
-        state.blindModeActive = false;
-
-        this.closeScratchpad();
-        this.closeImagePopup();
-        renderAll();
-
-        document.getElementById('mockSummarySubtext').textContent = timeUp ? 'Time Up! Here is your test summary:' : 'Test submitted! Here is your summary:';
-        document.getElementById('mockSummaryStatsGrid').innerHTML = `
-            <div class="p-3 rounded-2xl m3-surface-high">
-                <div class="text-lg font-extrabold" style="color: var(--md-primary)">${solvedCount}/${qList.length}</div>
-                <div class="text-[10px] font-bold m3-text-muted uppercase">Marked Solved</div>
-            </div>
-            <div class="p-3 rounded-2xl m3-surface-high">
-                <div class="text-lg font-extrabold font-mono">${formatTimeSeconds(elapsedSec)}</div>
-                <div class="text-[10px] font-bold m3-text-muted uppercase">Total Time</div>
-            </div>
-            <div class="p-3 rounded-2xl m3-surface-high">
-                <div class="text-lg font-extrabold font-mono">${formatTimeSeconds(Math.round(elapsedSec / Math.max(1, qList.length)))}</div>
-                <div class="text-[10px] font-bold m3-text-muted uppercase">Avg / Question</div>
-            </div>
-        `;
-        document.getElementById('mockTestSummaryModal').classList.remove('hidden');
-    },
-
     pickRandomQuestion() {
         const list = getFiltered();
         if (list.length === 0) return toast('No questions in the current filter.', 'warn');
@@ -8567,15 +8230,46 @@ window.app = {
     },
     handleFeedScroll(el) {
         closeCustomDropdown();
-        const fab = document.getElementById('extendedAddPdfFab');
-        if (!fab || !el) return;
+        if (!el) return;
         const st = el.scrollTop;
-        if (st > state.lastScrollTop + 10 && st > 45) {
-            fab.classList.add('fab-collapsed');
-        } else if (st < state.lastScrollTop - 6 || st < 35) {
-            fab.classList.remove('fab-collapsed');
+        const topBar = document.getElementById('mainTopAppBar');
+        if (topBar) topBar.classList.toggle('is-scrolled', st > 8);
+        const fab = document.getElementById('extendedAddPdfFab');
+        if (fab && !state.fabMenuOpen) {
+            if (st > state.lastScrollTop + 10 && st > 45) {
+                fab.classList.add('fab-collapsed');
+            } else if (st < state.lastScrollTop - 6 || st < 35) {
+                fab.classList.remove('fab-collapsed');
+            }
         }
         state.lastScrollTop = Math.max(0, st);
+    },
+    toggleFabMenu(force) {
+        closeCustomDropdown();
+        const next = typeof force === 'boolean' ? force : !state.fabMenuOpen;
+        state.fabMenuOpen = next;
+        document.getElementById('m3FabHost')?.classList.toggle('is-menu-open', next);
+        document.getElementById('fabMenuBackdrop')?.classList.toggle('hidden', !next);
+    },
+    toggleQuickThemeMode() {
+        const nextMode = getThemeMode() === 'dark' ? 'light' : 'dark';
+        this.setThemeMode(nextMode);
+    },
+    openCloudSplitMenu(anchorEl) {
+        const opts = [
+            { value: 'PUSH', label: 'Push Vault & Learning to Cloud' },
+            { value: 'PULL', label: 'Pull Latest from Cloud' },
+            { value: 'EXPORT', label: 'Export JSON Backup' },
+            { value: 'DEDUP', label: 'Remove Duplicate Questions' },
+            { value: 'OCR', label: 'Re-Index Question OCR Text' }
+        ];
+        openCustomDropdown(anchorEl, opts, '', (act) => {
+            if (act === 'PUSH') this.pushToCloudGist(true);
+            else if (act === 'PULL') this.pullFromCloudGist(true);
+            else if (act === 'EXPORT') this.exportBackupJson();
+            else if (act === 'DEDUP') this.runDeduplication(true);
+            else if (act === 'OCR') this.runBackgroundLocalOcrForExistingQuestions(true);
+        });
     },
 
     toggleDrawer(force) {
@@ -8639,7 +8333,7 @@ window.app = {
     openCustomColorPicker() {
         closeCustomDropdown();
         initCustomColorPickerEvents();
-        const currHex = localStorage.getItem('jee_m3_seed_color') || '#7c3aed';
+        const currHex = localStorage.getItem('jee_m3_seed_color') || '#4f46e5';
         cpState.origHex = currHex;
         cpState.hex = currHex;
         const rgb = hexToRgbObj(currHex);
@@ -8682,7 +8376,7 @@ window.app = {
         animateModalClose('customColorPickerModal');
     },
     setThemeMode(mode) {
-        applyMaterialThemeFromSeed(localStorage.getItem('jee_m3_seed_color') || '#7c3aed', mode);
+        applyMaterialThemeFromSeed(localStorage.getItem('jee_m3_seed_color') || '#4f46e5', mode);
         toast(`Switched to Material 3 Expressive ${mode === 'light' ? 'Light' : 'Dark'} Mode`, 'success');
     },
 
@@ -8714,19 +8408,7 @@ window.app = {
         inp.type = isPwd ? 'text' : 'password';
         icon.className = isPwd ? 'ph-bold ph-eye-slash text-base' : 'ph-bold ph-eye text-base';
     },
-    minimizeUploadModal() {
-        if (!state.isExtracting) return;
-        closeCustomDropdown();
-        state.isUploadMinimized = true;
-        document.getElementById('uploadModal').classList.add('hidden');
-        const minBar = document.getElementById('minimizedUploadBar');
-        if (minBar) {
-            minBar.classList.remove('hidden');
-            minBar.classList.add('flex');
-        }
-        if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
-        ensureM3MorphLoopRunning();
-    },
+
     onUnifiedFileSelected,
     startUnifiedImportAction() {
         if (state.importMode === 'PDF') {
@@ -8830,7 +8512,6 @@ window.app = {
         }
     },
 
-    getActivePopupId: () => state.activePopupId,
     navigatePopupQuestion(dir) {
         closeCustomDropdown();
         animatePopupCarouselToNeighbor(dir);
@@ -8884,7 +8565,7 @@ window.app = {
         const cardEl = document.querySelector(`article[data-card-id="${q.id}"]`);
 
         if ((stillMatches || isOverlayOpen) && cardEl) {
-            cardEl.style.borderColor = q.starred ? 'var(--md-primary)' : (q.solved ? '#10b981' : 'var(--md-outline-variant)');
+            cardEl.classList.toggle('is-starred', Boolean(q.starred)); cardEl.classList.toggle('is-solved', !q.starred && Boolean(q.solved));
             const starBtn = cardEl.querySelector('.card-star-btn');
             const solvedBtn = cardEl.querySelector('.card-solved-btn');
             if (starBtn) {
@@ -8928,11 +8609,26 @@ window.app = {
     },
     deleteQ(id) {
         const numId = Number(id);
-        state.questions = state.questions.filter(i => i.id !== numId);
+        const idx = state.questions.findIndex(i => i.id === numId);
+        if (idx === -1) return;
+        const removedQ = state.questions[idx];
+        const removedBoard = state.wbBoards[numId];
+        state.lastDeletedUndo = { q: removedQ, idx, board: removedBoard };
+
+        state.questions.splice(idx, 1);
         state.padContextIds = (state.padContextIds || []).filter(cid => cid !== numId);
         delete state.wbBoards[numId];
         scheduleCloudAutoSync();
-        toast('Question deleted & syncing to Cloud');
+
+        showUndoSnackbar(`Question Q.${removedQ.questionNumber} deleted`, 'Undo', () => {
+            if (!state.lastDeletedUndo || state.lastDeletedUndo.q.id !== numId) return;
+            const restoreIdx = Math.min(state.lastDeletedUndo.idx, state.questions.length);
+            state.questions.splice(restoreIdx, 0, state.lastDeletedUndo.q);
+            if (state.lastDeletedUndo.board) state.wbBoards[numId] = state.lastDeletedUndo.board;
+            state.lastDeletedUndo = null;
+            scheduleCloudAutoSync();
+            toast(`Restored Q.${removedQ.questionNumber}`, 'success');
+        });
     },
     executeClearVault() {
         const chk = document.getElementById('clearVaultDoubleCheck');
@@ -9057,7 +8753,6 @@ window.app = {
         this.closeSplitModal();
     },
 
-    getActivePadId: () => state.activePadId,
     
     togglePadQuestionBool(field) {
         const q = state.questions.find(i => i.id === Number(state.activePadId));
@@ -9462,7 +9157,7 @@ window.app = {
         if (state.wbIsLoading) return;
         state.wbAutoShape = !state.wbAutoShape;
         document.getElementById('wbAutoShapeBtn')?.classList.toggle('active-state', state.wbAutoShape);
-        toast(`Auto-Shape Recognition ${state.wbAutoShape ? 'ON' : 'OFF'}`, 'info');
+        toast(state.wbAutoShape ? 'Smart Shape Snap ON (hold pen 0.3s to snap)' : 'Smart Shape Snap OFF', 'info');
     },
     setInk(color) {
         if (state.wbIsLoading) return;
@@ -9628,8 +9323,7 @@ window.addEventListener('keydown', (e) => {
         window.app.closeCustomDropdown();
         window.app.closeCustomColorPicker(false);
         window.app.closeClearConfirmModal();
-        window.app.closeMockTestSetupModal();
-        window.app.closeMockTestSummaryModal();
+        window.app.toggleFabMenu(false);
         window.app.closeSolverModal();
         window.app.toggleFormulaDrawer(false);
         window.app.closeImagePopup();
@@ -9746,7 +9440,7 @@ window.addEventListener('resize', () => {
     initPopupSwipeNavigation();
     initWhiteboardThreeFingerSwipe();
     applyMaterialThemeFromSeed(
-        localStorage.getItem('jee_m3_seed_color') || '#7c3aed',
+        localStorage.getItem('jee_m3_seed_color') || '#4f46e5',
         localStorage.getItem('jee_m3_theme_mode') || 'dark'
     );
     updateApiKeyIndicator();
