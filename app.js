@@ -1660,6 +1660,10 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     if (railThemeIcon) {
         railThemeIcon.className = mode === 'dark' ? 'ph-bold ph-sun text-base' : 'ph-bold ph-moon text-base';
     }
+    const mobileThemeIcon = document.getElementById('mobileThemeIcon');
+    if (mobileThemeIcon) {
+        mobileThemeIcon.className = mode === 'dark' ? 'ph-bold ph-sun text-sm' : 'ph-bold ph-moon text-sm';
+    }
     requestAnimationFrame(() => updateAllSegmentedGliders());
 
     const customPreview = document.getElementById('customColorSwatchPreview');
@@ -4251,7 +4255,7 @@ function buildCardHtml(q) {
         </div>
 
         <div class="p-3 m3-card-img-segment flex items-center justify-center min-w-0">
-            <img src="${q.imageDataUrl}" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
+            <img src="${q.imageDataUrl}" draggable="false" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
         </div>
     </article>
     `;
@@ -4415,8 +4419,10 @@ function buildPopupCardHtml(q, idx, total) {
             </div>
         </div>
 
-        <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage flex p-3 sm:p-5 select-none">
-            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="m-auto max-w-full max-h-[calc(82dvh-74px)] w-auto h-auto object-contain rounded-xl select-none pointer-events-none">
+        <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
+            <div class="min-h-full flex items-center justify-center">
+                <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="w-full max-w-full h-auto block rounded-xl select-none">
+            </div>
         </div>
     </div>
     `;
@@ -4508,12 +4514,12 @@ function initPopupSwipeNavigation() {
         const dy = clientY - startY;
 
         if (!lockAxis) {
-            if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.1) {
-                lockAxis = 'X';
-            } else if (Math.abs(dy) > 12) {
+            if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
                 lockAxis = 'Y';
                 isDragging = false;
                 return;
+            } else if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+                lockAxis = 'X';
             }
         }
 
