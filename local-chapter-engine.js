@@ -2,13 +2,24 @@
  * ============================================================================
  * JEE Local Chapter Intelligence Engine (Zero-AI, 100% Offline, Instant)
  * File Name for GitHub: local-chapter-engine.js
- * Version: 5.2.0
+ * Version: 5.3.0
  * ============================================================================
  * Automatically upgrades window.JEELocalVisionEngine.classifyQuestion,
  * learnCorrection, and analyzeDocument chapter tagging while leaving all
  * PDF geometry, 2D border snapping, and cross-page stitching untouched.
  *
- * Key v5.1.0 Upgrades:
+ * Key v5.3.0 Upgrades:
+ *  0. Anti-Lock Subject Switching & Maths/Chemistry Disambiguation:
+ *     - Separates explicit user subject locks from soft running section priors
+ *       so a missed "MATHEMATICS" banner can never trap Maths questions in
+ *       Chemistry at 44% confidence.
+ *     - Handles all JEE section headers (PART-III (MATHEMATICS), SECTION-C: MATH,
+ *       standalone MATHEMATICS, OCR typos like MATHEMAT1CS).
+ *     - Removes false-positive Chemistry Tier-3 collisions on Maths words
+ *       (period, group, element, geometry, volume, equivalent, conjugate,
+ *       substitution, elimination, symmetry, identical, complex) and adds
+ *       Mathematics smart fallbacks & cross-subject guards.
+ *  Previous v5.1/v5.2 Upgrades:
  *  1. Optional Subject-Wise Test Syllabus Scope (`allowedChapters`):
  *     Hard-restricts classification per subject to only the chapters present
  *     in the uploaded test paper (leaves any unselected subject unrestricted).
@@ -33,7 +44,7 @@
 (function (globalScope) {
     'use strict';
 
-    const VERSION = '5.2.0';
+    const VERSION = '5.3.0';
     const NB_STORAGE_KEY = 'jee_local_chapter_nb_v5';
 
     // Exact canonical chapter strings matching app.js JEE_CHAPTERS (Zero duplicates!)
@@ -241,16 +252,41 @@
     }
 
     // ========================================================================
-    // 2. SECTION HEADER & SUBJECT DETECTOR
+    // 2. SECTION HEADER & SUBJECT DETECTOR (v5.3.0 — OCR-Resilient)
     // ========================================================================
     function detectExplicitSectionSubject(headerText) {
-        const h = String(headerText || '').toUpperCase();
-        if (!h) return null;
-        const pHit = /\b(?:PART|SECTION|SUBJECT)\s*[-:I1-3A-C\s]*PHYSICS\b|\bPHYSICS\s*(?:SECTION|PART|SHEET|DPP|ASSIGNMENT|PAPER)\b/i.test(h);
-        const cHit = /\b(?:PART|SECTION|SUBJECT)\s*[-:I1-3A-C\s]*CHEMISTRY\b|\bCHEMISTRY\s*(?:SECTION|PART|SHEET|DPP|ASSIGNMENT|PAPER)\b/i.test(h);
-        const mHit = /\b(?:PART|SECTION|SUBJECT)\s*[-:I1-3A-C\s]*(?:MATHEMATICS|MATHS)\b|\b(?:MATHEMATICS|MATHS)\s*(?:SECTION|PART|SHEET|DPP|ASSIGNMENT|PAPER)\b/i.test(h);
-        const hits = [pHit && 'Physics', cHit && 'Chemistry', mHit && 'Mathematics'].filter(Boolean);
-        return hits.length === 1 ? hits[0] : null;
+        const raw = String(headerText || '').trim();
+        if (!raw) return null;
+        // Normalize common OCR typos in uppercase headers (e.g. PHYS1CS, CHEM1STRY, MATHEMAT1CS)
+        const h = raw
+            .toUpperCase()
+            .replace(/PHYS[1I|!]CS/g, 'PHYSICS')
+            .replace(/CHEM[1I|!]STRY/g, 'CHEMISTRY')
+            .replace(/MATHEMAT[1I|!]CS/g, 'MATHEMATICS')
+            .replace(/MATHEIVIATICS/g, 'MATHEMATICS')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const sep = String.raw`[\s\-:–—.,/|()\[\]]{0,14}`;
+        const secPre = String.raw`\b(?:PART|SECTION|SEC|SUBJECT|SUB|PAPER|TEST|BOOKLET|MODULE)${sep}(?:[IVX]{1,4}|[1-4]|[A-D])?${sep}`;
+
+        const pExplicit = new RegExp(`${secPre}PHYSICS\\b|\\bPHYSICS${sep}(?:SECTION|PART|SEC|SHEET|DPP|ASSIGNMENT|PAPER|TEST|MODULE)\\b`, 'i').test(h);
+        const cExplicit = new RegExp(`${secPre}CHEMISTRY\\b|\\bCHEMISTRY${sep}(?:SECTION|PART|SEC|SHEET|DPP|ASSIGNMENT|PAPER|TEST|MODULE)\\b`, 'i').test(h);
+        const mExplicit = new RegExp(`${secPre}(?:MATHEMATICS|MATHS|MATH)\\b|\\b(?:MATHEMATICS|MATHS|MATH)${sep}(?:SECTION|PART|SEC|SHEET|DPP|ASSIGNMENT|PAPER|TEST|MODULE)\\b`, 'i').test(h);
+
+        const explicitHits = [pExplicit && 'Physics', cExplicit && 'Chemistry', mExplicit && 'Mathematics'].filter(Boolean);
+        if (explicitHits.length === 1) return explicitHits[0];
+
+        // Catch standalone subject headers (e.g. "MATHEMATICS", "PART - 3 (MATHS)", "PHYSICS - JEE MAIN")
+        // Only when the header snippet is concise (< 120 chars) and mentions ONLY ONE subject!
+        if (h.length <= 120) {
+            const pBare = /\bPHYSICS\b/i.test(h);
+            const cBare = /\bCHEMISTRY\b/i.test(h);
+            const mBare = /\b(?:MATHEMATICS|MATHS|MATH)\b/i.test(h);
+            const bareHits = [pBare && 'Physics', cBare && 'Chemistry', mBare && 'Mathematics'].filter(Boolean);
+            if (bareHits.length === 1) return bareHits[0];
+        }
+        return null;
     }
 
     // ========================================================================
@@ -461,7 +497,7 @@
         },
 
         // ====================================================================
-        // CHEMISTRY (24 Canonical Chapters)
+        // CHEMISTRY (24 Canonical Chapters — Cleaned t3 to avoid Maths collisions!)
         // ====================================================================
         "Chemistry::Some Basic Concepts of Chemistry (Mole Concept)": {
             hdr: [/mole\s*concept/i, /some\s*basic\s*concepts/i, /stoichiometry/i],
@@ -479,19 +515,19 @@
             hdr: [/periodic\s*(?:classification|table|properties)/i, /periodicity/i],
             t1: [/ionisation\s*(?:enthalpy|energy|potential)/i, /ionization\s*(?:enthalpy|energy|potential)/i, /electron\s*gain\s*enthalpy/i, /electron\s*affinity/i, /pauling\s*(?:scale|electronegativity)/i, /mulliken\s*(?:scale|electronegativity)/i, /allred\s*-?\s*rochow/i, /isoelectronic\s*(?:species|ions?|series)/i, /lanthanoid\s*contraction/i, /lanthanide\s*contraction/i, /diagonal\s*relationship/i, /slater'?s?\s*rule/i, /effective\s*nuclear\s*charge/i, /screening\s*(?:constant|effect)/i, /shielding\s*effect/i, /amphoteric\s*oxide/i, /acidic\s*oxide.*basic\s*oxide/i, /mendeleev'?s?\s*periodic/i, /modern\s*periodic\s*law/i, /dobereiner|newlands/i, /iupac\s*(?:name|symbol)\s*(?:of|for)\s*(?:the\s*)?element\s*(?:with\s*)?(?:atomic\s*number|Z\s*=)\s*1\d\d/i],
             t2: [/electronegativity/i, /atomic\s*radi(?:us|i)/i, /ionic\s*radi(?:us|i)/i, /covalent\s*radi(?:us|i)/i, /van\s*der\s*waals\s*radi(?:us|i)/i, /metallic\s*character/i, /non\s*-?\s*metallic\s*character/i, /successive\s*ioniz?s?ation/i, /IE1|IE2|IE3/, /Z\s*_?\s*eff/i, /periodic\s*table/i, /group\s*\d{1,2}\s*(?:and|,)\s*period\s*\d/i, /chalcogen|pnictogen|halogen\s*family/i, /order\s*of\s*(?:size|radius|radii|IE|EA|EN)/i],
-            t3: [/period/i, /group/i, /oxide/i, /element/i, /atomic\s*number/i]
+            t3: [/periodic\s*table/i, /oxide/i, /atomic\s*number/i, /electronegative/i]
         },
         "Chemistry::Chemical Bonding": {
             hdr: [/chemical\s*bonding/i, /molecular\s*structure/i],
             t1: [/vsepr\s*theory/i, /hybridi[sz]ation/i, /\bsp3d2\b|\bsp3d3\b|\bsp3d\b|\bsp3\b|\bsp2\b|\bdsp2\b|\bd2sp3\b/i, /molecular\s*orbital\s*theory/i, /\bmot\b/i, /bond\s*order\s*(?:of|in|is)/i, /dipole\s*moment\s*(?:of|is|order|zero)/i, /fajan'?s?\s*rule/i, /polarising\s*power|polarizing\s*power/i, /polarisability|polarizability/i, /covalent\s*character\s*in\s*ionic/i, /hydrogen\s*bond(?:ing)?/i, /intramolecular\s*H\s*-?\s*bond/i, /intermolecular\s*H\s*-?\s*bond/i, /back\s*bonding/i, /banana\s*bond/i, /3c\s*-?\s*2e/i, /drago'?s?\s*rule/i, /bent'?s?\s*rule/i, /formal\s*charge/i, /lewis\s*(?:dot\s*)?structure/i, /born\s*-?\s*lande/i, /lattice\s*energy/i, /see\s*-?\s*saw\s*(?:shape|geometry)/i, /t\s*-?\s*shaped/i, /square\s*pyramidal/i, /trigonal\s*bipyramidal/i, /pentagonal\s*bipyramidal/i, /octahedral\s*geometry/i],
             t2: [/bond\s*angle/i, /bond\s*length/i, /bond\s*strength/i, /lone\s*pair/i, /bond\s*pair/i, /paramagnetic|diamagnetic/i, /homo\b.*lumo\b/i, /antibonding\s*orbital/i, /sigma\s*and\s*pi\s*bonds?/i, /p\s*pi\s*-\s*d\s*pi|p\s*pi\s*-\s*p\s*pi/i, /ionic\s*bond/i, /covalent\s*bond/i, /coordinate\s*bond/i, /dative\s*bond/i, /octet\s*rule/i, /planar\s*(?:molecule|species|geometry)/i, /linear\s*shape/i, /tetrahedral/i, /trigonal\s*planar/i, /pyramidal/i, /polar\s*molecule|non\s*-?\s*polar\s*molecule/i, /debye\b/i, /resonance\s*hybrid.*(?:CO3|NO3|O3|SO4)/i, /SF4|SF6|IF7|ClF3|XeF4|XeF2|I3-|NH3.*NF3/],
-            t3: [/shape/i, /geometry/i, /hybrid/i, /bond/i, /molecule/i, /lone/i]
+            t3: [/molecular\s*geometry/i, /hybridi[sz]/i, /covalent\s*bond|ionic\s*bond|bond\s*angle/i, /molecule/i, /lone\s*pair/i]
         },
         "Chemistry::Gaseous States": {
             hdr: [/gaseous\s*state/i, /states?\s*of\s*matter/i],
             t1: [/van\s*der\s*waals?\s*(?:equation|constant|gas)/i, /compressibility\s*factor/i, /graham'?s?\s*law\s*of\s*(?:diffusion|effusion)/i, /rate\s*of\s*(?:diffusion|effusion)/i, /dalton'?s?\s*law\s*of\s*partial\s*pressure/i, /boyle'?s?\s*law/i, /charles'?\s*law/i, /gay\s*-?\s*lussac'?s?\s*law/i, /boyle\s*temperature/i, /critical\s*temperature/i, /critical\s*pressure/i, /critical\s*volume/i, /inversion\s*temperature/i, /joule\s*-?\s*thomson/i, /real\s*gas\s*(?:deviates|behaves|equation)/i, /virial\s*equation/i, /amagat'?s?\s*law/i, /excluded\s*volume/i],
             t2: [/PV\s*=\s*nRT/i, /Z\s*=\s*PV\s*\/\s*nRT/i, /\(\s*P\s*\+\s*a/i, /partial\s*pressure/i, /aqueous\s*tension/i, /moist\s*gas/i, /dry\s*gas/i, /effuses?\s*through/i, /diffuses?\s*through/i, /pinhole/i, /liquefaction\s*of\s*gas/i, /ideal\s*gas\s*equation/i, /barometer.*gas/i, /0\.0821\s*L/i, /atm\s*L\s*2\s*mol/i, /bar\b|torr\b|mmHg\b/i],
-            t3: [/ideal\s*gas/i, /real\s*gas/i, /pressure/i, /volume/i, /diffusion/i]
+            t3: [/ideal\s*gas/i, /real\s*gas/i, /gas\s*pressure/i, /diffusion/i, /effusion/i]
         },
         "Chemistry::Thermodynamics": {
             hdr: [/thermodynamics/i, /thermochemistry/i],
@@ -521,7 +557,7 @@
             hdr: [/equivalent\s*concept/i, /volumetric/i, /titration/i],
             t1: [/equivalent\s*(?:weight|mass)\s*of/i, /gram\s*equivalent/i, /milliequivalent|\bmeq\b/i, /normality\s*of\s*(?:the\s*)?solution/i, /back\s*titration/i, /double\s*titration/i, /iodometric\s*titration|iodometry/i, /iodimetric\s*titration|iodimetry/i, /permanganometry/i, /dichrometry/i, /hardness\s*of\s*water.*(?:ppm|CaCO3)/i, /available\s*chlorine\s*in\s*bleaching/i, /volumetric\s*analysis/i, /law\s*of\s*chemical\s*equivalence/i, /completely\s*neutrali[sz]ed\s*by/i],
             t2: [/titrated\s*(?:against|with)/i, /titration\s*of/i, /end\s*point\s*of\s*titration/i, /N1V1\s*=\s*N2V2/i, /0\.\d+\s*N\s+(?:HCl|H2SO4|NaOH|KMnO4|K2Cr2O7|Na2S2O3|H2C2O4)/, /Mohr'?s\s*salt/i, /hypo\s*solution|Na2S2O3/i, /oxalic\s*acid.*KMnO4/i, /burette|pipette/i, /n\s*-?\s*factor.*equivalent/i, /methyl\s*orange.*phenolphthalein.*titration/i],
-            t3: [/normality/i, /titration/i, /equivalent/i, /neutrali[sz]e/i]
+            t3: [/normality/i, /titration/i, /gram\s*equivalent|milli\s*equivalent/i, /neutrali[sz]e/i]
         },
         "Chemistry::IUPAC Nomenclature": {
             hdr: [/iupac/i, /nomenclature/i],
@@ -533,13 +569,13 @@
             hdr: [/goc\s*-?\s*i\b/i, /goc\s*-?\s*1\b/i, /general\s*organic/i],
             t1: [/inductive\s*effect/i, /mesomeric\s*effect/i, /electromeric\s*effect/i, /hyperconjugation/i, /baker\s*-?\s*nathan/i, /no\s*-?\s*bond\s*resonance/i, /huckel'?s?\s*rule/i, /aromatic\s*,?\s*anti\s*-?\s*aromatic/i, /anti\s*-?\s*aromatic/i, /non\s*-?\s*aromatic/i, /quasi\s*-?\s*aromatic/i, /homoaromatic/i, /tautomerism/i, /keto\s*-?\s*enol/i, /enol\s*content/i, /acidic\s*strength\s*(?:order|of)/i, /basic\s*strength\s*(?:order|of)/i, /stability\s*of\s*(?:the\s*)?(?:carbocation|carbanion|free\s*radical|alkene|resonating)/i, /ortho\s*effect/i, /steric\s*inhibition\s*of\s*(?:resonance|protonation)/i, /\bSIR\s*effect\b|\bSIP\s*effect\b/i, /heat\s*of\s*hydrogenation\s*order/i, /resonating\s*structures?/i, /canonical\s*(?:forms?|structures?)/i, /dancing\s*resonance/i, /bredt'?s?\s*rule/i],
             t2: [/\+I\b|-I\b|\+M\b|-M\b|\+R\b|-R\b/, /carbocation/i, /carbanion/i, /free\s*radical/i, /alpha\s*-?\s*H\s*atoms?/i, /delocali[sz]ation/i, /conjugate\s*(?:base|acid)\s*stability/i, /most\s*acidic\s*(?:hydrogen|proton|compound)/i, /most\s*basic\s*(?:nitrogen|site|compound)/i, /order\s*of\s*(?:acidity|basicity|pKa|pKb|stability)/i, /4n\s*\+\s*2\s*pi/i, /tropylium|cyclopentadienyl|azulene|annulene/i, /picric\s*acid|benzoic\s*acid.*substituted|aniline.*basicity/i, /bond\s*rotation\s*barrier/i],
-            t3: [/resonance/i, /aromatic/i, /acidic/i, /basicity/i, /stability/i, /conjugat/i]
+            t3: [/resonance/i, /aromatic/i, /acidic/i, /basicity/i, /conjugate\s*(?:acid|base)/i]
         },
         "Chemistry::GOC-II": {
             hdr: [/goc\s*-?\s*ii\b/i, /goc\s*-?\s*2\b/i, /reaction\s*mechanism/i],
             t1: [/\bSN1\b|\bSN2\b|\bSNi\b|\bSNAr\b|\bNGP\b/, /\bE1\b.*\bE2\b|\bE1cb\b/i, /rate\s*of\s*solvolysis/i, /rate\s*of\s*(?:SN1|SN2|E1|E2)/i, /nucleophilic\s*substitution/i, /electrophilic\s*aromatic\s*substitution/i, /nucleophilic\s*aromatic\s*substitution/i, /benzyne\s*mechanism/i, /neighbouring\s*group\s*participation/i, /hydride\s*shift|methyl\s*shift|phenyl\s*shift/i, /ring\s*expansion|ring\s*contraction/i, /pinacol\s*-?\s*pinacolone/i, /saytzeff|zaitsev|hofmann\s*elimination/i, /polar\s*protic\s*solvent|polar\s*aprotic\s*solvent/i, /walden\s*inversion/i, /friedel\s*-?\s*crafts/i, /ortho\s*-?\s*para\s*directing|meta\s*directing/i, /leaving\s*group\s*ability/i, /nucleophilicity\s*order/i],
             t2: [/solvolysis/i, /rearrangement\s*of\s*carbocation/i, /electrophile/i, /nucleophile/i, /ambident\s*nucleophile/i, /elimination\s*reaction/i, /dehydrohalogenation/i, /dehydration\s*of\s*alcohol/i, /nitration\s*of\s*benzene|sulfonation/i, /DMSO|DMF|acetone|HMPA/, /AgNO3.*precipitate.*halide/i, /activating\s*group|deactivating\s*group/i, /bridgehead\s*halide/i, /allylic|benzylic.*SN/i],
-            t3: [/substitution/i, /elimination/i, /mechanism/i, /rearrangement/i, /solvent/i]
+            t3: [/nucleophilic|electrophilic/i, /rearrangement/i, /solvent/i, /halide/i]
         },
         "Chemistry::Stereochemistry": {
             hdr: [/stereochem/i, /isomerism/i, /stereo\b/i],
@@ -579,7 +615,7 @@
                 /\bGI\b.*\bOI\b|\bOI\b.*\bGI\b/, /double\s*bond\s*equivalent|degree\s*of\s*unsaturation/i,
                 /pair\s*of\s*(?:compounds|structures).*(?:identical|relationship|isomer)/i
             ],
-            t3: [/isomer/i, /symmetry/i, /configuration/i, /gauche/i, /staggered/i, /eclipsed/i, /identical/i]
+            t3: [/isomer/i, /plane\s*of\s*symmetry|centre\s*of\s*symmetry/i, /gauche/i, /staggered/i, /eclipsed/i]
         },
         "Chemistry::Hydrocarbons": {
             hdr: [/hydrocarbon/i, /alkane/i, /alkene/i, /alkyne/i],
@@ -627,7 +663,7 @@
             hdr: [/coordination/i, /complex\s*compounds?/i],
             t1: [/crystal\s*field\s*(?:theory|splitting|stabilisation|stabilization)/i, /\bCFT\b|\bCFSE\b/, /spectrochemical\s*series/i, /werner'?s?\s*theory/i, /effective\s*atomic\s*number|\bEAN\b/, /jahn\s*-?\s*teller/i, /synergic\s*bonding/i, /metal\s*carbonyl/i, /chelate\s*(?:effect|ligand|ring)/i, /ambidentate\s*ligand/i, /bidentate|polydentate|hexadentate/i, /coordination\s*number\s*of/i, /coordination\s*sphere/i, /linkage\s*isomer|ionisation\s*isomer|hydrate\s*isomer|coordination\s*isomer/i, /high\s*spin\s*complex|low\s*spin\s*complex/i, /inner\s*orbital\s*complex|outer\s*orbital\s*complex/i, /fac\s*-?\s*mer\s*isomer/i],
             t2: [/\[(?:Fe|Co|Ni|Cr|Cu|Pt|Pd|Mn|Ti|Zn|Ag)\([^\]]+\)[^\]]*\]/, /\bEDTA\b/i, /ligand/i, /t2g.*eg\b/i, /delta\s*_?\s*o\b|delta\s*_?\s*t\b/i, /strong\s*field\s*ligand|weak\s*field\s*ligand/i, /pairing\s*energy/i, /complex\s*ion/i, /Wilkinson'?s?\s*catalyst|Zeise'?s?\s*salt|cisplatin|ferrocene|Prussian\s*blue/i, /d2sp3|sp3d2.*complex/i],
-            t3: [/complex/i, /ligand/i, /carbonyl/i, /denticity/i]
+            t3: [/coordination\s*complex|metal\s*complex|complex\s*ion/i, /ligand/i, /carbonyl/i, /denticity/i]
         },
         "Chemistry::Carbonyl Compounds, Alcohols & Acids": {
             hdr: [/carbonyl/i, /alcohol/i, /phenol/i, /ether/i, /aldehyde/i, /ketone/i, /carboxylic/i],
@@ -643,12 +679,12 @@
         },
 
         // ====================================================================
-        // MATHEMATICS (32 Canonical Chapters)
+        // MATHEMATICS (32 Canonical Chapters — Upgraded v5.3)
         // ====================================================================
         "Mathematics::Basic Maths": {
             hdr: [/basic\s*math/i, /logarithm/i, /wavy\s*curve/i],
             t1: [/wavy\s*curve/i, /log\s*_?\s*\d+\s*\(/i, /mantissa\s*and\s*characteristic/i, /modulus\s*inequality/i],
-            t2: [/logarithm/i, /log\s*\(/i, /ln\s*\(/i, /\|x\s*[+-]/i, /rational\s*inequality/i],
+            t2: [/logarithm/i, /\blog\s*_?\s*[0-9a-z]?\s*\(/i, /\bln\s*\(/i, /\|x\s*[+-]|\|[a-z]\s*[+-]/i, /rational\s*inequality/i, /real\s*values?\s*of\s*x.*satisf/i, /integer\s*values?\s*of\s*x/i],
             t3: [/inequality/i, /modulus/i, /real\s*values?\s*of\s*x/i]
         },
         "Mathematics::Sets": {
@@ -684,7 +720,7 @@
         "Mathematics::Quadratic Equations and Expressions": {
             hdr: [/quadratic\s*equation/i, /theory\s*of\s*equations/i],
             t1: [/location\s*of\s*roots/i, /common\s*root\s*of/i, /nature\s*of\s*roots/i, /sum\s*of\s*roots.*product\s*of\s*roots/i, /discriminant/i, /quadratic\s*(?:equation|expression|polynomial)/i, /newton'?s?\s*formula.*roots/i, /vieta'?s?\s*(?:formula|relation)/i, /both\s*roots\s*(?:are\s*)?(?:positive|negative|greater\s*than|less\s*than|lie\s*between)/i],
-            t2: [/alpha\s*(?:and|,)\s*beta\s*(?:are\s*(?:the\s*)?)?roots/i, /ax\s*2\s*\+\s*bx\s*\+\s*c\s*=\s*0/i, /b\s*2\s*-\s*4\s*ac/i, /real\s*roots/i, /distinct\s*roots/i, /equal\s*roots/i, /roots\s*of\s*(?:the\s*)?equation/i],
+            t2: [/alpha\s*(?:and|,)\s*beta\s*(?:are\s*(?:the\s*)?)?roots/i, /ax\s*2\s*\+\s*bx\s*\+\s*c/i, /b\s*2\s*-\s*4\s*ac/i, /real\s*roots/i, /distinct\s*roots/i, /equal\s*roots/i, /roots\s*of\s*(?:the\s*)?(?:equation|quadratic)/i, /x\s*2\s*[+-]\s*\d*\s*[a-z]?x\s*[+-].*=\s*0/i, /real\s*solutions?\s*of\s*(?:the\s*)?equation/i],
             t3: [/roots/i, /quadratic/i, /polynomial/i]
         },
         "Mathematics::Quadratic Equations & Complex Numbers": {
@@ -714,7 +750,7 @@
         "Mathematics::Trigonometric Ratios and Identities": {
             hdr: [/trigonometric\s*ratio/i, /trigonometric\s*identit/i, /compound\s*angle/i],
             t1: [/compound\s*angle/i, /multiple\s*and\s*submultiple\s*angle/i, /conditional\s*trigonometric\s*identit/i, /sin\s*20.*sin\s*40.*sin\s*80/i, /cos\s*20.*cos\s*40.*cos\s*80/i, /maximum\s*and\s*minimum\s*value\s*of\s*a\s*sin|a\s*cos/i, /tan\s*\(?A\s*\+\s*B\)?/i],
-            t2: [/sin\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|A)/i, /cos\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|A)/i, /tan\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|A)/i, /cot\s*(?:theta|x|A)|sec\s*(?:theta|x|A)|cosec\s*(?:theta|x|A)/i, /trigonometric\s*expression/i],
+            t2: [/\bsin\s*\^?\s*\d?\s*(?:theta|alpha|beta|phi|x|y|A|B|\d+\s*deg)/i, /\bcos\s*\^?\s*\d?\s*(?:theta|alpha|beta|phi|x|y|A|B|\d+\s*deg)/i, /\btan\s*\^?\s*\d?\s*(?:theta|alpha|beta|phi|x|y|A|B|\d+\s*deg)/i, /\b(?:cot|sec|cosec|csc)\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|y|A|B|\d)/i, /trigonometric\s*(?:expression|ratio|identity)/i, /sin\s*\([^)]*\)|cos\s*\([^)]*\)|tan\s*\([^)]*\)/i],
             t3: [/sin\b/i, /cos\b/i, /tan\b/i, /cot\b/i, /sec\b/i, /cosec\b/i]
         },
         "Mathematics::Trigonometric Equations and Inequalities": {
@@ -738,7 +774,7 @@
         "Mathematics::Straight Lines": {
             hdr: [/straight\s*line/i],
             t1: [/equation\s*of\s*(?:the\s*)?straight\s*line/i, /family\s*of\s*(?:straight\s*)?lines/i, /angle\s*bisector\s*of\s*(?:two\s*)?lines/i, /acute\s*angle\s*bisector|obtuse\s*angle\s*bisector/i, /foot\s*of\s*(?:the\s*)?perpendicular\s*from/i, /image\s*of\s*(?:the\s*)?point.*in\s*the\s*line/i, /reflection\s*of\s*(?:a\s*)?(?:point|ray).*line/i, /concurrent\s*lines/i, /perpendicular\s*distance\s*from.*line/i, /distance\s*between\s*(?:two\s*)?parallel\s*lines/i, /slope\s*-?\s*intercept\s*form|normal\s*form|parametric\s*form\s*of\s*line/i, /orthocentre.*lines|circumcentre.*lines|incentre.*lines/i],
-            t2: [/straight\s*line/i, /slope\s*of\s*(?:the\s*)?line/i, /x\s*-?\s*intercept|y\s*-?\s*intercept/i, /parallel\s*to\s*(?:the\s*)?line/i, /perpendicular\s*to\s*(?:the\s*)?line/i, /passes?\s*through\s*the\s*intersection\s*of/i, /median\s*through|altitude\s*through/i, /ax\s*\+\s*by\s*\+\s*c\s*=\s*0/i],
+            t2: [/straight\s*line/i, /slope\s*of\s*(?:the\s*)?line/i, /x\s*-?\s*intercept|y\s*-?\s*intercept/i, /parallel\s*to\s*(?:the\s*)?line/i, /perpendicular\s*to\s*(?:the\s*)?line/i, /passes?\s*through\s*(?:the\s*)?(?:intersection\s*of|point\s*\()/i, /median\s*through|altitude\s*through/i, /ax\s*\+\s*by\s*\+\s*c\s*=\s*0/i, /\d*x\s*[+-]\s*\d*y\s*[+-]\s*\d+\s*=\s*0/i, /line\s*joining\s*(?:the\s*)?points?/i],
             t3: [/slope/i, /intercept/i, /collinear/i, /line/i]
         },
         "Mathematics::Pair of Lines": {
@@ -750,7 +786,7 @@
         "Mathematics::Circles": {
             hdr: [/\bcircles?\b/i],
             t1: [/radical\s*axis/i, /radical\s*cent(?:er|re)/i, /coaxial\s*system\s*of\s*circles/i, /orthogonal\s*circles/i, /cut\s*orthogonally/i, /director\s*circle/i, /chord\s*of\s*contact.*circle/i, /power\s*of\s*a\s*point/i, /family\s*of\s*circles/i, /direct\s*common\s*tangent|transverse\s*common\s*tangent/i, /number\s*of\s*common\s*tangents/i, /equation\s*of\s*(?:the\s*)?circle/i, /pole\s*and\s*polar.*circle/i],
-            t2: [/x\s*2\s*\+\s*y\s*2\s*[+-]\s*\d*\s*x/i, /tangent\s*to\s*(?:the\s*)?circle/i, /normal\s*to\s*(?:the\s*)?circle/i, /diameter\s*of\s*(?:the\s*)?circle/i, /touches?\s*(?:both\s*the\s*axes|the\s*x-axis|the\s*circle)/i, /concentric\s*circles/i, /length\s*of\s*tangent.*circle/i, /chord\s*of\s*(?:the\s*)?circle/i],
+            t2: [/x\s*2\s*\+\s*y\s*2\s*(?:[+-]|=)/i, /tangent\s*to\s*(?:the\s*)?circle/i, /normal\s*to\s*(?:the\s*)?circle/i, /diameter\s*of\s*(?:the\s*)?circle/i, /touches?\s*(?:both\s*the\s*axes|the\s*x-axis|the\s*y-axis|the\s*circle|the\s*line)/i, /concentric\s*circles/i, /length\s*of\s*tangent.*circle/i, /chord\s*of\s*(?:the\s*)?circle/i, /centre\s*of\s*(?:the\s*)?circle|center\s*of\s*(?:the\s*)?circle/i],
             t3: [/circle/i, /chord/i, /tangent/i, /radius/i]
         },
         "Mathematics::Parabola": {
@@ -822,7 +858,7 @@
         "Mathematics::Indefinite & Definite Integration": {
             hdr: [/integration/i, /definite\s*integral/i, /indefinite\s*integral/i],
             t1: [/king'?s?\s*property/i, /leibniz\s*(?:rule|theorem)\s*(?:for|of)\s*differentiation\s*under\s*integral/i, /limit\s*of\s*(?:a\s*)?sum.*integral/i, /reduction\s*formula/i, /integration\s*by\s*parts/i, /partial\s*fractions.*integral/i, /walli'?s?\s*formula/i, /definite\s*integral/i, /indefinite\s*integral/i, /primitive\s*of/i, /antiderivative/i],
-            t2: [/integral\s*[^.]{0,40}\bdx\b/i, /\bdx\b.*\bdt\b/i, /integrate/i, /\+\s*C\s*(?:is|where)\s*constant\s*of\s*integration/i],
+            t2: [/integral\s*[^.]{0,50}\bdx\b/i, /\bdx\b/i, /integrate/i, /\+\s*C\s*(?:is|where)\s*constant\s*of\s*integration/i, /definite\s*integral|indefinite\s*integral/i],
             t3: [/integral/i, /\bdx\b/i]
         },
         "Mathematics::Differential Equations & Area": {
@@ -840,7 +876,7 @@
     };
 
     // ========================================================================
-    // 4. SUBJECT-LEVEL FINGERPRINTS
+    // 4. SUBJECT-LEVEL FINGERPRINTS (v5.3 — Strengthened Mathematics)
     // ========================================================================
     const SUBJECT_SIGNATURES = {
         Physics: [
@@ -854,13 +890,14 @@
             { rx: /\b(?:organic\s*compound|inorganic|reagent|catalyst|precipitate|aqueous\s*solution|acidic\s*medium|basic\s*medium|alkaline|compound\s*[A-Z]\s*reacts|major\s*product|isomer|isomers|hydrolysis|electrophil|nucleophil|enthalpy|entropy|exothermic|endothermic|anion|cation|halide|oxide|hydride|hydroxide|carbonate|sulphate|nitrate)\b/i, w: 2.6 }
         ],
         Mathematics: [
-            { rx: /\b(?:f\s*\(\s*x\s*\)|g\s*\(\s*x\s*\)|dy\/dx|d2y\/dx2|lim\s*_?\s*x|integral.*dx|det\s*\(|adj\s*\(|matrix|determinant|parabola|ellipse|hyperbola|radical\s*axis|latus\s*rectum|orthocentre|circumcentre|incentre|binomial\s*coefficient|arithmetic\s*progression|geometric\s*progression|harmonic\s*progression|permutation|combination|bayes'?\s*theorem|conditional\s*probability|standard\s*deviation|variance|argand|de\s*moivre|rolle'?s?\s*theorem|lagrange'?s?\s*mean|skew\s*lines|equivalence\s*relation)\b/i, w: 4.2 },
-            { rx: /\b(?:roots?\s*of\s*(?:the\s*)?(?:equation|quadratic)|locus\s*of|straight\s*line|tangent\s*to\s*(?:the\s*)?(?:circle|curve|parabola|ellipse|hyperbola)|differentiable|continuous\s*at\s*x|local\s*maxima|local\s*minima|general\s*solution|number\s*of\s*(?:real\s*solutions?|integral\s*solutions?|ways)|complex\s*number|polynomial|trigonometric|venn\s*diagram|subset)\b/i, w: 3.2 }
+            { rx: /\b(?:f\s*\(\s*x\s*\)|g\s*\(\s*x\s*\)|h\s*\(\s*x\s*\)|P\s*\(\s*x\s*\)|f'\s*\(\s*x\s*\)|dy\/dx|d2y\/dx2|lim\s*_?\s*x|integral.*dx|det\s*\(|adj\s*\(|matrix|matrices|determinant|parabola|ellipse|hyperbola|radical\s*axis|latus\s*rectum|directrix|asymptote|orthocentre|circumcentre|incentre|centroid|binomial\s*(?:coefficient|theorem|expansion)|arithmetic\s*progression|geometric\s*progression|harmonic\s*progression|\bA\.?P\.?\b|\bG\.?P\.?\b|\bH\.?P\.?\b|permutation|combination|bayes'?\s*theorem|conditional\s*probability|standard\s*deviation|variance|argand|de\s*moivre|rolle'?s?\s*theorem|lagrange'?s?\s*mean|skew\s*lines|equivalence\s*relation|greatest\s*integer|fractional\s*part)\b/i, w: 4.5 },
+            { rx: /\b(?:roots?\s*of\s*(?:the\s*)?(?:equation|quadratic)|real\s*roots|distinct\s*roots|discriminant|locus\s*of|straight\s*line|pair\s*of\s*lines|tangent\s*to\s*(?:the\s*)?(?:circle|curve|parabola|ellipse|hyperbola)|normal\s*to\s*(?:the\s*)?(?:circle|curve|parabola|ellipse|hyperbola)|chord\s*of|differentiable|continuous\s*at\s*x|local\s*maxima|local\s*minima|strictly\s*(?:increasing|decreasing)|monotonic|general\s*solution|principal\s*solution|number\s*of\s*(?:real\s*solutions?|integral\s*solutions?|solutions?|ways|arrangements|selections|terms|divisors)|complex\s*number|purely\s*imaginary|cube\s*roots?\s*of\s*unity|polynomial|trigonometric|venn\s*diagram|subset|reflexive|symmetric\s*relation|transitive|one\s*-?\s*one|onto|bijective|invertible|domain\s*and\s*range|area\s*(?:bounded|enclosed)\s*by|differential\s*equation|integrating\s*factor|direction\s*(?:cosines?|ratios?)|scalar\s*triple\s*product|vector\s*triple\s*product|circumradius|inradius)\b/i, w: 3.5 },
+            { rx: /\b(?:sin\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|A|\d)|cos\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|A|\d)|tan\s*\^?\s*\d?\s*(?:theta|alpha|beta|x|A|\d)|cot\s*(?:theta|x|A)|sec\s*(?:theta|x|A)|cosec\s*(?:theta|x|A)|arcsin|arccos|arctan|log\s*_?\s*\d*\s*\(|ln\s*\(|nCr|nPr|factorial|x\s*2\s*\+\s*y\s*2|ax\s*2\s*\+\s*bx\s*\+\s*c|y\s*2\s*=\s*4\s*ax|sum\s*of\s*(?:the\s*)?(?:series|first\s*n\s*terms)|nth\s*term|common\s*(?:difference|ratio)|probability\s*that|unbiased\s*(?:die|dice|coin)|52\s*cards|collinear|coplanar|eccentricity|foci|focal\s*chord|triangle\s*ABC)\b/i, w: 2.8 }
         ]
     };
 
     // ========================================================================
-    // 5. JEE FACULTY MULTI-CONCEPT DISAMBIGUATION MATRIX (v5.1)
+    // 5. JEE FACULTY MULTI-CONCEPT DISAMBIGUATION MATRIX (v5.3)
     // ========================================================================
     function applyDisambiguationRules(norm, scores, addEvidence, subjectHint) {
         const L = norm.lower;
@@ -1092,14 +1129,70 @@
             damp('Physics::Kinetic Theory of Gases', 0.45);
         }
 
-        // --- N. MATHEMATICS KEY DISAMBIGUATION ---
-        if (/complex\s*number|argand|de\s*moivre|cube\s*roots?\s*of\s*unity|\barg\s*\(\s*z|Re\s*\(\s*z\s*\)|Im\s*\(\s*z\s*\)/i.test(C)) {
+        // --- N. MATHEMATICS KEY DISAMBIGUATION & CROSS-SUBJECT PROTECTION ---
+        if (/complex\s*number|argand|de\s*moivre|cube\s*roots?\s*of\s*unity|\barg\s*\(\s*z|Re\s*\(\s*z\s*\)|Im\s*\(\s*z\s*\)|\|z\s*[+-]/i.test(C)) {
             boost('Mathematics::Quadratic Equations & Complex Numbers', 9.5, 'complex numbers');
             damp('Mathematics::Quadratic Equations and Expressions', 0.4);
+            damp('Chemistry::Coordination Compounds', 0.15);
+            damp('Chemistry::GOC-I', 0.25);
         }
         if (/pair\s*of\s*(?:straight\s*)?lines|homogeni[sz]ation|ax\s*2\s*\+\s*2\s*hxy\s*\+\s*by\s*2/i.test(L)) {
             boost('Mathematics::Pair of Lines', 9.0, 'pair of lines');
             damp('Mathematics::Straight Lines', 0.45);
+        }
+        if (/\b(?:parabola|y\s*2\s*=\s*4\s*ax|x\s*2\s*=\s*4\s*ay|co\s*-?\s*normal\s*points)/i.test(L) && !/projectile|trajectory|thrown|fired/i.test(L)) {
+            boost('Mathematics::Parabola', 9.0, 'parabola conic');
+        }
+        if (/\bellipse\b|x\s*2\s*\/\s*a\s*2\s*\+\s*y\s*2\s*\/\s*b\s*2\s*=\s*1|major\s*axis.*minor\s*axis/i.test(L) && !/planet|satellite|kepler|orbit/i.test(L)) {
+            boost('Mathematics::Ellipse', 9.0, 'ellipse conic');
+        }
+        if (/\bhyperbola\b|rectangular\s*hyperbola|asymptotes?\s*of|transverse\s*axis.*conjugate\s*axis/i.test(L)) {
+            boost('Mathematics::Hyperbola', 9.0, 'hyperbola conic');
+            damp('Chemistry::GOC-I', 0.2);
+        }
+        if (/\b(?:matrix|matrices|determinant|adj\s*\(|det\s*\(|skew\s*-?\s*symmetric|cramer|cayley\s*-?\s*hamilton|non\s*-?\s*singular|non\s*-?\s*trivial\s*solution)\b/i.test(L)) {
+            boost('Mathematics::Matrices & Determinants', 9.5, 'matrices/determinants');
+            damp('Chemistry::Stereochemistry', 0.2);
+        }
+        if (/\b(?:arithmetic\s*progression|geometric\s*progression|harmonic\s*progression|sum\s*of\s*first\s*n\s*terms|sum\s*to\s*infinity|common\s*difference|common\s*ratio|telescoping\s*series)\b|\b(?:A\.P\.|G\.P\.|H\.P\.|AM-GM)\b/i.test(C)) {
+            boost('Mathematics::Sequence and Series', 9.0, 'sequence/series');
+        }
+        if (/binomial\s*(?:theorem|expansion|coefficient)|term\s*independent\s*of\s*x|coefficient\s*of\s*x\s*\^?\s*\d+\s*in\s*(?:the\s*)?expansion/i.test(L)) {
+            boost('Mathematics::Binomial Theorem for any index', 9.5, 'binomial expansion');
+        }
+        if (/number\s*of\s*(?:ways|arrangements|selections|permutations|combinations|integral\s*solutions?)|circular\s*permutation|derangement|rank\s*of\s*(?:the\s*)?word|committee\s*of/i.test(L)) {
+            boost('Mathematics::Permutations and Combinations', 9.0, 'P&C counting');
+            damp('Chemistry::Stereochemistry', 0.25);
+        }
+        if (/bayes'?\s*theorem|conditional\s*probability|independent\s*events?|mutually\s*exclusive|pack\s*of\s*52\s*cards|unbiased\s*(?:die|dice|coin)|drawn\s*at\s*random/i.test(L)) {
+            boost('Mathematics::Probability PU', 9.5, 'probability');
+        }
+        if (/\blim\s*_?\s*\{?x\s*->|l'?\s*hopital|sandwich\s*theorem|left\s*hand\s*limit|right\s*hand\s*limit|continuous\s*at\s*x|differentiable\s*at\s*x/i.test(L)) {
+            boost('Mathematics::Limits PU', 9.0, 'limits/continuity');
+        }
+        if (/rolle'?s?\s*theorem|lagrange'?s?\s*mean\s*value|local\s*maxima|local\s*minima|strictly\s*increasing|strictly\s*decreasing|monotonicity|point\s*of\s*inflection/i.test(L)) {
+            boost('Mathematics::Application of Derivatives (AOD)', 9.0, 'AOD/extrema');
+        }
+        if (/equivalence\s*relation|reflexive.*symmetric|symmetric.*transitive/i.test(L)) {
+            boost('Mathematics::Relations', 9.5, 'equivalence relation');
+            damp('Chemistry::Equivalent Concept and Volumetric Analysis', 0.15);
+            damp('Chemistry::Stereochemistry', 0.15);
+        }
+        if (/skew\s*lines|shortest\s*distance\s*between.*lines|scalar\s*triple\s*product|vector\s*triple\s*product|equation\s*of\s*(?:the\s*)?plane|direction\s*cosines?|foot\s*of\s*perpendicular.*plane/i.test(L)) {
+            boost('Mathematics::Vectors & 3D Geometry', 9.5, 'vectors/3D plane');
+            damp('Physics::Vectors', 0.4);
+        }
+        if (/general\s*solution\s*of.*(?:sin|cos|tan)|principal\s*solution.*(?:sin|cos|tan)|number\s*of\s*solutions?\s*of.*(?:sin|cos|tan)/i.test(L)) {
+            boost('Mathematics::Trigonometric Equations and Inequalities', 9.0, 'trig equation');
+            damp('Mathematics::Trigonometric Ratios and Identities', 0.45);
+        }
+        // Cross-subject guard: pure mathematics expressions with zero chemical formulas/terms must damp accidental Chemistry hits
+        const hasStrongMathSyntax = /f\s*\(\s*x\s*\)|dy\/dx|lim\s*_?\s*x|integral.*dx|parabola|ellipse|hyperbola|matrix|determinant|binomial\s*expansion|roots\s*of\s*(?:the\s*)?(?:equation|quadratic)|straight\s*line|radical\s*axis|orthocentre|circumcentre|incentre|arithmetic\s*progression|geometric\s*progression|trigonometric|venn\s*diagram|equivalence\s*relation|skew\s*lines|probability\s*that|standard\s*deviation|variance\s*of/i.test(L);
+        const hasRealChemSignal = /\b(?:CH3|CH2|C6H6|H2SO4|HNO3|HCl|NaOH|KOH|KMnO4|NH3|pH|pKa|pKb|Ksp|Kp|Kc|molarity|molality|normality|enthalpy|entropy|reagent|isomer|enantiomer|chiral|ligand|alkane|alkene|alkyne|aldehyde|ketone|aniline|phenol|moles?\s*of|oxidation\s*(?:number|state)|hybridi[sz]ation)\b/i.test(C);
+        if (hasStrongMathSyntax && !hasRealChemSignal) {
+            for (const k of Object.keys(scores)) {
+                if (k.startsWith('Chemistry::')) damp(k, 0.25);
+            }
         }
 
         // --- O. SPARSE / FORMULA-ONLY CHEMISTRY & PHYSICS BOOSTERS ---
@@ -1541,6 +1634,44 @@
             } else if (/charge|field|potential|capacitor|circuit|current|resistor/i.test(L)) {
                 preferredCandidates.push('Electrostatics & Capacitors', 'Current Electricity');
             }
+        } else if (bestSubject === 'Mathematics') {
+            if (/parabola|focus|directrix|latus/i.test(L)) {
+                preferredCandidates.push('Parabola', 'Ellipse', 'Hyperbola');
+            } else if (/ellipse|major\s*axis|minor\s*axis/i.test(L)) {
+                preferredCandidates.push('Ellipse');
+            } else if (/hyperbola|asymptote/i.test(L)) {
+                preferredCandidates.push('Hyperbola');
+            } else if (/circle|chord|diameter|radius/i.test(L)) {
+                preferredCandidates.push('Circles', 'Straight Lines');
+            } else if (/line|slope|intercept|vertex|vertices|centroid|locus|point/i.test(L)) {
+                preferredCandidates.push('Straight Lines', 'Introduction to Co-ordinate Geometry');
+            } else if (/sin|cos|tan|cot|sec|cosec|theta|triangle/i.test(L)) {
+                preferredCandidates.push('Trigonometric Ratios and Identities', 'Trigonometric Equations and Inequalities', 'Properties of Triangles');
+            } else if (/integral|\bdx\b|area\s*(?:bounded|enclosed)/i.test(L)) {
+                preferredCandidates.push('Indefinite & Definite Integration', 'Differential Equations & Area');
+            } else if (/dy\/dx|derivative|maxima|minima|tangent|increasing|decreasing/i.test(L)) {
+                preferredCandidates.push('Application of Derivatives (AOD)', 'Methods of Differentiation');
+            } else if (/limit|continuous|differentiable/i.test(L)) {
+                preferredCandidates.push('Limits PU');
+            } else if (/matrix|matrices|determinant|det\b|adj\b/i.test(L)) {
+                preferredCandidates.push('Matrices & Determinants');
+            } else if (/complex|imaginary|arg\b|\|z/i.test(L)) {
+                preferredCandidates.push('Quadratic Equations & Complex Numbers');
+            } else if (/roots?|quadratic|polynomial|equation/i.test(L)) {
+                preferredCandidates.push('Quadratic Equations and Expressions');
+            } else if (/series|sequence|sum|nth\s*term|progression/i.test(L)) {
+                preferredCandidates.push('Sequence and Series');
+            } else if (/ways|arrange|select|digit|letter|committee|binomial|expansion|coefficient/i.test(L)) {
+                preferredCandidates.push('Permutations and Combinations', 'Binomial Theorem for any index');
+            } else if (/probability|dice|coin|card|random/i.test(L)) {
+                preferredCandidates.push('Probability PU');
+            } else if (/plane|vector|3d|coplanar|octant/i.test(L)) {
+                preferredCandidates.push('Vectors & 3D Geometry');
+            } else if (/domain|range|f\s*\(\s*x|function|periodic|one\s*-?\s*one/i.test(L)) {
+                preferredCandidates.push('Functions', 'Introduction to Functions (PU)');
+            } else if (/set\b|subset|union|intersection|relation|reflexive/i.test(L)) {
+                preferredCandidates.push('Sets', 'Relations');
+            }
         }
 
         for (const c of preferredCandidates) {
@@ -1554,7 +1685,7 @@
     }
 
     // ========================================================================
-    // 8. CORE MULTI-CHANNEL CLASSIFICATION ALGORITHM (v5.1)
+    // 8. CORE MULTI-CHANNEL CLASSIFICATION ALGORITHM (v5.3)
     // ========================================================================
     function matchHeaderForChapter(headerLower) {
         if (!headerLower) return null;
@@ -1582,20 +1713,24 @@
         const explicitHeaderSubj = detectExplicitSectionSubject(`${pageHeader} ${paperName}`);
         const allowedPerSubj = buildAllowedChapterSets(options.allowedChapters);
 
-        let lockedSubject = null;
-        if (['Physics', 'Chemistry', 'Mathematics'].includes(options.subjectOverride)) {
-            lockedSubject = options.subjectOverride;
-        } else if (['Physics', 'Chemistry', 'Mathematics'].includes(defaultSubject)) {
-            lockedSubject = defaultSubject;
-        } else if (explicitHeaderSubj) {
-            lockedSubject = explicitHeaderSubj;
-        } else if (['Physics', 'Chemistry', 'Mathematics'].includes(runningSectionSubject)) {
-            lockedSubject = runningSectionSubject;
+        // ONLY hard-lock subject when the user explicitly chose a subject in the UI (defaultSubject !== 'AUTO')
+        // or passed hardLockSubject: true. Inferred section headers & runningSectionSubject are SOFT priors so a
+        // missed "MATHEMATICS" banner can NEVER trap Maths questions inside Chemistry at 44% confidence!
+        let hardLockedSubject = null;
+        if (['Physics', 'Chemistry', 'Mathematics'].includes(defaultSubject)) {
+            hardLockedSubject = defaultSubject;
+        } else if (options.hardLockSubject && ['Physics', 'Chemistry', 'Mathematics'].includes(options.subjectOverride)) {
+            hardLockedSubject = options.subjectOverride;
         }
+
+        const softHeaderSubj = explicitHeaderSubj || null;
+        const softOverrideSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(options.subjectOverride) ? options.subjectOverride : null;
+        const softRunningSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(runningSectionSubject) ? runningSectionSubject : null;
+        const softSectionSubject = hardLockedSubject || softHeaderSubj || softOverrideSubj || softRunningSubj || null;
 
         const isKeyAllowed = (key) => {
             const subj = key.split('::')[0];
-            if (lockedSubject && subj !== lockedSubject) return false;
+            if (hardLockedSubject && subj !== hardLockedSubject) return false;
             if (allowedPerSubj && allowedPerSubj[subj] && !allowedPerSubj[subj].has(key)) return false;
             return true;
         };
@@ -1642,11 +1777,9 @@
                 totalSeen += v;
                 if (v > topSeenVal) { topSeenVal = v; topSeenKey = k; }
             }
-            // Only treat as single-chapter worksheet after >= 5 high-conf questions with >= 85% dominance!
             if (totalSeen >= 5 && topSeenKey && (topSeenVal / totalSeen) >= 0.85) {
                 addEvidence(topSeenKey, 2.2, 'worksheet-consensus');
             } else if (totalSeen >= 3) {
-                // Tiny tie-breaker (+0.55) for chapters already observed in a mixed test
                 for (const [k, v] of Object.entries(counts)) {
                     if (v >= 2 && isKeyAllowed(k)) {
                         addEvidence(k, 0.55, null);
@@ -1655,22 +1788,18 @@
             }
         }
 
-        // Channel 3: Tier-1, Tier-2, Tier-3 Pattern Matching + Goal-Clause Weighting
-        const subjectScores = { Physics: 0, Chemistry: 0, Mathematics: 0 };
-        if (lockedSubject) subjectScores[lockedSubject] += 18;
-        if (allowedPerSubj) {
-            for (const subj of ['Physics', 'Chemistry', 'Mathematics']) {
-                if (allowedPerSubj[subj]) subjectScores[subj] += 1.5;
-            }
-        }
+        // Channel 3: Pure Content Subject & Chapter Pattern Matching + Goal-Clause Weighting
+        // Keep rawContentSubjectScores strictly separate from soft section priors so strong content can override stale section headers!
+        const rawContentSubj = { Physics: 0, Chemistry: 0, Mathematics: 0 };
 
         for (const [subj, rules] of Object.entries(SUBJECT_SIGNATURES)) {
+            if (hardLockedSubject && subj !== hardLockedSubject) continue;
             for (const r of rules) {
                 const testTarget = r.rx.ignoreCase ? norm.lower : norm.cased;
                 const gRx = new RegExp(r.rx.source, r.rx.flags.includes('g') ? r.rx.flags : r.rx.flags + 'g');
                 const matches = testTarget.match(gRx);
                 if (matches && matches.length > 0) {
-                    subjectScores[subj] += r.w * Math.min(3, matches.length);
+                    rawContentSubj[subj] += r.w * Math.min(3, matches.length);
                 }
             }
         }
@@ -1687,7 +1816,7 @@
                     const inGoal = rx.test(goalTarget);
                     const pts = inGoal ? 7.0 * 1.55 : 7.0;
                     addEvidence(key, pts, m[0].trim().slice(0, 34), { isT1: true, isGoal: inGoal });
-                    subjectScores[subj] += 4.2;
+                    rawContentSubj[subj] += 4.2;
                 }
             }
 
@@ -1699,7 +1828,7 @@
                     const inGoal = rx.test(goalTarget);
                     const pts = inGoal ? 3.4 * 1.45 : 3.4;
                     addEvidence(key, pts, m[0].trim().slice(0, 34), { isGoal: inGoal });
-                    subjectScores[subj] += 2.2;
+                    rawContentSubj[subj] += 2.2;
                 }
             }
 
@@ -1709,7 +1838,7 @@
                 const target = rx.ignoreCase ? norm.lower : norm.cased;
                 if (rx.test(target)) {
                     t3Total += 1.0;
-                    subjectScores[subj] += 0.55;
+                    rawContentSubj[subj] += 0.55;
                 }
             }
             if (t3Total > 0) {
@@ -1718,7 +1847,7 @@
         }
 
         // Channel 4: Multi-Concept JEE Faculty Disambiguation Matrix
-        applyDisambiguationRules(norm, scores, addEvidence, lockedSubject);
+        applyDisambiguationRules(norm, scores, addEvidence, hardLockedSubject);
 
         // Channel 5: Contrastive Self-Learning Memory (Positive + Negative Adjustments)
         const combinedAllowedSet = allowedPerSubj
@@ -1728,7 +1857,7 @@
                 ...(allowedPerSubj.Mathematics ? allowedPerSubj.Mathematics : CANONICAL_CHAPTERS.Mathematics.map(c => `Mathematics::${c}`))
             ])
             : null;
-        const nbAdjustments = scoreFromNbMemory(norm, lockedSubject, combinedAllowedSet);
+        const nbAdjustments = scoreFromNbMemory(norm, hardLockedSubject, combinedAllowedSet);
         for (const [k, delta] of Object.entries(nbAdjustments)) {
             if (delta > 0) {
                 addEvidence(k, delta, 'learned-memory');
@@ -1737,21 +1866,46 @@
             }
         }
 
-        // Pick winning subject if not locked
-        let bestSubject = lockedSubject;
+        // Pick winning subject: content FIRST, soft section prior ONLY as tie-breaker / sparse-diagram helper!
+        let bestSubject = hardLockedSubject;
         if (!bestSubject) {
             const chapTopBySubj = { Physics: 0, Chemistry: 0, Mathematics: 0 };
             for (const [k, info] of Object.entries(scores)) {
                 const s = k.split('::')[0];
                 if (info.score > chapTopBySubj[s]) chapTopBySubj[s] = info.score;
             }
-            const combinedSubj = {
-                Physics: subjectScores.Physics + chapTopBySubj.Physics * 1.15,
-                Chemistry: subjectScores.Chemistry + chapTopBySubj.Chemistry * 1.15,
-                Mathematics: subjectScores.Mathematics + chapTopBySubj.Mathematics * 1.15
+            const pureContentTotal = {
+                Physics: rawContentSubj.Physics + chapTopBySubj.Physics * 1.2,
+                Chemistry: rawContentSubj.Chemistry + chapTopBySubj.Chemistry * 1.2,
+                Mathematics: rawContentSubj.Mathematics + chapTopBySubj.Mathematics * 1.2
             };
-            bestSubject = Object.entries(combinedSubj).sort((a, b) => b[1] - a[1])[0][0];
-            if (combinedSubj[bestSubject] <= 0.01) bestSubject = 'Physics';
+
+            const contentRanked = Object.entries(pureContentTotal).sort((a, b) => b[1] - a[1]);
+            const [topContentSubj, topContentScore] = contentRanked[0];
+            const runnerContentScore = contentRanked[1][1];
+
+            // If question content clearly belongs to a subject (especially when overriding a stale previous-section header!),
+            // trust the actual question content instead of letting a stale Chemistry/Physics running header hijack it!
+            const strongUnambiguousContent =
+                (topContentScore >= 6.5 && topContentScore >= runnerContentScore * 1.85 + 2.5) ||
+                (topContentScore >= 4.2 && softSectionSubject && topContentSubj !== softSectionSubject && pureContentTotal[softSectionSubject] < 1.2);
+
+            if (strongUnambiguousContent) {
+                bestSubject = topContentSubj;
+            } else {
+                const combinedSubj = { ...pureContentTotal };
+                if (allowedPerSubj) {
+                    for (const subj of ['Physics', 'Chemistry', 'Mathematics']) {
+                        if (allowedPerSubj[subj]) combinedSubj[subj] += 1.5;
+                    }
+                }
+                if (softHeaderSubj) combinedSubj[softHeaderSubj] += 9.5;
+                else if (softOverrideSubj) combinedSubj[softOverrideSubj] += 6.0;
+                else if (softRunningSubj) combinedSubj[softRunningSubj] += 4.5;
+
+                bestSubject = Object.entries(combinedSubj).sort((a, b) => b[1] - a[1])[0][0];
+                if (combinedSubj[bestSubject] <= 0.01) bestSubject = softSectionSubject || 'Physics';
+            }
         }
 
         const allowedForSubj = allowedPerSubj ? allowedPerSubj[bestSubject] : null;
@@ -1870,7 +2024,8 @@
 
                     for (const b of page.blocks) {
                         const blockHdr = `${pageHdr} ${b.pageHeader || ''}`.trim();
-                        const bSubj = detectExplicitSectionSubject(blockHdr);
+                        const leadSnippet = String(b.firstLineSnippet || b.ocrText || '').slice(0, 120);
+                        const bSubj = detectExplicitSectionSubject(blockHdr) || detectExplicitSectionSubject(leadSnippet);
                         if (bSubj) activeSectionSubj = bSubj;
 
                         const textPayload = `${b.sharedPassage?.text || ''} ${b.ocrText || ''} ${b.firstLineSnippet || ''} ${b.lastLineSnippet || ''}`.trim();
@@ -1886,6 +2041,9 @@
                             allowedChapters
                         });
 
+                        if (cRes.confidence >= 0.72 && cRes.subject) {
+                            activeSectionSubj = cRes.subject;
+                        }
                         b.subject = cRes.subject;
                         b.chapter = cRes.chapter;
                         b.chapterConfidence = cRes.confidence;
