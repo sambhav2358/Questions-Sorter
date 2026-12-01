@@ -518,14 +518,18 @@ input[type="number"] {
     height: 16px;
     padding: 0 4px;
     border-radius: var(--md-sys-shape-corner-full);
-    background-color: var(--md-sys-color-tertiary-container);
-    color: var(--md-sys-color-on-tertiary-container);
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
     font-family: var(--md-sys-typescale-font-mono);
     font-size: 9px;
     font-weight: 800;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+}
+.m3-rail-dest.is-active .m3-rail-badge {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
 }
 
 /* Mobile 80px-tall Android Navigation Bar */
@@ -1202,6 +1206,7 @@ input[type="number"] {
     flex-direction: column;
     align-items: flex-end;
     gap: 10px;
+    pointer-events: none;
 }
 
 @media (max-width: 767px) {
@@ -1267,6 +1272,7 @@ input[type="number"] {
     white-space: nowrap;
     gap: 10px;
     cursor: pointer;
+    pointer-events: auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1546,6 +1552,7 @@ input[type="number"] {
     box-shadow: var(--md-sys-elevation-3);
     margin: auto;
     max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 20px);
     will-change: transform, opacity;
 }
 
@@ -2183,8 +2190,8 @@ input[type="range"].split-slider::-moz-range-thumb {
 #uploadModalDialog.upload-studio-expanded {
     max-width: 74rem !important;
     width: calc(100vw - 24px) !important;
-    height: 92dvh !important;
-    max-height: 92dvh !important;
+    height: calc(100dvh - 20px) !important;
+    max-height: calc(100dvh - 20px) !important;
 }
 #extractPageFrame {
     position: relative;
@@ -2340,7 +2347,36 @@ input[type="range"].split-slider::-moz-range-thumb {
 ::-webkit-scrollbar-thumb:hover { background: var(--md-sys-color-primary); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-.question-slice-img { width: 100%; height: auto; display: block; image-rendering: -webkit-optimize-contrast; }
+#mainFeedContainer {
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+}
+.m3-card,
+.m3-card-img-segment {
+    touch-action: pan-y;
+}
+.question-slice-img {
+    width: 100%;
+    height: auto;
+    display: block;
+    image-rendering: -webkit-optimize-contrast;
+    touch-action: pan-y;
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+.popup-img-scroller {
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+}
+.popup-question-img {
+    touch-action: pan-y;
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+#brImgStage { touch-action: pan-y; }
 #stylusCanvas { touch-action: none; }
 #popupCarouselViewport { touch-action: pan-y; }
 
