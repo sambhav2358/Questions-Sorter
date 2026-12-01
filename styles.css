@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 5.0.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 5.2.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -20,14 +20,14 @@
     --md-sys-color-tertiary-container: hsl(178, 52%, 23%);
     --md-sys-color-on-tertiary-container: hsl(178, 92%, 92%);
 
-    /* Tonal Surface Ladder (Replaces 1px borders everywhere) */
-    --md-sys-color-background: hsl(239, 24%, 7%);
-    --md-sys-color-surface: hsl(239, 24%, 7%);
-    --md-sys-color-surface-container-lowest: hsl(239, 26%, 5%);
-    --md-sys-color-surface-container-low: hsl(239, 24%, 10%);
-    --md-sys-color-surface-container: hsl(239, 23%, 13%);
-    --md-sys-color-surface-container-high: hsl(239, 22%, 17%);
-    --md-sys-color-surface-container-highest: hsl(239, 21%, 22%);
+    /* Tonal Surface Ladder — Authentic Low-Chroma M3E Neutral-Tinted Dark Surfaces */
+    --md-sys-color-background: hsl(239, 10%, 6.5%);
+    --md-sys-color-surface: hsl(239, 10%, 6.5%);
+    --md-sys-color-surface-container-lowest: hsl(239, 11%, 4.5%);
+    --md-sys-color-surface-container-low: hsl(239, 9%, 10%);
+    --md-sys-color-surface-container: hsl(239, 9%, 12.5%);
+    --md-sys-color-surface-container-high: hsl(239, 9%, 16.5%);
+    --md-sys-color-surface-container-highest: hsl(239, 9%, 21%);
 
     --md-sys-color-on-surface: hsl(239, 22%, 95%);
     --md-sys-color-on-surface-variant: hsl(239, 14%, 72%);
@@ -77,9 +77,9 @@
     --md-sys-shape-corner-extra-extra-large: 48px;
     --md-sys-shape-corner-full: 999px;
 
-    /* 3. TYPOGRAPHY TOKENS (Google Sans Flex / Roboto Flex + JetBrains Mono) */
+    /* 3. TYPOGRAPHY TOKENS (Google Sans Flex / Roboto Flex Variable + JetBrains Mono) */
     --md-sys-typescale-font-plain: 'Google Sans Flex', 'Roboto Flex', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --md-sys-typescale-font-brand: 'Google Sans Flex', 'Outfit', 'Roboto Flex', system-ui, sans-serif;
+    --md-sys-typescale-font-brand: 'Google Sans Flex', 'Roboto Flex', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --md-sys-typescale-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
     /* 4. EXPRESSIVE SPRING MOTION PHYSICS (CSS linear() Spring Curves — Zero Linear/Ease!) */
@@ -174,19 +174,43 @@ body {
 /* ========================================================================== */
 /* M3E TYPOGRAPHY ROLES (+ EMPHASIZED VARIANTS)                               */
 /* ========================================================================== */
+.m3-display-small-emp {
+    font-family: var(--md-sys-typescale-font-brand);
+    font-optical-sizing: auto;
+    font-size: 1.75rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
 .m3-headline-small-emp {
     font-family: var(--md-sys-typescale-font-brand);
+    font-optical-sizing: auto;
     font-size: 1.15rem;
     line-height: 1.3;
     font-weight: 700;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.024em;
+}
+.m3-title-large-emp {
+    font-family: var(--md-sys-typescale-font-brand);
+    font-optical-sizing: auto;
+    font-size: 1.0625rem;
+    line-height: 1.32;
+    font-weight: 700;
+    letter-spacing: -0.02em;
 }
 .m3-title-medium-emp {
     font-family: var(--md-sys-typescale-font-brand);
+    font-optical-sizing: auto;
     font-size: 0.96rem;
     line-height: 1.35;
     font-weight: 700;
     letter-spacing: -0.018em;
+}
+.m3-body-medium {
+    font-family: var(--md-sys-typescale-font-plain);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    font-weight: 500;
 }
 .m3-label-large-emp {
     font-family: var(--md-sys-typescale-font-plain);
@@ -200,7 +224,7 @@ body {
     font-size: 0.72rem;
     line-height: 1.2;
     font-weight: 700;
-    letter-spacing: 0.01em;
+    letter-spacing: 0.015em;
 }
 
 .m3-dialog h3,
@@ -377,15 +401,34 @@ body {
     opacity: 0.12;
 }
 
+.m3-interactive > *,
+.m3-btn-filled > *,
+.m3-btn-tonal > *,
+.m3-btn-error > *,
+.m3-btn-error-tonal > *,
+.m3-btn-success > *,
+.m3-split-lead > *,
+.m3-split-trail > *,
+.m3-float-tool-btn > *,
+.m3-group-item > *,
+.m3-custom-menu-item > *,
+.m3-dropdown-trigger > *,
+.m3-dropdown-field > *,
+.m3-filter-chip > *,
+.m3-fab-menu-item > * {
+    position: relative;
+    z-index: 2;
+}
+
 .m3-ripple-wave {
     position: absolute;
     border-radius: 50%;
     pointer-events: none;
     transform: scale(0);
-    opacity: 0.28;
+    opacity: 0.26;
     background-color: currentColor;
     animation: m3RippleExpand 520ms var(--md-sys-motion-effects-default) forwards;
-    z-index: 2;
+    z-index: 1 !important;
 }
 
 @keyframes m3RippleExpand {
@@ -491,9 +534,14 @@ input[type="number"] {
     color: var(--md-sys-color-on-surface);
 }
 
+@keyframes m3NavPillPop {
+    0%   { transform: scaleX(0.58); opacity: 0.55; }
+    100% { transform: scaleX(1); opacity: 1; }
+}
 .m3-rail-dest.is-active .m3-rail-pill {
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
+    animation: m3NavPillPop var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
 }
 
 .m3-rail-dest:active {
@@ -518,18 +566,14 @@ input[type="number"] {
     height: 16px;
     padding: 0 4px;
     border-radius: var(--md-sys-shape-corner-full);
-    background-color: var(--md-sys-color-primary-container);
-    color: var(--md-sys-color-on-primary-container);
+    background-color: var(--md-sys-color-tertiary-container);
+    color: var(--md-sys-color-on-tertiary-container);
     font-family: var(--md-sys-typescale-font-mono);
     font-size: 9px;
     font-weight: 800;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-}
-.m3-rail-dest.is-active .m3-rail-badge {
-    background-color: var(--md-sys-color-primary);
-    color: var(--md-sys-color-on-primary);
 }
 
 /* Mobile 80px-tall Android Navigation Bar */
@@ -577,6 +621,7 @@ input[type="number"] {
 .m3-bottom-dest.is-active .m3-bottom-pill {
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
+    animation: m3NavPillPop var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
 }
 .m3-bottom-dest:active .m3-bottom-pill {
     transform: scale(0.92);
@@ -687,14 +732,37 @@ input[type="number"] {
     border-radius: var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-full) var(--md-sys-shape-corner-small);
 }
 
-/* ~15%+ expressive width expansion & full pill morph when active */
+.m3-exp-btn .exp-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    margin-right: -4px;
+    transform: scale(0.35);
+    transition:
+        max-width var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        margin-right var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        opacity var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast);
+}
+
+/* ~15%+ expressive width expansion, pill morph & spring checkmark reveal when active */
 .m3-exp-btn.active {
     background-color: var(--md-sys-color-primary);
     color: var(--md-sys-color-on-primary);
     border-radius: var(--md-sys-shape-corner-full) !important;
-    padding: 0 17px;
-    flex-grow: 1.35;
+    padding: 0 16px;
+    flex-grow: 1.25;
     font-weight: 800;
+}
+
+.m3-exp-btn.active .exp-check {
+    max-width: 14px;
+    opacity: 1;
+    margin-right: 0;
+    transform: scale(1);
 }
 
 .m3-exp-btn:active {
@@ -885,6 +953,17 @@ input[type="number"] {
 .m3-card-img-segment {
     background-color: #ffffff;
     border-radius: 6px 6px 22px 22px;
+    transition: background-color var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default);
+}
+
+html.dark.m3-dark-paper .m3-card-img-segment,
+html.dark.m3-dark-paper .m3-paper-stage {
+    background-color: var(--md-sys-color-surface-container-lowest) !important;
+}
+
+html.dark.m3-dark-paper .m3-card-img-segment img.question-slice-img,
+html.dark.m3-dark-paper .m3-paper-stage img {
+    filter: invert(0.90) hue-rotate(180deg) contrast(1.04);
 }
 
 /* ========================================================================== */
@@ -989,6 +1068,9 @@ input[type="number"] {
     padding: 2.5px;
     border-radius: var(--md-sys-shape-corner-full);
     min-width: 0;
+    flex-shrink: 1;
+    max-width: 100%;
+    overflow: hidden;
 }
 
 .m3-card-dropdown-btn {
@@ -1157,10 +1239,10 @@ input[type="number"] {
     to   { opacity: 1; transform: scale(1) translateY(0); }
 }
 .m3-custom-menu {
-    background-color: var(--md-sys-color-surface-container-high);
+    background-color: var(--md-sys-color-surface-container-highest);
     border-radius: var(--md-sys-shape-corner-large-increased);
     padding: 6px;
-    box-shadow: var(--md-sys-elevation-3);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent), var(--md-sys-elevation-3);
     animation: m3MenuPop var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
     display: flex;
     flex-direction: column;
@@ -1175,6 +1257,7 @@ input[type="number"] {
     padding: 8px 14px;
     font-size: 12.5px;
     font-weight: 600;
+    line-height: 1.3;
     border-radius: var(--md-sys-shape-corner-medium);
     background-color: transparent;
     color: var(--md-sys-color-on-surface);
@@ -1186,6 +1269,13 @@ input[type="number"] {
     transition:
         background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
         color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast);
+}
+.m3-menu-item-label {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: normal;
 }
 .m3-custom-menu-item.selected {
     background-color: var(--md-sys-color-secondary-container);
@@ -1206,7 +1296,6 @@ input[type="number"] {
     flex-direction: column;
     align-items: flex-end;
     gap: 10px;
-    pointer-events: none;
 }
 
 @media (max-width: 767px) {
@@ -1272,7 +1361,6 @@ input[type="number"] {
     white-space: nowrap;
     gap: 10px;
     cursor: pointer;
-    pointer-events: auto;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -1340,18 +1428,22 @@ input[type="number"] {
 .m3-floating-toolbar {
     position: absolute;
     left: 50%;
-    bottom: 16px;
+    bottom: 14px;
     transform: translateX(-50%);
     z-index: 22;
-    max-width: calc(100% - 28px);
-    padding: 6px 8px;
+    width: fit-content;
+    max-width: calc(100% - 20px);
+    padding: 6px 10px;
     border-radius: var(--md-sys-shape-corner-full);
     background-color: var(--md-sys-color-surface-container-high);
-    box-shadow: var(--md-sys-elevation-3);
-    display: inline-flex;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent), var(--md-sys-elevation-3);
+    display: flex;
     align-items: center;
+    justify-content: safe center;
     gap: 4px;
     overflow-x: auto;
+    scroll-padding-inline: 12px;
+    overscroll-behavior-x: contain;
     animation: m3FloatBarIn var(--md-sys-motion-dur-spatial-default) var(--md-sys-motion-spatial-default);
 }
 
@@ -1361,9 +1453,9 @@ input[type="number"] {
 }
 
 .m3-float-tool-btn {
-    height: 38px;
-    min-width: 38px;
-    padding: 0 10px;
+    height: 36px;
+    min-width: 36px;
+    padding: 0 11px;
     border-radius: var(--md-sys-shape-corner-full);
     background-color: transparent;
     color: var(--md-sys-color-on-surface-variant);
@@ -1552,7 +1644,6 @@ input[type="number"] {
     box-shadow: var(--md-sys-elevation-3);
     margin: auto;
     max-width: calc(100vw - 24px);
-    max-height: calc(100dvh - 20px);
     will-change: transform, opacity;
 }
 
@@ -1573,7 +1664,7 @@ input[type="number"] {
 }
 
 .popup-carousel-card {
-    background-color: var(--md-sys-color-surface-container-low);
+    background-color: var(--md-sys-color-surface-container-high);
     border-radius: var(--md-sys-shape-corner-extra-large);
     box-shadow: var(--md-sys-elevation-3);
     width: 100%;
@@ -1585,6 +1676,20 @@ input[type="number"] {
     user-select: none;
     -webkit-user-drag: none;
 }
+
+@keyframes m3SheetSlideUp {
+    from { opacity: 0; transform: translate3d(0, 100%, 0); }
+    to   { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.m3-bottom-sheet.is-sheet-open {
+    animation: m3SheetSlideUp var(--md-sys-motion-dur-spatial-default) var(--md-sys-motion-spatial-default) forwards;
+}
+.m3-sheet-handle-zone {
+    padding: 8px 0 6px;
+    cursor: grab;
+    touch-action: none;
+}
+.m3-sheet-handle-zone:active { cursor: grabbing; }
 
 #imagePopupModal:not(.hidden),
 #settingsModal:not(.hidden),
@@ -2190,8 +2295,8 @@ input[type="range"].split-slider::-moz-range-thumb {
 #uploadModalDialog.upload-studio-expanded {
     max-width: 74rem !important;
     width: calc(100vw - 24px) !important;
-    height: calc(100dvh - 20px) !important;
-    max-height: calc(100dvh - 20px) !important;
+    height: 92dvh !important;
+    max-height: 92dvh !important;
 }
 #extractPageFrame {
     position: relative;
@@ -2243,7 +2348,7 @@ input[type="range"].split-slider::-moz-range-thumb {
 @keyframes exLaserSweepGpu { 0% { transform: translate3d(0, 0%, 0); } 50% { transform: translate3d(0, 96%, 0); } 100% { transform: translate3d(0, 0%, 0); } }
 .ex-scan-beam-track { position: absolute; inset: 0; overflow: hidden; border-radius: 6px; pointer-events: none; z-index: 3; opacity: 0; transition: opacity 150ms var(--md-sys-motion-effects-fast); }
 .ex-active-box.is-ocr .ex-scan-beam-track { opacity: 1; }
-.ex-scan-beam { position: absolute; inset: 0; will-change: transform; animation: exLaserSweepGpu 1.25s infinite; }
+.ex-scan-beam { position: absolute; inset: 0; will-change: transform; animation: exLaserSweepGpu 1.35s var(--md-sys-motion-effects-default) infinite; }
 .ex-scan-beam::before { content: ''; position: absolute; top: -18px; left: 0; right: 0; height: 18px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent)); }
 .ex-scan-beam::after  { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1.5px; background: var(--md-sys-color-primary); }
 
@@ -2270,7 +2375,7 @@ input[type="range"].split-slider::-moz-range-thumb {
 
 @keyframes exPageScanSweepGpu { 0% { transform: translate3d(0, 0%, 0); } 100% { transform: translate3d(0, 98%, 0); } }
 .ex-page-sweep-track { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 12; }
-.ex-page-sweep-line  { position: absolute; inset: 0; will-change: transform; animation: exPageScanSweepGpu 1.4s infinite; }
+.ex-page-sweep-line  { position: absolute; inset: 0; will-change: transform; animation: exPageScanSweepGpu 1.45s var(--md-sys-motion-effects-default) infinite; }
 .ex-page-sweep-line::before { content: ''; position: absolute; top: -26px; left: 0; right: 0; height: 26px; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent)); }
 .ex-page-sweep-line::after  { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--md-sys-color-primary); }
 
@@ -2347,39 +2452,55 @@ input[type="range"].split-slider::-moz-range-thumb {
 ::-webkit-scrollbar-thumb:hover { background: var(--md-sys-color-primary); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-#mainFeedContainer {
-    touch-action: pan-y;
-    -webkit-overflow-scrolling: touch;
-}
-.m3-card,
-.m3-card-img-segment {
-    touch-action: pan-y;
-}
-.question-slice-img {
-    width: 100%;
-    height: auto;
-    display: block;
-    image-rendering: -webkit-optimize-contrast;
-    touch-action: pan-y;
-    -webkit-user-drag: none;
-    -webkit-touch-callout: none;
-    user-select: none;
-}
-.popup-img-scroller {
-    touch-action: pan-y;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-y: contain;
-}
-.popup-question-img {
-    touch-action: pan-y;
-    -webkit-user-drag: none;
-    -webkit-touch-callout: none;
-    user-select: none;
-}
-#brImgStage { touch-action: pan-y; }
+.question-slice-img { width: 100%; height: auto; display: block; image-rendering: -webkit-optimize-contrast; }
 #stylusCanvas { touch-action: none; }
 #popupCarouselViewport { touch-action: pan-y; }
 
 @media (max-width: 1020px) {
     .status-label-text { display: none; }
+}
+
+/* Expressive Slider Floating Value Indicator Bubble (#15) */
+.m3-slider-bubble {
+    position: fixed;
+    z-index: 135;
+    pointer-events: none;
+    min-width: 44px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: var(--md-sys-color-inverse-surface);
+    color: var(--md-sys-color-inverse-on-surface);
+    font-family: var(--md-sys-typescale-font-mono);
+    font-size: 11.5px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: var(--md-sys-elevation-2);
+    opacity: 0;
+    transform: translate3d(-50%, 6px, 0) scale(0.75);
+    transition:
+        opacity var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-slider-bubble.visible {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+/* Review Studio Palette Strip Safe Scroll Padding (#1) */
+#brPaletteStrip {
+    scroll-padding-inline: 16px;
+    overscroll-behavior-x: contain;
+}
+
+/* M3E Accessibility: Respect prefers-reduced-motion (#19) */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
