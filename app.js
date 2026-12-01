@@ -755,7 +755,7 @@ async function resolveActiveBackendEndpointForModel(preferredModelName, apiKey) 
             }
 
             if (logLineEl) {
-                logLineEl.className = 'font-bold text-emerald-500 dark:text-emerald-400';
+                logLineEl.className = 'font-bold'; logLineEl.style.color = 'var(--md-sys-color-success)';
                 logLineEl.textContent = '• ✓ Rate limit cooldown complete — resuming...';
             }
             updateQuotaBadgesEverywhere();
@@ -1363,18 +1363,16 @@ function updateTimerUI() {
     const padIcon = document.getElementById('padTimerIcon');
     if (padTxt) padTxt.textContent = formatted;
     if (padIcon) {
-        padIcon.className = state.timerPaused
-            ? 'ph-fill ph-play text-emerald-500 text-[10px]'
-            : 'ph-fill ph-pause text-amber-500 text-[10px]';
+        padIcon.className = state.timerPaused ? 'ph-fill ph-play text-[10px]' : 'ph-fill ph-pause text-[10px]';
+        padIcon.style.color = state.timerPaused ? 'var(--md-sys-color-success)' : 'var(--md-sys-color-warning)';
     }
 
     document.querySelectorAll('.popup-timer-text').forEach(el => {
         el.textContent = formatted;
     });
     document.querySelectorAll('.popup-timer-icon').forEach(el => {
-        el.className = state.timerPaused
-            ? 'popup-timer-icon ph-fill ph-play text-emerald-500 text-xs'
-            : 'popup-timer-icon ph-fill ph-pause text-amber-500 text-xs';
+        el.className = state.timerPaused ? 'popup-timer-icon ph-fill ph-play text-xs' : 'popup-timer-icon ph-fill ph-pause text-xs';
+        el.style.color = state.timerPaused ? 'var(--md-sys-color-success)' : 'var(--md-sys-color-warning)';
     });
 }
 
@@ -1526,7 +1524,7 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     const root = document.documentElement;
     const chroma = Math.max(58, Math.min(86, s));
     const hSec = (h + 18) % 360;
-    const hTer = (h + 150) % 360;
+    const hTer = (h + 60) % 360;
 
     root.classList.toggle('dark', mode === 'dark');
     if (persist) {
@@ -2562,7 +2560,7 @@ function updateCloudStatusUI(status = 'idle', detail = '') {
         setSyncButtonExpressiveProgress(false);
         if (settingsCloudWave) settingsCloudWave.classList.add('hidden');
         syncBtn.classList.remove('active-state');
-        icon.className = 'ph-bold ph-cloud-warning text-rose-400 text-xs';
+        icon.className = 'ph-bold ph-cloud-warning text-xs'; icon.style.color = 'var(--md-sys-color-error)';
         txt.textContent = 'Err';
         if (infoEl && detail) infoEl.textContent = `Last Cloud Error: ${detail}`;
     } else {
@@ -4089,8 +4087,16 @@ function refreshCountsAndDrawerOnly() {
         chip.classList.toggle('selected', t === state.tagFilter);
     });
 
-    document.getElementById('activeChapterIndicator').textContent =
-        state.chapter !== 'ALL' ? state.chapter : (state.subject !== 'ALL' ? state.subject : 'All');
+    const hasSpecificChapter = state.chapter !== 'ALL';
+    const chapChipWrap = document.getElementById('activeChapterChipWrap');
+    if (chapChipWrap) {
+        chapChipWrap.classList.toggle('hidden', !hasSpecificChapter);
+        chapChipWrap.classList.toggle('inline-flex', hasSpecificChapter);
+    }
+    const chapIndEl = document.getElementById('activeChapterIndicator');
+    if (chapIndEl) {
+        chapIndEl.textContent = hasSpecificChapter ? state.chapter : (state.subject !== 'ALL' ? state.subject : 'All');
+    }
 
     const papers = Array.from(new Set(all.map(q => q.paperName).filter(Boolean)));
     const paperLbl = document.getElementById('paperDropdownLabel');
@@ -4122,7 +4128,7 @@ function renderDrawerChapters() {
     let html = `
         <button type="button" onclick="window.app.selectSubjectChapter('ALL', 'ALL')" class="m3-drawer-dest m3-interactive ${isAllSelected ? 'is-active' : ''}">
             <span class="m3-label-large-emp flex items-center gap-2"><i class="ph-fill ph-squares-four text-base"></i> All Subjects &amp; Chapters</span>
-            <span class="px-2.5 py-0.5 rounded-full font-mono text-[11px] font-extrabold m3-surface-high">${all.length}</span>
+            <span class="px-2.5 py-0.5 rounded-full font-mono text-[11px] font-extrabold ${isAllSelected ? 'm3-primary-pill' : 'm3-surface-high m3-text-muted'}">${all.length}</span>
         </button>
     `;
 
@@ -4149,10 +4155,10 @@ function renderDrawerChapters() {
             <div class="pt-1">
                 <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', 'ALL')" class="w-full px-3.5 py-2.5 mb-1.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider rounded-full m3-interactive cursor-pointer ${isSubjAllActive ? 'm3-secondary-pill' : 'm3-surface-container'}">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-6 h-6 ${sMeta.shape} m3-tertiary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
+                        <span class="w-6 h-6 ${sMeta.shape} m3-primary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
                         <span>${sMeta.name}</span>
                     </div>
-                    <span class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold m3-surface-high">${subjQuestions.length}</span>
+                    <span class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold ${isSubjAllActive ? 'm3-primary-pill' : 'm3-surface-high m3-text-muted'}">${subjQuestions.length}</span>
                 </button>
                 <div class="m3-group-list">
         `;
@@ -4167,8 +4173,8 @@ function renderDrawerChapters() {
                     <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', '${safeName}')" class="w-full px-4 py-2.5 m3-group-item flex items-center justify-between text-xs cursor-pointer ${active ? 'm3-secondary-pill !rounded-full font-extrabold' : 'font-semibold'}">
                         <span class="truncate pr-2">${cName}</span>
                         <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10.5px]">
-                            ${st.starred > 0 ? `<span class="text-amber-400 font-extrabold">★${st.starred}</span>` : ''}
-                            <span class="px-2 py-0.5 rounded-full m3-surface-container font-bold">${st.solved}/${st.total}</span>
+                            ${st.starred > 0 ? `<span class="font-extrabold" style="color: var(${active ? '--md-sys-color-on-secondary-container' : '--md-sys-color-primary'});">★${st.starred}</span>` : ''}
+                            <span class="px-2 py-0.5 rounded-full font-bold ${active ? 'm3-primary-pill' : 'm3-surface-container m3-text-muted'}">${st.solved}/${st.total}</span>
                         </div>
                     </button>
                 `;
@@ -4196,7 +4202,6 @@ function buildCardHtml(q) {
     const stateCls = q.starred ? 'is-starred' : (q.solved ? 'is-solved' : '');
     const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
     const subjShape = q.subject === 'Physics' ? 'm3-clover-8' : (q.subject === 'Mathematics' ? 'm3-gem' : 'm3-cookie-12');
-    const subjBadgeCls = q.subject === 'Chemistry' ? 'm3-tertiary-pill' : (q.subject === 'Mathematics' ? 'm3-secondary-pill' : 'm3-primary-pill');
     const hasTime = (Number(q.timeSpent) || 0) > 0;
     const hasRough = questionHasSavedWork(q);
 
@@ -4204,7 +4209,7 @@ function buildCardHtml(q) {
     <article data-card-id="${q.id}" class="m3-card min-w-0 ${stateCls}">
         <div class="px-2.5 py-2 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
             <div class="flex items-center gap-1.5 min-w-0 flex-1 flex-nowrap overflow-hidden">
-                <span class="w-7 h-7 ${subjShape} ${subjBadgeCls} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0">Q.${q.questionNumber}</span>
+                <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
 
                 <div class="m3-card-dropdown-group min-w-0">
                     <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn shrink-0">
@@ -4217,7 +4222,7 @@ function buildCardHtml(q) {
                     </button>
                 </div>
 
-                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-tertiary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
+                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
                 ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
                 ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
             </div>
@@ -4350,8 +4355,9 @@ function buildPopupCardHtml(q, idx, total) {
     const rawSec = state.blindModeActive ? (q.reattemptTime || 0) : (q.timeSpent || 0);
     const timerText = (state.blindModeActive ? 'R ' : '') + formatTimeSeconds(rawSec);
     const timerIconClass = state.timerPaused
-        ? 'popup-timer-icon ph-fill ph-play text-emerald-500 text-xs'
-        : 'popup-timer-icon ph-fill ph-pause text-amber-500 text-xs';
+        ? 'popup-timer-icon ph-fill ph-play text-xs'
+        : 'popup-timer-icon ph-fill ph-pause text-xs';
+    const timerIconColor = state.timerPaused ? 'var(--md-sys-color-success)' : 'var(--md-sys-color-warning)';
     const elimList = state.blindModeActive ? [] : (q.eliminatedOptions || []);
 
     return `
@@ -4378,7 +4384,7 @@ function buildPopupCardHtml(q, idx, total) {
                 </div>
 
                 <button type="button" onclick="window.app.toggleQuestionTimer()" ondblclick="window.app.resetQuestionTimer()" class="h-8 px-2.5 rounded-full m3-surface-highest text-[11px] font-mono font-extrabold flex items-center gap-1 shrink-0 m3-interactive" title="Click: Start/Pause (T) • Double-Click: Reset">
-                    <i class="${timerIconClass}"></i>
+                    <i class="${timerIconClass}" style="color: ${timerIconColor};"></i>
                     <span class="popup-timer-text">${timerText}</span>
                 </button>
 
@@ -6742,7 +6748,7 @@ function mcRenderOverlayAndSidebar() {
 
             const labelText = lineIdx === 0 ? 'TOP' : (lineIdx === ys.length - 1 ? 'BOTTOM' : `CUT #${lineIdx}`);
             const delBtnHtml = !isEdge
-                ? `<button type="button" data-del-col="${colIdx}" data-del-idx="${lineIdx}" class="ml-1 px-1 rounded-full bg-black/25 hover:bg-rose-600 hover:text-white text-[9px] leading-tight">✕</button>`
+                ? `<button type="button" data-del-col="${colIdx}" data-del-idx="${lineIdx}" class="ml-1 px-1 rounded-full bg-black/25 hover:bg-[var(--md-sys-color-error)] hover:text-[var(--md-sys-color-on-error)] text-[9px] leading-tight">✕</button>`
                 : '';
             lineEl.innerHTML = `<span class="mc-sep-pill">☰ ${labelText}${delBtnHtml}</span>`;
 
@@ -6931,13 +6937,13 @@ function openBatchReviewModal(batchQuestions, pageCanvasMap, aiSummary = null) {
         const subBanner = document.getElementById('brSubBanner');
         if (subBanner && aiSummary) {
             if (aiSummary.connected && aiSummary.pagesChecked > 0) {
-                subBanner.className = 'text-[11px] font-bold text-emerald-400 truncate';
+                subBanner.className = 'text-[11px] font-bold truncate'; subBanner.style.color = 'var(--md-sys-color-success)';
                 subBanner.textContent = `Local AI (${aiSummary.backend}: ${aiSummary.modelName}): verified ${aiSummary.pagesChecked} pages (${aiSummary.pagesRefined} refined • ${(aiSummary.totalMs / 1000).toFixed(1)}s)`;
             } else if (aiSummary.requested && aiSummary.offlineReason) {
-                subBanner.className = 'text-[11px] font-bold text-rose-400 truncate';
+                subBanner.className = 'text-[11px] font-bold truncate'; subBanner.style.color = 'var(--md-sys-color-error)';
                 subBanner.textContent = `⚠ Local AI was OFFLINE — used Local v3.0 borders only (${aiSummary.offlineReason.slice(0, 75)})`;
             } else if (aiSummary.connected && aiSummary.pagesChecked === 0) {
-                subBanner.className = 'text-[11px] font-bold text-amber-400 truncate';
+                subBanner.className = 'text-[11px] font-bold truncate'; subBanner.style.color = 'var(--md-sys-color-warning)';
                 subBanner.textContent = `⚠ Local AI connected (${aiSummary.modelName}) but failed to verify ${aiSummary.pagesFailed} pages — kept Local v3.0 borders`;
             } else {
                 subBanner.className = 'text-[11px] m3-text-muted truncate';
@@ -8390,6 +8396,12 @@ window.app = {
         this.toggleDrawer(false);
         renderAll();
         if (changed) triggerWorkspacePlaneTransition('ELEVATE');
+    },
+    clearActiveChapterFilter() {
+        if (state.chapter === 'ALL') return;
+        state.chapter = 'ALL';
+        renderAll();
+        triggerWorkspacePlaneTransition('ELEVATE');
     },
     setTagFilter(tag) {
         const nextTag = tag || 'ALL';
