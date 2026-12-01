@@ -3936,7 +3936,7 @@ async function startPdfExtraction() {
                     isStitched: false,
                     continuesToNextPage: Boolean(b.continuesToNextPage || b.continuesToNext),
                     createdAt: Date.now() + i,
-                    _subjectOverride: lockedSubj,
+                    _subjectOverride: softSubjHint,
                     _sourceSlices: [sliceSpec],
                     _origSourceSlices: [{ ...sliceSpec }],
                     _reviewMeta: {
