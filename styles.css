@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 5.2.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 5.3.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -566,14 +566,19 @@ input[type="number"] {
     height: 16px;
     padding: 0 4px;
     border-radius: var(--md-sys-shape-corner-full);
-    background-color: var(--md-sys-color-tertiary-container);
-    color: var(--md-sys-color-on-tertiary-container);
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
     font-family: var(--md-sys-typescale-font-mono);
     font-size: 9px;
     font-weight: 800;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    box-shadow: 0 0 0 1.5px var(--md-sys-color-surface-container);
+}
+.m3-rail-dest.is-active .m3-rail-badge {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
 }
 
 /* Mobile 80px-tall Android Navigation Bar */
