@@ -15,7 +15,7 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <link rel="stylesheet" href="./styles.css?v=5.1">
     <script src="./local-vision-engine.js?v=4.0"></script>
-    <script src="./local-chapter-engine.js?v=5.2"></script>
+    <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
 </head>
 <body class="h-[100dvh] w-screen overflow-hidden flex select-none m3-surface">
@@ -35,13 +35,21 @@
     <!-- 1. DESKTOP / TABLET ANDROID NAVIGATION RAIL (80px wide, M3E)        -->
     <!-- =================================================================== -->
     <nav id="androidNavRail" class="m3-nav-rail hidden md:flex" aria-label="Primary Navigation Rail">
-        <!-- Single Drawer Toggle (Opens Subjects & Chapters Sidebar) -->
-        <button type="button" onclick="window.app.toggleDrawer()" class="w-12 h-12 rounded-2xl m3-surface-high m3-interactive flex items-center justify-center mb-2" title="Subjects & Chapters">
+        <!-- Drawer Toggle (Chapters) -->
+        <button type="button" onclick="window.app.toggleDrawer()" class="w-12 h-12 rounded-2xl m3-surface-high m3-interactive flex items-center justify-center mb-1" title="Open Chapters Drawer">
             <i class="ph-bold ph-list text-xl" style="color: var(--md-sys-color-on-surface)"></i>
         </button>
 
+        <!-- Rail Add PDF Button -->
+        <button type="button" onclick="window.app.openUploadModal()" class="m3-rail-add-btn m3-interactive mb-2" title="Add PDF Question Paper or Photo">
+            <span class="w-12 h-10 rounded-2xl m3-primary-pill flex items-center justify-center shadow-sm">
+                <i class="ph-bold ph-file-pdf text-xl"></i>
+            </span>
+            <span class="text-[10.5px] font-extrabold leading-tight" style="color: var(--md-sys-color-primary)">Add PDF</span>
+        </button>
+
         <!-- Subject Destinations -->
-        <div class="flex flex-col items-center gap-2 flex-1 overflow-y-auto no-scrollbar py-1">
+        <div class="flex flex-col items-center gap-1.5 flex-1 overflow-y-auto no-scrollbar py-1">
             <button type="button" data-rail-subj="ALL" onclick="window.app.selectSubjectChapter('ALL', 'ALL')" class="m3-rail-dest is-active" title="All Subjects">
                 <span class="m3-rail-pill">
                     <i class="ph-fill ph-squares-four text-lg"></i>
@@ -73,12 +81,23 @@
                 </span>
                 <span class="m3-rail-label">Maths</span>
             </button>
+
+            <button type="button" onclick="window.app.openSolverModal()" class="m3-rail-dest" title="AI Answer Keys & 1-Line Hints">
+                <span class="m3-rail-pill">
+                    <i class="ph-bold ph-lightbulb text-lg text-amber-400"></i>
+                </span>
+                <span class="m3-rail-label">AI Keys</span>
+            </button>
         </div>
 
-        <!-- Bottom Rail: Clean Settings Button Only -->
-        <div class="flex flex-col items-center pt-2">
-            <button type="button" onclick="window.app.openSettingsModal()" id="apiSettingsBtn" class="w-12 h-12 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Settings">
-                <i class="ph-bold ph-gear text-xl"></i>
+        <!-- Bottom Rail Actions -->
+        <div class="flex flex-col items-center gap-1.5 pt-2">
+            <button type="button" onclick="window.app.toggleQuickThemeMode()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Switch Light / Dark Theme">
+                <i id="railThemeIcon" class="ph-bold ph-sun text-base"></i>
+            </button>
+            <button type="button" onclick="window.app.openSettingsModal()" id="apiSettingsBtn" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center relative" title="Settings">
+                <i class="ph-bold ph-gear text-lg"></i>
+                <span id="apiKeyDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 absolute top-1.5 right-1.5"></span>
             </button>
         </div>
     </nav>
@@ -88,18 +107,16 @@
     <!-- =================================================================== -->
     <div class="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
 
-        <!-- COLLAPSING TOP APP BAR (surface -> surfaceContainerLow on scroll) -->
+        <!-- COLLAPSING TOP APP BAR (surface -> surfaceContainer on scroll) -->
         <header id="mainTopAppBar" class="m3-top-app-bar w-full overflow-hidden">
-            <!-- Left: Active Chapter Scope Chip (only when filtered) + Status ButtonGroup -->
+            <!-- Left: Chapters Chip + Active Scope + Expressive Expanding Status ButtonGroup -->
             <div class="flex items-center gap-2 min-w-0 shrink-0">
-                <div id="activeScopeChip" class="hidden h-9 pl-3.5 pr-1.5 rounded-full m3-secondary-pill items-center gap-1.5 text-xs font-extrabold max-w-[190px] shrink-0">
-                    <span id="activeChapterIndicator" class="truncate">All</span>
-                    <button type="button" onclick="window.app.selectSubjectChapter('ALL', 'ALL')" class="w-6 h-6 rounded-full m3-interactive flex items-center justify-center shrink-0" title="Clear chapter filter">
-                        <i class="ph-bold ph-x text-[11px]"></i>
-                    </button>
-                </div>
+                <button type="button" onclick="window.app.toggleDrawer()" class="h-9 px-3.5 m3-btn-tonal text-xs flex items-center gap-1.5 shrink-0">
+                    <i class="ph-bold ph-tree-structure text-sm" style="color: var(--md-sys-color-primary)"></i>
+                    <span id="activeChapterIndicator" class="font-extrabold max-w-[92px] sm:max-w-[140px] truncate">All</span>
+                </button>
 
-                <!-- M3E ButtonGroup (Active pill expands smoothly — zero square flash) -->
+                <!-- M3E ButtonGroup (~15% width expansion on active button!) -->
                 <div id="statusSegmentedBar" class="m3-expressive-btn-group shrink-0" role="group" aria-label="Question Status Filter">
                     <button type="button" onclick="window.app.setStatus('ALL')" data-status="ALL" class="status-btn m3-exp-btn active" title="All Questions">
                         <i class="ph-fill ph-squares-four text-xs"></i>
@@ -124,7 +141,7 @@
             </div>
 
             <!-- Center: Filled Tonal Search Pill + Live Background Badges -->
-            <div class="flex items-center gap-1.5 flex-1 min-w-[120px] max-w-md mx-auto">
+            <div class="flex items-center gap-1.5 flex-1 min-w-[100px] max-w-md mx-auto">
                 <div id="ocrStatusBadge" class="hidden h-8 items-center gap-1.5 px-2.5 rounded-full text-[10.5px] font-extrabold m3-tertiary-pill shrink-0">
                     <i class="ph-bold ph-text-T animate-bounce text-xs"></i>
                     <span id="ocrStatusText" class="font-mono">OCR</span>
@@ -136,18 +153,23 @@
 
                 <div class="relative flex items-center flex-1 min-w-0">
                     <i class="ph-bold ph-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 m3-text-muted text-sm pointer-events-none"></i>
-                    <input id="searchBox" oninput="window.app.setSearch(this.value)" type="text" placeholder="Search questions..." class="h-10 w-full m3-input pl-9 pr-8 text-xs font-medium">
+                    <input id="searchBox" oninput="window.app.setSearch(this.value)" type="text" placeholder="Search questions, chapters, papers..." class="h-10 w-full m3-input pl-9 pr-8 text-xs font-medium">
                     <button id="clearSearchBtn" onclick="window.app.clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full m3-surface-high flex items-center justify-center m3-text-muted" title="Clear search">
                         <i class="ph-bold ph-x text-xs"></i>
                     </button>
                 </div>
             </div>
 
-            <!-- Right: Paper Dropdown, Fullscreen & M3E Split Cloud Sync Button -->
+            <!-- Right: Paper Dropdown, Sort, Random, Fullscreen & M3E Split Cloud Sync Button -->
             <div class="flex items-center gap-1.5 shrink-0">
-                <button type="button" id="paperDropdownBtn" onclick="window.app.openPaperMenu(this)" class="h-9 px-3.5 m3-dropdown-trigger text-xs max-w-[165px] hidden sm:inline-flex shrink-0" title="Filter by Test Paper">
+                <button type="button" id="paperDropdownBtn" onclick="window.app.openPaperMenu(this)" class="h-9 px-3 m3-dropdown-trigger text-xs max-w-[130px] hidden sm:inline-flex shrink-0" title="Filter by Test Paper">
                     <span id="paperDropdownLabel" class="truncate">All Papers</span>
                     <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
+                </button>
+
+                <button type="button" id="sortDropdownBtn" onclick="window.app.openSortMenu(this)" class="h-9 px-3 m3-dropdown-trigger text-xs hidden lg:inline-flex shrink-0" title="Sort Order">
+                    <i class="ph-bold ph-sort-ascending text-sm" style="color: var(--md-sys-color-primary)"></i>
+                    <span id="sortDropdownLabel" class="text-[11px] font-mono">Q.#</span>
                 </button>
 
                 <button type="button" onclick="window.app.toggleFullscreen()" class="w-9 h-9 rounded-full m3-surface-high m3-interactive hidden xl:inline-flex items-center justify-center shrink-0" title="Toggle Fullscreen">
@@ -213,9 +235,9 @@
                 <span class="m3-bottom-pill"><i class="ph-bold ph-tree-structure text-xl"></i></span>
                 <span class="text-[11px] font-bold">Chapters</span>
             </button>
-            <button type="button" data-bottom-nav="IMPORT" onclick="window.app.openUploadModal()" class="m3-bottom-dest">
-                <span class="m3-bottom-pill"><i class="ph-bold ph-file-plus text-xl"></i></span>
-                <span class="text-[11px] font-bold">Import</span>
+            <button type="button" data-bottom-nav="AI" onclick="window.app.openSolverModal()" class="m3-bottom-dest">
+                <span class="m3-bottom-pill"><i class="ph-bold ph-lightbulb text-xl"></i></span>
+                <span class="text-[11px] font-bold">AI Keys</span>
             </button>
             <button type="button" data-bottom-nav="SETTINGS" onclick="window.app.openSettingsModal()" class="m3-bottom-dest">
                 <span class="m3-bottom-pill"><i class="ph-bold ph-gear text-xl"></i></span>
@@ -233,6 +255,10 @@
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.pickRandomQuestion();" class="m3-fab-menu-item">
                 <i class="ph-bold ph-shuffle text-lg"></i>
                 <span>Random Question</span>
+            </button>
+            <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openSolverModal();" class="m3-fab-menu-item">
+                <i class="ph-bold ph-lightbulb text-lg"></i>
+                <span>AI Keys &amp; Hints</span>
             </button>
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openUploadModal();" class="m3-fab-menu-item">
                 <i class="ph-bold ph-image text-lg"></i>
@@ -267,6 +293,14 @@
             </div>
             <button type="button" onclick="window.app.toggleDrawer(false)" class="h-9 w-9 m3-btn-tonal flex items-center justify-center" title="Close Drawer">
                 <i class="ph-bold ph-x text-sm"></i>
+            </button>
+        </div>
+
+        <!-- Prominent Sidebar Add PDF Button -->
+        <div class="px-4 pb-3">
+            <button type="button" onclick="window.app.toggleDrawer(false); window.app.openUploadModal();" class="w-full h-11 px-4 m3-btn-filled text-xs flex items-center justify-center gap-2 shadow-md" title="Import PDF Test Paper or Question Photo">
+                <i class="ph-bold ph-file-pdf text-base"></i>
+                <span>Add PDF / Question Photo</span>
             </button>
         </div>
 
@@ -912,7 +946,7 @@
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 m3-cookie-12 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
-                        <i class="ph-bold ph-lightbulb text-xl"></i>
+                        <i class="ph-bold ph-lightbulb text-xl text-amber-400"></i>
                     </div>
                     <div class="min-w-0">
                         <h3 class="m3-title-medium-emp truncate">Live AI Answer Key &amp; 1-Line Hint Solver</h3>
@@ -1471,7 +1505,7 @@
                 <button type="button" id="eraserBtn" onclick="window.app.setWhiteboardTool('ERASER')" class="wb-mod-btn m3-float-tool-btn" title="Stroke Eraser"><i class="ph-bold ph-eraser"></i></button>
                 <span class="m3-float-divider"></span>
                 <button type="button" id="wbStylusOnlyBtn" onclick="window.app.toggleStylusOnlyMode()" class="m3-float-tool-btn" title="Stylus-Only Palm Rejection"><i class="ph-bold ph-pen-nib"></i></button>
-                <button type="button" id="wbAutoShapeBtn" onclick="window.app.toggleAutoShape()" class="wb-mod-btn m3-float-tool-btn active-state" title="Smart Shape Snap: Hold pen steady 0.44s after completing a shape to snap"><i class="ph-bold ph-magic-wand"></i></button>
+                <button type="button" id="wbAutoShapeBtn" onclick="window.app.toggleAutoShape()" class="wb-mod-btn m3-float-tool-btn active-state" title="Smart Shape Snap: Hold pen steady 0.3s to snap any shape • Handwriting never auto-converts!"><i class="ph-bold ph-magic-wand"></i></button>
                 <button type="button" id="insertShapeMenuBtn" onclick="window.app.openInsertShapeMenu(this)" class="wb-mod-btn m3-float-tool-btn" title="Insert Geometric Shape"><i class="ph-bold ph-shapes" style="color: var(--md-sys-color-primary)"></i></button>
                 <button type="button" id="inkStyleMenuBtn" onclick="window.app.openInkStyleMenu(this)" class="wb-mod-btn m3-float-tool-btn !px-2.5" title="Ink Color &amp; Stroke Thickness">
                     <span id="activeInkColorDot" class="w-4 h-4 rounded-full border-2 border-white/60 shrink-0" style="background: #0f172a;"></span>
