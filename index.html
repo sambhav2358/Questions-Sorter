@@ -42,7 +42,7 @@
 
         <!-- Rail Add PDF Button -->
         <button type="button" onclick="window.app.openUploadModal()" class="m3-rail-add-btn m3-interactive mb-2" title="Add PDF Question Paper or Photo">
-            <span class="w-12 h-10 rounded-2xl m3-primary-pill flex items-center justify-center shadow-sm">
+            <span class="w-12 h-[45px] rounded-2xl m3-primary-pill flex items-center justify-center shadow-sm">
                 <i class="ph-bold ph-file-pdf text-xl"></i>
             </span>
             <span class="text-[10.5px] font-extrabold leading-tight" style="color: var(--md-sys-color-primary)">Add PDF</span>
@@ -81,15 +81,6 @@
                 </span>
                 <span class="m3-rail-label">Maths</span>
             </button>
-
-            <button type="button" onclick="window.app.openSolverModal()" class="m3-rail-dest" title="AI Answer Keys & 1-Line Hints">
-                <span class="m3-rail-pill">
-                    <i class="ph-bold ph-lightbulb text-lg text-amber-400"></i>
-                </span>
-                <span class="m3-rail-label">AI Keys</span>
-            </button>
-        </div>
-
         <!-- Bottom Rail Actions -->
         <div class="flex flex-col items-center gap-1.5 pt-2">
             <button type="button" onclick="window.app.toggleQuickThemeMode()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Switch Light / Dark Theme">
@@ -167,10 +158,6 @@
                     <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
                 </button>
 
-                <button type="button" id="sortDropdownBtn" onclick="window.app.openSortMenu(this)" class="h-9 px-3 m3-dropdown-trigger text-xs hidden lg:inline-flex shrink-0" title="Sort Order">
-                    <i class="ph-bold ph-sort-ascending text-sm" style="color: var(--md-sys-color-primary)"></i>
-                    <span id="sortDropdownLabel" class="text-[11px] font-mono">Q.#</span>
-                </button>
 
                 <button type="button" onclick="window.app.toggleFullscreen()" class="w-9 h-9 rounded-full m3-surface-high m3-interactive hidden xl:inline-flex items-center justify-center shrink-0" title="Toggle Fullscreen">
                     <i id="fullscreenIcon" class="ph-bold ph-corners-out text-sm"></i>
@@ -296,13 +283,6 @@
             </button>
         </div>
 
-        <!-- Prominent Sidebar Add PDF Button -->
-        <div class="px-4 pb-3">
-            <button type="button" onclick="window.app.toggleDrawer(false); window.app.openUploadModal();" class="w-full h-11 px-4 m3-btn-filled text-xs flex items-center justify-center gap-2 shadow-md" title="Import PDF Test Paper or Question Photo">
-                <i class="ph-bold ph-file-pdf text-base"></i>
-                <span>Add PDF / Question Photo</span>
-            </button>
-        </div>
 
         <!-- Shape-Morphing Tag Filter Chips -->
         <div class="px-4 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
