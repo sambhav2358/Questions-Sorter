@@ -293,6 +293,12 @@ const JEE_CHAPTERS = {
     ]
 };
 
+const SORT_MODES = [
+    { value: 'Q_NUM', short: 'Q.#', label: 'Question Number' },
+    { value: 'TIME_DESC', short: 'Time', label: 'Time Spent (High → Low)' },
+    { value: 'NEWEST', short: 'New', label: 'Newest Added' }
+];
+
 const WHITEBOARD_COLORS = [
     { value: '#0f172a', label: 'Ink Black' },
     { value: '#2563eb', label: 'Cobalt Blue' },
@@ -334,6 +340,7 @@ const state = {
     status: 'ALL',
     paper: 'ALL',
     tagFilter: 'ALL',
+    sortBy: 'Q_NUM',
     search: '',
     activePopupId: null,
     isPopupAnimating: false,
@@ -1394,7 +1401,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
         const isSel = String(opt.value) === String(currentVal);
         return `
             <button type="button" data-idx="${idx}" class="m3-custom-menu-item ${isSel ? 'selected' : ''}">
-                <span class="flex items-center gap-2">
+                <span class="truncate flex items-center gap-2">
                     ${opt.colorDot ? `<span class="w-3.5 h-3.5 rounded-full inline-block shrink-0 border border-black/20" style="background:${opt.colorDot}"></span>` : ''}
                     ${opt.label}
                 </span>
@@ -1416,17 +1423,16 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
     menu.classList.remove('hidden');
 
     const rect = anchorEl.getBoundingClientRect();
-    const maxViewportW = Math.max(220, Math.min(360, window.innerWidth - 24));
-    menu.style.width = 'max-content';
-    menu.style.minWidth = `${Math.round(Math.min(maxViewportW, Math.max(rect.width, 220)))}px`;
-    menu.style.maxWidth = `${Math.round(maxViewportW)}px`;
+    const maxViewportW = Math.max(200, window.innerWidth - 20);
+    const targetW = Math.min(maxViewportW, Math.max(rect.width, 200));
+    menu.style.width = `${Math.round(targetW)}px`;
 
-    const menuW = Math.min(maxViewportW, menu.offsetWidth || 240);
+    const menuW = menu.offsetWidth || targetW;
     const menuH = menu.offsetHeight || 200;
 
     let left = rect.left;
-    if (left + menuW > window.innerWidth - 12) {
-        left = Math.max(12, Math.min(rect.right - menuW, window.innerWidth - menuW - 12));
+    if (left + menuW > window.innerWidth - 10) {
+        left = Math.max(10, window.innerWidth - menuW - 10);
     }
 
     const spaceBelow = window.innerHeight - rect.bottom - 12;
@@ -1482,8 +1488,8 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     const { h, s } = hexToHsl(cleanHex);
     const root = document.documentElement;
     const sat = Math.max(66, s);
-    const hSec = (h + 16) % 360;
-    const hTer = (h + 36) % 360;
+    const hSec = (h + 18) % 360;
+    const hTer = (h + 150) % 360;
 
     root.classList.toggle('dark', mode === 'dark');
     if (persist) {
@@ -1494,56 +1500,56 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     const setRole = (name, val) => root.style.setProperty(`--md-sys-color-${name}`, val);
 
     if (mode === 'light') {
-        setRole('primary', `hsl(${h}, ${Math.min(82, sat)}%, 40%)`);
+        setRole('primary', `hsl(${h}, ${Math.min(86, sat)}%, 44%)`);
         setRole('on-primary', `#ffffff`);
-        setRole('primary-container', `hsl(${h}, 78%, 90%)`);
-        setRole('on-primary-container', `hsl(${h}, 84%, 17%)`);
+        setRole('primary-container', `hsl(${h}, 84%, 90%)`);
+        setRole('on-primary-container', `hsl(${h}, 88%, 16%)`);
 
-        setRole('secondary', `hsl(${hSec}, 36%, 38%)`);
+        setRole('secondary', `hsl(${hSec}, 32%, 40%)`);
         setRole('on-secondary', `#ffffff`);
-        setRole('secondary-container', `hsl(${hSec}, 46%, 90%)`);
-        setRole('on-secondary-container', `hsl(${hSec}, 56%, 16%)`);
+        setRole('secondary-container', `hsl(${hSec}, 42%, 88%)`);
+        setRole('on-secondary-container', `hsl(${hSec}, 52%, 14%)`);
 
-        setRole('tertiary', `hsl(${hTer}, 52%, 38%)`);
+        setRole('tertiary', `hsl(${hTer}, 58%, 36%)`);
         setRole('on-tertiary', `#ffffff`);
-        setRole('tertiary-container', `hsl(${hTer}, 60%, 91%)`);
-        setRole('on-tertiary-container', `hsl(${hTer}, 72%, 17%)`);
+        setRole('tertiary-container', `hsl(${hTer}, 64%, 89%)`);
+        setRole('on-tertiary-container', `hsl(${hTer}, 76%, 14%)`);
 
-        // Crisp, Airy Android 17 Material 3 Light Tonal Ladder (Zero muddy grey!)
-        setRole('background', `hsl(${h}, 26%, 97.2%)`);
-        setRole('surface', `hsl(${h}, 26%, 97.2%)`);
+        // Full Light Tonal Ladder (Zero flat 1px borders!)
+        setRole('background', `hsl(${h}, 22%, 96%)`);
+        setRole('surface', `hsl(${h}, 22%, 96%)`);
         setRole('surface-container-lowest', `#ffffff`);
-        setRole('surface-container-low', `hsl(${h}, 24%, 95.2%)`);
-        setRole('surface-container', `hsl(${h}, 22%, 92.8%)`);
-        setRole('surface-container-high', `hsl(${h}, 20%, 89.8%)`);
-        setRole('surface-container-highest', `hsl(${h}, 18%, 86.2%)`);
+        setRole('surface-container-low', `hsl(${h}, 22%, 94%)`);
+        setRole('surface-container', `hsl(${h}, 20%, 91%)`);
+        setRole('surface-container-high', `hsl(${h}, 18%, 88%)`);
+        setRole('surface-container-highest', `hsl(${h}, 18%, 84%)`);
 
-        setRole('on-surface', `hsl(${h}, 26%, 11%)`);
-        setRole('on-surface-variant', `hsl(${h}, 14%, 38%)`);
-        setRole('outline', `hsl(${h}, 14%, 56%)`);
-        setRole('outline-variant', `hsl(${h}, 16%, 84%)`);
+        setRole('on-surface', `hsl(${h}, 24%, 11%)`);
+        setRole('on-surface-variant', `hsl(${h}, 14%, 36%)`);
+        setRole('outline', `hsl(${h}, 14%, 52%)`);
+        setRole('outline-variant', `hsl(${h}, 16%, 80%)`);
 
-        setRole('error', `hsl(354, 76%, 46%)`);
+        setRole('error', `hsl(354, 78%, 46%)`);
         setRole('on-error', `#ffffff`);
-        setRole('error-container', `hsl(354, 92%, 93%)`);
+        setRole('error-container', `hsl(354, 92%, 92%)`);
         setRole('on-error-container', `hsl(354, 78%, 20%)`);
-        setRole('success', `hsl(154, 70%, 34%)`);
+        setRole('success', `hsl(154, 72%, 34%)`);
         setRole('on-success', `#ffffff`);
-        setRole('success-container', `hsl(154, 68%, 91%)`);
+        setRole('success-container', `hsl(154, 72%, 89%)`);
         setRole('on-success-container', `hsl(154, 78%, 15%)`);
         setRole('warning', `hsl(36, 86%, 40%)`);
         setRole('on-warning', `#ffffff`);
-        setRole('warning-container', `hsl(40, 94%, 91%)`);
+        setRole('warning-container', `hsl(40, 94%, 89%)`);
         setRole('on-warning-container', `hsl(36, 84%, 17%)`);
 
-        setRole('inverse-surface', `hsl(${h}, 22%, 16%)`);
-        setRole('inverse-on-surface', `hsl(${h}, 20%, 96%)`);
+        setRole('inverse-surface', `hsl(${h}, 22%, 17%)`);
+        setRole('inverse-on-surface', `hsl(${h}, 20%, 95%)`);
         setRole('inverse-primary', `hsl(${h}, ${sat}%, 78%)`);
-        setRole('scrim', `rgba(12, 14, 28, 0.42)`);
+        setRole('scrim', `rgba(10, 11, 24, 0.44)`);
 
-        root.style.setProperty('--md-sys-elevation-1', `0 1px 4px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)`);
-        root.style.setProperty('--md-sys-elevation-2', `0 6px 18px -4px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05)`);
-        root.style.setProperty('--md-sys-elevation-3', `0 16px 36px -8px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.07)`);
+        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.05)`);
+        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.07)`);
+        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(15, 23, 42, 0.18), 0 4px 10px -2px rgba(15, 23, 42, 0.09)`);
     } else {
         setRole('primary', `hsl(${h}, ${sat}%, 78%)`);
         setRole('on-primary', `hsl(${h}, 82%, 14%)`);
@@ -1599,6 +1605,10 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
 
     document.getElementById('themeModeDarkBtn')?.classList.toggle('active', mode === 'dark');
     document.getElementById('themeModeLightBtn')?.classList.toggle('active', mode === 'light');
+    const railThemeIcon = document.getElementById('railThemeIcon');
+    if (railThemeIcon) {
+        railThemeIcon.className = mode === 'dark' ? 'ph-bold ph-sun text-base' : 'ph-bold ph-moon text-base';
+    }
     requestAnimationFrame(() => updateAllSegmentedGliders());
 
     const customPreview = document.getElementById('customColorSwatchPreview');
@@ -1915,21 +1925,20 @@ function initM3Ripples() {
     document.addEventListener('pointerdown', (e) => {
         const target = e.target?.closest?.(RIPPLE_SELECTOR);
         if (!target || target.disabled || target.tagName === 'INPUT') return;
+        // Avoid double ripple when clicking an interactive control nested inside an .m3-group-item
         if (target.classList.contains('m3-group-item') && e.target.closest('button, input, a')) return;
 
         const rect = target.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
-
-        // Strictly inset radial overlay with border-radius: inherit (never clips or flattens rounded corners on Android!)
-        const rx = `${Math.round(e.clientX - rect.left)}px`;
-        const ry = `${Math.round(e.clientY - rect.top)}px`;
-        const overlay = document.createElement('span');
-        overlay.className = 'm3-ripple-overlay';
-        overlay.style.setProperty('--rx', rx);
-        overlay.style.setProperty('--ry', ry);
-        target.appendChild(overlay);
-        overlay.addEventListener('animationend', () => overlay.remove(), { once: true });
-        setTimeout(() => { if (overlay.parentNode) overlay.remove(); }, 500);
+        const size = Math.max(rect.width, rect.height);
+        const wave = document.createElement('span');
+        wave.className = 'm3-ripple-wave';
+        wave.style.width = `${size}px`;
+        wave.style.height = `${size}px`;
+        wave.style.left = `${e.clientX - rect.left - size / 2}px`;
+        wave.style.top = `${e.clientY - rect.top - size / 2}px`;
+        target.appendChild(wave);
+        wave.addEventListener('animationend', () => wave.remove(), { once: true });
     }, { passive: true });
 }
 
@@ -2527,6 +2536,13 @@ function sortAndRefreshQuestions(skipRender = false) {
         ensureQuestionAspectRatio(q);
     });
     state.questions.sort((a, b) => {
+        if (state.sortBy === 'TIME_DESC') {
+            const tDiff = (Number(b.timeSpent) || 0) - (Number(a.timeSpent) || 0);
+            if (tDiff !== 0) return tDiff;
+        } else if (state.sortBy === 'NEWEST') {
+            const cDiff = (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+            if (cDiff !== 0) return cDiff;
+        }
         const nA = parseFloat(String(a.questionNumber).replace(/[^\d.]/g, '')) || 9999;
         const nB = parseFloat(String(b.questionNumber).replace(/[^\d.]/g, '')) || 9999;
         return nA !== nB ? nA - nB : String(a.questionNumber).localeCompare(String(b.questionNumber));
@@ -3677,23 +3693,28 @@ async function startPdfExtraction() {
                 const passagePrefix = b.sharedPassage?.text ? `${b.sharedPassage.text} ` : '';
                 const combinedOcrText = cleanQuestionTextOnly(`${passagePrefix}${fullQuestionText} ${b.firstLineSnippet || ''} ${b.lastLineSnippet || ''}`);
 
-                // 100% LOCAL CHAPTER CLASSIFICATION (v5.0 Multi-Channel + Goal-Clause + Live Session Context)
+                // 100% LOCAL CHAPTER CLASSIFICATION (v5.3 Multi-Channel + Anti-Lock Subject Switching)
                 const blockHeaderStr = `${pageInfo.pageHeader || pageInfo.headerText || ''} ${b.pageHeader || ''}`.trim();
-                const detectedSecSubj = window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(blockHeaderStr);
+                const leadHeaderCheck = String(b.firstLineSnippet || combinedOcrText || '').slice(0, 120);
+                const detectedSecSubj =
+                    window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(blockHeaderStr) ||
+                    window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(leadHeaderCheck);
                 if (detectedSecSubj) runningSectionSubject = detectedSecSubj;
 
                 let finalSubject = ['Physics', 'Chemistry', 'Mathematics'].includes(b.subject) ? b.subject : null;
                 let finalChapter = b.chapter || null;
                 let chapterConfidence = typeof b.chapterConfidence === 'number' ? b.chapterConfidence : 0.78;
                 let chapterReasoning = b.chapterReasoning || '';
-                const lockedSubj = b.subjectOverride || (defaultSubj !== 'AUTO' ? defaultSubj : null) || runningSectionSubject;
+                // Only pass b.subjectOverride (soft prior) — NEVER force runningSectionSubject into a hard lock!
+                const softSubjHint = (defaultSubj !== 'AUTO') ? defaultSubj : (b.subjectOverride || null);
                 const subjectPrior = liveWorksheetPrior || null;
 
                 if (!usedManualThisPage && typeof engine.classifyQuestion === 'function') {
                     const reClass = engine.classifyQuestion(combinedOcrText, {
                         paperName,
                         pageHeader: blockHeaderStr,
-                        subjectOverride: lockedSubj,
+                        subjectOverride: softSubjHint,
+                        hardLockSubject: defaultSubj !== 'AUTO',
                         defaultSubject: defaultSubj,
                         runningSectionSubject,
                         documentPrior: subjectPrior,
@@ -3704,6 +3725,10 @@ async function startPdfExtraction() {
                     finalChapter = reClass.chapter;
                     chapterConfidence = reClass.confidence;
                     chapterReasoning = reClass.reasoning || chapterReasoning;
+                    // Auto-sync runningSectionSubject when question content decisively enters a new section (e.g. Chemistry -> Maths)
+                    if (defaultSubj === 'AUTO' && finalSubject && chapterConfidence >= 0.70) {
+                        runningSectionSubject = finalSubject;
+                    }
                 }
                 if (!finalSubject || !finalChapter) {
                     const inferred = inferSubjectAndChapterFromText(`${paperName} ${combinedOcrText}`, defaultSubj);
@@ -3978,16 +4003,8 @@ function refreshCountsAndDrawerOnly() {
         chip.classList.toggle('selected', t === state.tagFilter);
     });
 
-    const scopeChip = document.getElementById('activeScopeChip');
-    const indEl = document.getElementById('activeChapterIndicator');
-    const hasFilterScope = state.chapter !== 'ALL' || state.subject !== 'ALL';
-    if (scopeChip) {
-        scopeChip.classList.toggle('hidden', !hasFilterScope);
-        scopeChip.classList.toggle('inline-flex', hasFilterScope);
-    }
-    if (indEl) {
-        indEl.textContent = state.chapter !== 'ALL' ? state.chapter : (state.subject !== 'ALL' ? state.subject : 'All');
-    }
+    document.getElementById('activeChapterIndicator').textContent =
+        state.chapter !== 'ALL' ? state.chapter : (state.subject !== 'ALL' ? state.subject : 'All');
 
     const papers = Array.from(new Set(all.map(q => q.paperName).filter(Boolean)));
     const paperLbl = document.getElementById('paperDropdownLabel');
@@ -4098,27 +4115,27 @@ function buildCardHtml(q) {
 
     return `
     <article data-card-id="${q.id}" class="m3-card min-w-0 ${stateCls}">
-        <div class="px-2.5 py-2 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
-            <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-                <span class="w-8 h-8 ${subjShape} font-mono font-extrabold text-[9.5px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
+        <div class="px-3 py-2 m3-card-top-segment flex items-center justify-between gap-2 flex-nowrap overflow-hidden">
+            <div class="flex items-center gap-2 min-w-0 flex-nowrap overflow-hidden">
+                <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
 
-                <div class="m3-card-dropdown-group min-w-0 shrink">
-                    <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn shrink-0">
+                <div class="m3-card-dropdown-group shrink-0 min-w-0">
+                    <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn">
                         <span class="card-subj-label">${shortSubj}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
                     </button>
-                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 shrink">
+                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn max-w-[130px] sm:max-w-[190px]">
                         <span class="card-chap-label truncate">${q.chapter}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
                     </button>
                 </div>
 
-                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-tertiary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
-                ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-container text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
+                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2.5 py-0.5 rounded-full m3-tertiary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
+                ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
                 ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
             </div>
 
-            <div class="m3-icon-group m3-icon-group-card shrink-0">
+            <div class="m3-icon-group m3-icon-group-card shrink-0 ml-auto">
                 <button type="button" onclick="window.app.toggleQBool(${q.id}, 'starred')" class="card-star-btn m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star">
                     <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
                 </button>
@@ -4142,7 +4159,7 @@ function buildCardHtml(q) {
         </div>
 
         <div class="p-3 m3-card-img-segment flex items-center justify-center min-w-0">
-            <img src="${q.imageDataUrl}" draggable="false" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
+            <img src="${q.imageDataUrl}" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
         </div>
     </article>
     `;
@@ -5227,9 +5244,8 @@ function showWhiteboardShapeSnapFeedback(label = 'Shape snapped') {
  *   (screen diagonal >= 120px, straight lines >= 150px, zero cursive jitter) snap.
  */
 function recognizeAndConvertStrokeToShape(rawPts, opts = {}) {
-    // STRICTLY require intentional 0.44s hold (`isHeld === true`) — handwriting NEVER converts randomly!
-    if (!state.wbAutoShape || !opts?.isHeld || !rawPts || rawPts.length < 8) return null;
-    const isHeld = true;
+    if (!state.wbAutoShape || !rawPts || rawPts.length < 8) return null;
+    const isHeld = Boolean(opts.isHeld);
 
     let pathLen = 0;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -6095,11 +6111,11 @@ function initStylusCanvas() {
             }
             currentStroke.points.push(wPt);
             const movedPx = strokeHoldAnchor ? Math.hypot(sx - strokeHoldAnchor.x, sy - strokeHoldAnchor.y) : 99;
-            if (movedPx > 5) {
+            if (movedPx > 7) {
                 strokeHoldAnchor = { x: sx, y: sy };
                 strokeLastMoveTime = performance.now();
                 clearTimeout(strokeHoldTimer);
-                if (state.wbAutoShape && currentStroke.points.length >= 8) {
+                if (state.wbAutoShape && currentStroke.points.length >= 10) {
                     const targetStroke = currentStroke;
                     strokeHoldTimer = setTimeout(() => {
                         if (currentStroke !== targetStroke || strokeSnappedLive || !state.wbAutoShape) return;
@@ -6110,7 +6126,7 @@ function initStylusCanvas() {
                             renderWhiteboardCanvas();
                             showWhiteboardShapeSnapFeedback(`${snapped.label} snapped`);
                         }
-                    }, 440);
+                    }, 320);
                 }
             }
             renderWhiteboardCanvas();
@@ -6205,12 +6221,10 @@ function initStylusCanvas() {
         if (currentStroke) {
             if (!strokeSnappedLive) {
                 const holdDuration = performance.now() - strokeLastMoveTime;
-                if (holdDuration >= 440) {
-                    const snapped = recognizeAndConvertStrokeToShape(currentStroke.points, { isHeld: true });
-                    if (snapped && snapped.points) {
-                        currentStroke.points = snapped.points;
-                        showWhiteboardShapeSnapFeedback(`${snapped.label} snapped`);
-                    }
+                const snapped = recognizeAndConvertStrokeToShape(currentStroke.points, { isHeld: holdDuration >= 280 });
+                if (snapped && snapped.points) {
+                    currentStroke.points = snapped.points;
+                    showWhiteboardShapeSnapFeedback(`${snapped.label} snapped`);
                 }
             }
             currentStroke = null;
@@ -7312,9 +7326,11 @@ window.app = {
             const combined = cleanQuestionTextOnly(`${tessText} ${q.ocrText || ''}`);
             if (combined.length > (q.ocrText || '').length) q.ocrText = combined;
 
+            const userChangedSubj = Boolean(q._origSubject && q._origSubject !== q.subject);
             const res = engine.classifyQuestion(q.ocrText || '', {
                 paperName: q.paperName || '',
-                subjectOverride: q.subject,
+                subjectOverride: userChangedSubj ? q.subject : null,
+                hardLockSubject: userChangedSubj,
                 documentPrior: q._reviewMeta?.subjectPrior || null,
                 allowedChapters: q._reviewMeta?.allowedChapters || null
             });
@@ -8052,6 +8068,14 @@ window.app = {
         ];
         openCustomDropdown(anchorEl, opts, state.paper, (val) => this.setPaper(val));
     },
+    openSortMenu(anchorEl) {
+        openCustomDropdown(anchorEl, SORT_MODES, state.sortBy, (val, _lbl, picked) => {
+            state.sortBy = val;
+            const el = document.getElementById('sortDropdownLabel');
+            if (el && picked) el.textContent = picked.short;
+            sortAndRefreshQuestions(false);
+        });
+    },
     openCardSubjMenu(id, anchorEl) {
         const q = state.questions.find(i => i.id === Number(id));
         if (!q) return;
@@ -8238,11 +8262,14 @@ window.app = {
         document.getElementById('m3FabHost')?.classList.toggle('is-menu-open', next);
         document.getElementById('fabMenuBackdrop')?.classList.toggle('hidden', !next);
     },
+    toggleQuickThemeMode() {
+        const nextMode = getThemeMode() === 'dark' ? 'light' : 'dark';
+        this.setThemeMode(nextMode);
+    },
     openCloudSplitMenu(anchorEl) {
         const opts = [
             { value: 'PUSH', label: 'Push Vault & Learning to Cloud' },
             { value: 'PULL', label: 'Pull Latest from Cloud' },
-            { value: 'SOLVER', label: 'AI Answer Keys & 1-Line Hints' },
             { value: 'EXPORT', label: 'Export JSON Backup' },
             { value: 'DEDUP', label: 'Remove Duplicate Questions' },
             { value: 'OCR', label: 'Re-Index Question OCR Text' }
@@ -8250,7 +8277,6 @@ window.app = {
         openCustomDropdown(anchorEl, opts, '', (act) => {
             if (act === 'PUSH') this.pushToCloudGist(true);
             else if (act === 'PULL') this.pullFromCloudGist(true);
-            else if (act === 'SOLVER') this.openSolverModal();
             else if (act === 'EXPORT') this.exportBackupJson();
             else if (act === 'DEDUP') this.runDeduplication(true);
             else if (act === 'OCR') this.runBackgroundLocalOcrForExistingQuestions(true);
@@ -9142,7 +9168,7 @@ window.app = {
         if (state.wbIsLoading) return;
         state.wbAutoShape = !state.wbAutoShape;
         document.getElementById('wbAutoShapeBtn')?.classList.toggle('active-state', state.wbAutoShape);
-        toast(state.wbAutoShape ? 'Smart Shape Snap ON (hold pen 0.44s to snap)' : 'Smart Shape Snap OFF', 'info');
+        toast(state.wbAutoShape ? 'Smart Shape Snap ON (hold pen 0.3s to snap)' : 'Smart Shape Snap OFF', 'info');
     },
     setInk(color) {
         if (state.wbIsLoading) return;
