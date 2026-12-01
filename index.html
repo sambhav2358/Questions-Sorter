@@ -42,7 +42,7 @@
 
         <!-- Rail Add PDF Button -->
         <button type="button" onclick="window.app.openUploadModal()" class="m3-rail-add-btn m3-interactive mb-2" title="Add PDF Question Paper or Photo">
-            <span class="w-12 h-[45px] rounded-2xl m3-primary-pill flex items-center justify-center shadow-sm">
+            <span class="w-[47px] h-[47px] rounded-2xl m3-primary-pill flex items-center justify-center shadow-sm">
                 <i class="ph-bold ph-file-pdf text-xl"></i>
             </span>
             <span class="text-[10.5px] font-extrabold leading-tight" style="color: var(--md-sys-color-primary)">Add PDF</span>
@@ -90,7 +90,6 @@
             </button>
             <button type="button" onclick="window.app.openSettingsModal()" id="apiSettingsBtn" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0 relative" title="Settings">
                 <i class="ph-bold ph-gear text-lg"></i>
-                <span id="apiKeyDot" class="w-2 h-2 rounded-full absolute top-2 right-2" style="background: var(--md-sys-color-warning);"></span>
             </button>
         </div>
     </nav>
@@ -117,24 +116,20 @@
                 <!-- M3E ButtonGroup (Full-width on mobile portrait so all 4 buttons + counts are 100% visible!) -->
                 <div id="statusSegmentedBar" class="m3-expressive-btn-group w-full md:w-auto shrink-0" role="group" aria-label="Question Status Filter">
                     <button type="button" onclick="window.app.setStatus('ALL')" data-status="ALL" class="status-btn m3-exp-btn active" title="All Questions">
-                        <i class="exp-check ph-bold ph-check text-[11px]"></i>
                         <i class="ph-fill ph-squares-four text-xs"></i>
                         <span>All</span>
                     </button>
                     <button type="button" onclick="window.app.setStatus('UNSOLVED')" data-status="UNSOLVED" class="status-btn m3-exp-btn" title="Unsolved">
-                        <i class="exp-check ph-bold ph-check text-[11px]"></i>
                         <i class="ph-bold ph-circle text-xs"></i>
                         <span class="status-label-text">Unsolved</span>
                         <span id="status-count-UNSOLVED" class="font-mono text-[10px] font-extrabold opacity-85">0</span>
                     </button>
                     <button type="button" onclick="window.app.setStatus('SOLVED')" data-status="SOLVED" class="status-btn m3-exp-btn" title="Solved">
-                        <i class="exp-check ph-bold ph-check text-[11px]"></i>
                         <i class="ph-fill ph-check-circle text-xs"></i>
                         <span class="status-label-text">Solved</span>
                         <span id="status-count-SOLVED" class="font-mono text-[10px] font-extrabold opacity-85">0</span>
                     </button>
                     <button type="button" onclick="window.app.setStatus('STARRED')" data-status="STARRED" class="status-btn m3-exp-btn" title="Starred">
-                        <i class="exp-check ph-bold ph-check text-[11px]"></i>
                         <i class="ph-fill ph-star text-xs"></i>
                         <span class="status-label-text">Starred</span>
                         <span id="status-count-STARRED" class="font-mono text-[10px] font-extrabold opacity-85">0</span>
