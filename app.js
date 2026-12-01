@@ -182,8 +182,8 @@ function renderM3WavyProgress(targetElOrId, targetPct = 50) {
 
 function stepAllWavyBars() {
     const rootStyle = getComputedStyle(document.documentElement);
-    const primaryColor = rootStyle.getPropertyValue('--md-primary').trim() || '#a78bfa';
-    const trackColor = rootStyle.getPropertyValue('--md-secondary-container').trim() || '#312e52';
+    const primaryColor = rootStyle.getPropertyValue('--md-sys-color-primary').trim() || '#818cf8';
+    const trackColor = rootStyle.getPropertyValue('--md-sys-color-secondary-container').trim() || '#312e52';
     let anyVisible = false;
 
     for (const [el, inst] of waveInstances.entries()) {
@@ -264,7 +264,7 @@ function stepAllWavyBars() {
 
             ctx.beginPath();
             ctx.fillStyle = primaryColor;
-            ctx.arc(trackEndX, cy, 1.8, 0, Math.PI * 2);
+            ctx.arc(trackEndX, cy, 2.5, 0, Math.PI * 2);
             ctx.fill();
         }
 
@@ -1122,10 +1122,10 @@ function appendSolverLog(msg, tone = 'info') {
     const box = document.getElementById('solverLiveLog');
     if (!box) return null;
     const d = document.createElement('div');
-    if (tone === 'success') d.className = 'font-bold text-emerald-500 dark:text-emerald-400';
-    else if (tone === 'stitch') d.className = 'font-extrabold text-amber-500 dark:text-amber-300';
-    else if (tone === 'error') d.className = 'font-extrabold text-rose-500 dark:text-rose-400';
-    else { d.className = 'font-semibold'; d.style.color = 'var(--md-primary)'; }
+    if (tone === 'success') { d.className = 'font-bold'; d.style.color = 'var(--md-sys-color-success)'; }
+    else if (tone === 'stitch') { d.className = 'font-extrabold'; d.style.color = 'var(--md-sys-color-warning)'; }
+    else if (tone === 'error') { d.className = 'font-extrabold'; d.style.color = 'var(--md-sys-color-error)'; }
+    else { d.className = 'font-semibold'; d.style.color = 'var(--md-sys-color-primary)'; }
     d.textContent = `• ${msg}`;
     box.appendChild(d);
     box.scrollTop = box.scrollHeight;
@@ -1401,9 +1401,9 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
         const isSel = String(opt.value) === String(currentVal);
         return `
             <button type="button" data-idx="${idx}" class="m3-custom-menu-item ${isSel ? 'selected' : ''}">
-                <span class="truncate flex items-center gap-2">
-                    ${opt.colorDot ? `<span class="w-3.5 h-3.5 rounded-full inline-block shrink-0 border border-black/20" style="background:${opt.colorDot}"></span>` : ''}
-                    ${opt.label}
+                <span class="flex items-center gap-2.5 min-w-0 flex-1">
+                    ${opt.colorDot ? `<span class="w-3.5 h-3.5 rounded-full inline-block shrink-0" style="background:${opt.colorDot}; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent);"></span>` : ''}
+                    <span class="m3-menu-item-label">${opt.label}</span>
                 </span>
                 ${isSel ? `<i class="ph-bold ph-check text-xs shrink-0"></i>` : ''}
             </button>
@@ -1482,14 +1482,51 @@ function hexToHsl(hex) {
     return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 
+function hslToRelativeLuminance(hDeg, sPct, lPct) {
+    const h = ((hDeg % 360) + 360) % 360;
+    const s = Math.max(0, Math.min(1, sPct / 100));
+    const l = Math.max(0, Math.min(1, lPct / 100));
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    const lin = (u) => (u <= 0.03928 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4));
+    return 0.2126 * lin(r + m) + 0.7152 * lin(g + m) + 0.0722 * lin(b + m);
+}
+
+// Finds the exact HSL lightness for a given hue+saturation that achieves target perceptual luminance (0..1)
+function solvePerceptualLightness(hDeg, sPct, targetLuminance) {
+    let lo = 0, hi = 100;
+    for (let step = 0; step < 14; step++) {
+        const mid = (lo + hi) / 2;
+        if (hslToRelativeLuminance(hDeg, sPct, mid) < targetLuminance) lo = mid;
+        else hi = mid;
+    }
+    return Number(((lo + hi) / 2).toFixed(1));
+}
+
+function applyDarkPaperMode(enabled, persist = true) {
+    const isOn = Boolean(enabled);
+    document.documentElement.classList.toggle('m3-dark-paper', isOn);
+    if (persist) localStorage.setItem('jee_dark_paper_mode', String(isOn));
+    const chk = document.getElementById('darkPaperModeChk');
+    if (chk) chk.checked = isOn;
+}
+
 function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true) {
     const cleanHex = /^#[0-9A-Fa-f]{6}$/.test(hexSeed) ? hexSeed : (localStorage.getItem('jee_m3_seed_color') || '#4f46e5');
     const mode = modeOverride || getThemeMode();
     const { h, s } = hexToHsl(cleanHex);
     const root = document.documentElement;
-    const sat = Math.max(66, s);
+    const chroma = Math.max(58, Math.min(86, s));
     const hSec = (h + 18) % 360;
-    const hTer = (h + 36) % 360;
+    const hTer = (h + 150) % 360;
 
     root.classList.toggle('dark', mode === 'dark');
     if (persist) {
@@ -1500,107 +1537,123 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     const setRole = (name, val) => root.style.setProperty(`--md-sys-color-${name}`, val);
 
     if (mode === 'light') {
-        setRole('primary', `hsl(${h}, ${Math.min(86, sat)}%, 44%)`);
+        // Luminance-calibrated Light M3E roles (guarantees crisp >= 4.5:1 text contrast on Amber, Cyan, Mint, Indigo, etc.)
+        const pLight = solvePerceptualLightness(h, Math.min(86, chroma), 0.145);
+        const sLight = solvePerceptualLightness(hSec, 34, 0.16);
+        const tLight = solvePerceptualLightness(hTer, 60, 0.145);
+
+        setRole('primary', `hsl(${h}, ${Math.min(86, chroma)}%, ${pLight}%)`);
         setRole('on-primary', `#ffffff`);
-        setRole('primary-container', `hsl(${h}, 84%, 90%)`);
-        setRole('on-primary-container', `hsl(${h}, 88%, 16%)`);
+        setRole('primary-container', `hsl(${h}, 76%, 90%)`);
+        setRole('on-primary-container', `hsl(${h}, 84%, ${solvePerceptualLightness(h, 84, 0.032)}%)`);
 
-        setRole('secondary', `hsl(${hSec}, 32%, 40%)`);
+        setRole('secondary', `hsl(${hSec}, 34%, ${sLight}%)`);
         setRole('on-secondary', `#ffffff`);
-        setRole('secondary-container', `hsl(${hSec}, 42%, 88%)`);
-        setRole('on-secondary-container', `hsl(${hSec}, 52%, 14%)`);
+        setRole('secondary-container', `hsl(${hSec}, 36%, 88%)`);
+        setRole('on-secondary-container', `hsl(${hSec}, 48%, ${solvePerceptualLightness(hSec, 48, 0.035)}%)`);
 
-        setRole('tertiary', `hsl(${hTer}, 58%, 36%)`);
+        setRole('tertiary', `hsl(${hTer}, 60%, ${tLight}%)`);
         setRole('on-tertiary', `#ffffff`);
-        setRole('tertiary-container', `hsl(${hTer}, 64%, 89%)`);
-        setRole('on-tertiary-container', `hsl(${hTer}, 76%, 14%)`);
+        setRole('tertiary-container', `hsl(${hTer}, 58%, 89%)`);
+        setRole('on-tertiary-container', `hsl(${hTer}, 72%, ${solvePerceptualLightness(hTer, 72, 0.032)}%)`);
 
-        // Full Light Tonal Ladder (Zero flat 1px borders!)
-        setRole('background', `hsl(${h}, 22%, 96%)`);
-        setRole('surface', `hsl(${h}, 22%, 96%)`);
+        // Refined Light Tonal Ladder (Subtle seed tint, clean hierarchy)
+        setRole('background', `hsl(${h}, 14%, 96.5%)`);
+        setRole('surface', `hsl(${h}, 14%, 96.5%)`);
         setRole('surface-container-lowest', `#ffffff`);
-        setRole('surface-container-low', `hsl(${h}, 22%, 94%)`);
-        setRole('surface-container', `hsl(${h}, 20%, 91%)`);
-        setRole('surface-container-high', `hsl(${h}, 18%, 88%)`);
-        setRole('surface-container-highest', `hsl(${h}, 18%, 84%)`);
+        setRole('surface-container-low', `hsl(${h}, 14%, 94%)`);
+        setRole('surface-container', `hsl(${h}, 13%, 91.5%)`);
+        setRole('surface-container-high', `hsl(${h}, 12%, 88.5%)`);
+        setRole('surface-container-highest', `hsl(${h}, 12%, 85%)`);
 
-        setRole('on-surface', `hsl(${h}, 24%, 11%)`);
-        setRole('on-surface-variant', `hsl(${h}, 14%, 36%)`);
-        setRole('outline', `hsl(${h}, 14%, 52%)`);
-        setRole('outline-variant', `hsl(${h}, 16%, 80%)`);
+        setRole('on-surface', `hsl(${h}, 16%, 11%)`);
+        setRole('on-surface-variant', `hsl(${h}, 10%, 35%)`);
+        setRole('outline', `hsl(${h}, 10%, 49%)`);
+        setRole('outline-variant', `hsl(${h}, 12%, 79%)`);
 
-        setRole('error', `hsl(354, 78%, 46%)`);
+        setRole('error', `hsl(354, 78%, 45%)`);
         setRole('on-error', `#ffffff`);
-        setRole('error-container', `hsl(354, 92%, 92%)`);
-        setRole('on-error-container', `hsl(354, 78%, 20%)`);
-        setRole('success', `hsl(154, 72%, 34%)`);
+        setRole('error-container', `hsl(354, 88%, 92%)`);
+        setRole('on-error-container', `hsl(354, 78%, 18%)`);
+        setRole('success', `hsl(154, 72%, 31%)`);
         setRole('on-success', `#ffffff`);
-        setRole('success-container', `hsl(154, 72%, 89%)`);
-        setRole('on-success-container', `hsl(154, 78%, 15%)`);
-        setRole('warning', `hsl(36, 86%, 40%)`);
+        setRole('success-container', `hsl(154, 64%, 89%)`);
+        setRole('on-success-container', `hsl(154, 78%, 14%)`);
+        setRole('warning', `hsl(35, 86%, 37%)`);
         setRole('on-warning', `#ffffff`);
-        setRole('warning-container', `hsl(40, 94%, 89%)`);
-        setRole('on-warning-container', `hsl(36, 84%, 17%)`);
+        setRole('warning-container', `hsl(40, 90%, 89%)`);
+        setRole('on-warning-container', `hsl(35, 84%, 16%)`);
 
-        setRole('inverse-surface', `hsl(${h}, 22%, 17%)`);
-        setRole('inverse-on-surface', `hsl(${h}, 20%, 95%)`);
-        setRole('inverse-primary', `hsl(${h}, ${sat}%, 78%)`);
-        setRole('scrim', `rgba(10, 11, 24, 0.44)`);
+        setRole('inverse-surface', `hsl(${h}, 14%, 17%)`);
+        setRole('inverse-on-surface', `hsl(${h}, 14%, 95%)`);
+        setRole('inverse-primary', `hsl(${h}, ${chroma}%, ${solvePerceptualLightness(h, chroma, 0.56)}%)`);
+        setRole('scrim', `rgba(10, 11, 20, 0.44)`);
 
-        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.05)`);
-        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.07)`);
-        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(15, 23, 42, 0.18), 0 4px 10px -2px rgba(15, 23, 42, 0.09)`);
+        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.05)`);
+        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.07)`);
+        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(15, 23, 42, 0.17), 0 4px 10px -2px rgba(15, 23, 42, 0.09)`);
     } else {
-        setRole('primary', `hsl(${h}, ${sat}%, 78%)`);
-        setRole('on-primary', `hsl(${h}, 82%, 14%)`);
-        setRole('primary-container', `hsl(${h}, 66%, 30%)`);
-        setRole('on-primary-container', `hsl(${h}, 100%, 94%)`);
+        // Luminance-calibrated Dark M3E roles (Tone 80 / 20 / 30 / 90 perceptual targets)
+        const pDark = solvePerceptualLightness(h, chroma, 0.54);
+        const onPDark = solvePerceptualLightness(h, Math.min(82, chroma), 0.032);
+        const pContDark = solvePerceptualLightness(h, Math.min(68, chroma), 0.088);
 
-        setRole('secondary', `hsl(${hSec}, 46%, 78%)`);
-        setRole('on-secondary', `hsl(${hSec}, 46%, 16%)`);
-        setRole('secondary-container', `hsl(${hSec}, 38%, 25%)`);
-        setRole('on-secondary-container', `hsl(${hSec}, 92%, 92%)`);
+        const sDark = solvePerceptualLightness(hSec, 42, 0.52);
+        const sContDark = solvePerceptualLightness(hSec, 32, 0.072);
 
-        setRole('tertiary', `hsl(${hTer}, 58%, 74%)`);
-        setRole('on-tertiary', `hsl(${hTer}, 72%, 12%)`);
-        setRole('tertiary-container', `hsl(${hTer}, 52%, 23%)`);
-        setRole('on-tertiary-container', `hsl(${hTer}, 92%, 92%)`);
+        const tDark = solvePerceptualLightness(hTer, 54, 0.52);
+        const tContDark = solvePerceptualLightness(hTer, 44, 0.075);
 
-        // Full Dark Tonal Ladder (Zero flat 1px borders!)
-        setRole('background', `hsl(${h}, 24%, 7%)`);
-        setRole('surface', `hsl(${h}, 24%, 7%)`);
-        setRole('surface-container-lowest', `hsl(${h}, 26%, 5%)`);
-        setRole('surface-container-low', `hsl(${h}, 24%, 10%)`);
-        setRole('surface-container', `hsl(${h}, 23%, 13%)`);
-        setRole('surface-container-high', `hsl(${h}, 22%, 17%)`);
-        setRole('surface-container-highest', `hsl(${h}, 21%, 22%)`);
+        setRole('primary', `hsl(${h}, ${chroma}%, ${pDark}%)`);
+        setRole('on-primary', `hsl(${h}, ${Math.min(82, chroma)}%, ${onPDark}%)`);
+        setRole('primary-container', `hsl(${h}, ${Math.min(68, chroma)}%, ${pContDark}%)`);
+        setRole('on-primary-container', `hsl(${h}, 92%, 93%)`);
 
-        setRole('on-surface', `hsl(${h}, 22%, 95%)`);
-        setRole('on-surface-variant', `hsl(${h}, 14%, 72%)`);
-        setRole('outline', `hsl(${h}, 16%, 40%)`);
-        setRole('outline-variant', `hsl(${h}, 16%, 22%)`);
+        setRole('secondary', `hsl(${hSec}, 42%, ${sDark}%)`);
+        setRole('on-secondary', `hsl(${hSec}, 44%, 13%)`);
+        setRole('secondary-container', `hsl(${hSec}, 32%, ${sContDark}%)`);
+        setRole('on-secondary-container', `hsl(${hSec}, 86%, 91%)`);
 
-        setRole('error', `hsl(354, 92%, 75%)`);
-        setRole('on-error', `hsl(354, 72%, 14%)`);
-        setRole('error-container', `hsl(354, 58%, 26%)`);
-        setRole('on-error-container', `hsl(354, 100%, 93%)`);
-        setRole('success', `hsl(154, 68%, 62%)`);
+        setRole('tertiary', `hsl(${hTer}, 54%, ${tDark}%)`);
+        setRole('on-tertiary', `hsl(${hTer}, 64%, 11%)`);
+        setRole('tertiary-container', `hsl(${hTer}, 44%, ${tContDark}%)`);
+        setRole('on-tertiary-container', `hsl(${hTer}, 86%, 91%)`);
+
+        // Authentic Low-Chroma Dark Tonal Surface Ladder (7%–10% neutral tint so accents pop cleanly!)
+        setRole('background', `hsl(${h}, 10%, 6.5%)`);
+        setRole('surface', `hsl(${h}, 10%, 6.5%)`);
+        setRole('surface-container-lowest', `hsl(${h}, 11%, 4.5%)`);
+        setRole('surface-container-low', `hsl(${h}, 9%, 10%)`);
+        setRole('surface-container', `hsl(${h}, 9%, 12.5%)`);
+        setRole('surface-container-high', `hsl(${h}, 9%, 16.5%)`);
+        setRole('surface-container-highest', `hsl(${h}, 9%, 21%)`);
+
+        setRole('on-surface', `hsl(${h}, 12%, 94%)`);
+        setRole('on-surface-variant', `hsl(${h}, 8%, 70%)`);
+        setRole('outline', `hsl(${h}, 9%, 42%)`);
+        setRole('outline-variant', `hsl(${h}, 10%, 24%)`);
+
+        setRole('error', `hsl(354, 88%, 74%)`);
+        setRole('on-error', `hsl(354, 74%, 14%)`);
+        setRole('error-container', `hsl(354, 52%, 25%)`);
+        setRole('on-error-container', `hsl(354, 96%, 92%)`);
+        setRole('success', `hsl(154, 62%, 62%)`);
         setRole('on-success', `hsl(154, 80%, 10%)`);
-        setRole('success-container', `hsl(154, 50%, 20%)`);
-        setRole('on-success-container', `hsl(154, 90%, 90%)`);
-        setRole('warning', `hsl(38, 92%, 68%)`);
+        setRole('success-container', `hsl(154, 44%, 20%)`);
+        setRole('on-success-container', `hsl(154, 86%, 90%)`);
+        setRole('warning', `hsl(38, 90%, 68%)`);
         setRole('on-warning', `hsl(38, 82%, 12%)`);
-        setRole('warning-container', `hsl(38, 56%, 22%)`);
-        setRole('on-warning-container', `hsl(38, 96%, 92%)`);
+        setRole('warning-container', `hsl(38, 52%, 22%)`);
+        setRole('on-warning-container', `hsl(38, 94%, 91%)`);
 
-        setRole('inverse-surface', `hsl(${h}, 22%, 92%)`);
-        setRole('inverse-on-surface', `hsl(${h}, 24%, 12%)`);
-        setRole('inverse-primary', `hsl(${h}, 76%, 48%)`);
-        setRole('scrim', `rgba(5, 6, 14, 0.72)`);
+        setRole('inverse-surface', `hsl(${h}, 10%, 91%)`);
+        setRole('inverse-on-surface', `hsl(${h}, 12%, 12%)`);
+        setRole('inverse-primary', `hsl(${h}, ${Math.min(82, chroma)}%, ${solvePerceptualLightness(h, Math.min(82, chroma), 0.15)}%)`);
+        setRole('scrim', `rgba(5, 6, 12, 0.72)`);
 
-        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(0, 0, 0, 0.24), 0 1px 2px rgba(0, 0, 0, 0.16)`);
-        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.20)`);
-        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(0, 0, 0, 0.48), 0 4px 12px -2px rgba(0, 0, 0, 0.26)`);
+        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(0, 0, 0, 0.26), 0 1px 2px rgba(0, 0, 0, 0.18)`);
+        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.22)`);
+        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(0, 0, 0, 0.52), 0 4px 12px -2px rgba(0, 0, 0, 0.28)`);
     }
 
     document.getElementById('themeModeDarkBtn')?.classList.toggle('active', mode === 'dark');
@@ -1938,9 +1991,7 @@ function initM3Ripples() {
         wave.style.left = `${e.clientX - rect.left - size / 2}px`;
         wave.style.top = `${e.clientY - rect.top - size / 2}px`;
         target.appendChild(wave);
-        const cleanup = () => { if (wave.isConnected) wave.remove(); };
-        wave.addEventListener('animationend', cleanup, { once: true });
-        setTimeout(cleanup, 600);
+        wave.addEventListener('animationend', () => wave.remove(), { once: true });
     }, { passive: true });
 }
 
@@ -2030,6 +2081,30 @@ function updateM3SliderTrack(sliderEl) {
     sliderEl.style.setProperty('--slider-pct', `${pct.toFixed(2)}%`);
 }
 
+let sliderBubbleHideTimer = null;
+function positionM3SliderBubble(sliderEl, show = true) {
+    const bubble = document.getElementById('m3SliderBubble');
+    if (!bubble || !sliderEl) return;
+    if (!show) {
+        bubble.classList.remove('visible');
+        return;
+    }
+    const min = Number(sliderEl.min ?? 0);
+    const max = Number(sliderEl.max ?? 100);
+    const val = Number(sliderEl.value ?? 0);
+    const frac = Math.max(0, Math.min(1, (val - min) / Math.max(0.0001, max - min)));
+    const rect = sliderEl.getBoundingClientRect();
+    const isAngle = sliderEl.id === 'imageDeskewSlider';
+    bubble.textContent = isAngle ? `${val.toFixed(1)}°` : `${Math.round(val)}%`;
+    const thumbX = rect.left + 8 + frac * Math.max(0, rect.width - 16);
+    const clampedX = Math.max(28, Math.min(window.innerWidth - 28, thumbX));
+    bubble.style.left = `${Math.round(clampedX)}px`;
+    bubble.style.top = `${Math.max(8, Math.round(rect.top - 36))}px`;
+    bubble.classList.add('visible');
+    clearTimeout(sliderBubbleHideTimer);
+    sliderBubbleHideTimer = setTimeout(() => bubble.classList.remove('visible'), 1100);
+}
+
 function initM3Sliders() {
     document.querySelectorAll('input[type="range"].split-slider').forEach(updateM3SliderTrack);
     if (document._m3SliderBound) return;
@@ -2037,8 +2112,17 @@ function initM3Sliders() {
     document.addEventListener('input', (e) => {
         if (e.target && e.target.matches('input[type="range"].split-slider')) {
             updateM3SliderTrack(e.target);
+            positionM3SliderBubble(e.target, true);
         }
     });
+    document.addEventListener('pointerdown', (e) => {
+        if (e.target && e.target.matches('input[type="range"].split-slider')) {
+            positionM3SliderBubble(e.target, true);
+        }
+    }, { passive: true });
+    const hideBubble = () => positionM3SliderBubble(document.activeElement, false);
+    window.addEventListener('pointerup', hideBubble, { passive: true });
+    window.addEventListener('pointercancel', hideBubble, { passive: true });
 }
 
 // Image Import & Auto-Deskew
@@ -2210,7 +2294,7 @@ function renderPdfSyllabusPickerUI() {
     if (pill) {
         if (total === 0) {
             pill.textContent = 'All Chapters';
-            pill.className = 'px-2.5 py-0.5 rounded-full m3-surface-high border border-[var(--md-outline-variant)] text-[10px] font-extrabold';
+            pill.className = 'px-2.5 py-1 rounded-full m3-surface-high text-[10px] font-extrabold';
         } else {
             const parts = [];
             if (pLen) parts.push(`P:${pLen}`);
@@ -2446,7 +2530,15 @@ async function runBackgroundLocalOcrForExistingQuestions(manualNotify = false) {
 }
 
 function updateApiKeyIndicator() {
-    // Intentionally kept clean with no blinking dot on the Settings icon
+    const dot = document.getElementById('apiKeyDot');
+    if (!dot) return;
+    if (getApiKey()) {
+        dot.className = 'w-2 h-2 rounded-full absolute top-2 right-2';
+        dot.style.background = 'var(--md-sys-color-primary)';
+    } else {
+        dot.className = 'w-2 h-2 rounded-full animate-ping absolute top-2 right-2';
+        dot.style.background = 'var(--md-sys-color-warning)';
+    }
 }
 
 function updateCloudStatusUI(status = 'idle', detail = '') {
@@ -2888,10 +2980,10 @@ function appendExtractLog(msg, tone = 'info') {
     const box = document.getElementById('extractLiveLog');
     if (!box) return null;
     const d = document.createElement('div');
-    if (tone === 'success') d.className = 'font-bold text-emerald-500 dark:text-emerald-400';
-    else if (tone === 'stitch') d.className = 'font-extrabold text-amber-500 dark:text-amber-300';
-    else if (tone === 'error') d.className = 'font-extrabold text-rose-500 dark:text-rose-400';
-    else { d.className = 'font-semibold'; d.style.color = 'var(--md-primary)'; }
+    if (tone === 'success') { d.className = 'font-bold'; d.style.color = 'var(--md-sys-color-success)'; }
+    else if (tone === 'stitch') { d.className = 'font-extrabold'; d.style.color = 'var(--md-sys-color-warning)'; }
+    else if (tone === 'error') { d.className = 'font-extrabold'; d.style.color = 'var(--md-sys-color-error)'; }
+    else { d.className = 'font-semibold'; d.style.color = 'var(--md-sys-color-primary)'; }
     d.textContent = `• ${msg}`;
     box.appendChild(d);
     box.scrollTop = box.scrollHeight;
@@ -3842,7 +3934,7 @@ async function startPdfExtraction() {
                     isStitched: false,
                     continuesToNextPage: Boolean(b.continuesToNextPage || b.continuesToNext),
                     createdAt: Date.now() + i,
-                    _subjectOverride: softSubjHint,
+                    _subjectOverride: lockedSubj,
                     _sourceSlices: [sliceSpec],
                     _origSourceSlices: [{ ...sliceSpec }],
                     _reviewMeta: {
@@ -4057,7 +4149,7 @@ function renderDrawerChapters() {
             <div class="pt-1">
                 <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', 'ALL')" class="w-full px-3.5 py-2.5 mb-1.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider rounded-full m3-interactive cursor-pointer ${isSubjAllActive ? 'm3-secondary-pill' : 'm3-surface-container'}">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-6 h-6 ${sMeta.shape} m3-primary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
+                        <span class="w-6 h-6 ${sMeta.shape} m3-tertiary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
                         <span>${sMeta.name}</span>
                     </div>
                     <span class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold m3-surface-high">${subjQuestions.length}</span>
@@ -4104,32 +4196,33 @@ function buildCardHtml(q) {
     const stateCls = q.starred ? 'is-starred' : (q.solved ? 'is-solved' : '');
     const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
     const subjShape = q.subject === 'Physics' ? 'm3-clover-8' : (q.subject === 'Mathematics' ? 'm3-gem' : 'm3-cookie-12');
+    const subjBadgeCls = q.subject === 'Chemistry' ? 'm3-tertiary-pill' : (q.subject === 'Mathematics' ? 'm3-secondary-pill' : 'm3-primary-pill');
     const hasTime = (Number(q.timeSpent) || 0) > 0;
     const hasRough = questionHasSavedWork(q);
 
     return `
     <article data-card-id="${q.id}" class="m3-card min-w-0 ${stateCls}">
-        <div class="px-3 py-2 m3-card-top-segment flex items-center justify-between gap-2 flex-nowrap overflow-hidden">
-            <div class="flex items-center gap-2 min-w-0 flex-nowrap overflow-hidden">
-                <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
+        <div class="px-2.5 py-2 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1 flex-nowrap overflow-hidden">
+                <span class="w-7 h-7 ${subjShape} ${subjBadgeCls} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0">Q.${q.questionNumber}</span>
 
-                <div class="m3-card-dropdown-group shrink-0 min-w-0">
-                    <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn">
+                <div class="m3-card-dropdown-group min-w-0">
+                    <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn shrink-0">
                         <span class="card-subj-label">${shortSubj}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
                     </button>
-                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn max-w-[130px] sm:max-w-[190px]">
+                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[165px]">
                         <span class="card-chap-label truncate">${q.chapter}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
                     </button>
                 </div>
 
-                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2.5 py-0.5 rounded-full m3-tertiary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
+                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-tertiary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
                 ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
                 ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
             </div>
 
-            <div class="m3-icon-group m3-icon-group-card shrink-0 ml-auto">
+            <div class="m3-icon-group m3-icon-group-card shrink-0">
                 <button type="button" onclick="window.app.toggleQBool(${q.id}, 'starred')" class="card-star-btn m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star">
                     <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
                 </button>
@@ -4146,14 +4239,14 @@ function buildCardHtml(q) {
                     <i class="ph-bold ph-scissors"></i>
                 </button>
 
-                <button type="button" onclick="window.app.deleteQ(${q.id})" class="m3-icon-group-btn hover:!bg-rose-600 hover:!text-white" title="Delete">
+                <button type="button" onclick="window.app.deleteQ(${q.id})" class="m3-icon-group-btn hover:!bg-[var(--md-sys-color-error)] hover:!text-[var(--md-sys-color-on-error)]" title="Delete">
                     <i class="ph-bold ph-trash"></i>
                 </button>
             </div>
         </div>
 
         <div class="p-3 m3-card-img-segment flex items-center justify-center min-w-0">
-            <img src="${q.imageDataUrl}" draggable="false" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
+            <img src="${q.imageDataUrl}" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
         </div>
     </article>
     `;
@@ -4263,7 +4356,7 @@ function buildPopupCardHtml(q, idx, total) {
 
     return `
     <div class="popup-carousel-card" onclick="event.stopPropagation()">
-        <div class="px-3 py-2 m3-surface-low border-b border-[var(--md-outline-variant)] flex items-center justify-between gap-1.5 shrink-0 overflow-hidden">
+        <div class="px-3.5 py-2.5 m3-surface-container flex items-center justify-between gap-1.5 shrink-0 overflow-hidden">
             <div class="flex items-center gap-1.5 min-w-0">
                 <div class="m3-icon-group m3-icon-group-wb shrink-0">
                     <button type="button" ${!hasPrev ? 'disabled' : ''} onclick="window.app.navigatePopupQuestion(-1)" class="m3-icon-group-btn" title="Previous (Left Arrow / Swipe Right)">
@@ -4284,7 +4377,7 @@ function buildPopupCardHtml(q, idx, total) {
                     `).join('')}
                 </div>
 
-                <button type="button" onclick="window.app.toggleQuestionTimer()" ondblclick="window.app.resetQuestionTimer()" class="h-8 px-2.5 rounded-full m3-surface-high border border-[var(--md-outline-variant)] text-[11px] font-mono font-extrabold flex items-center gap-1 shrink-0" title="Click: Start/Pause (T) • Double-Click: Reset">
+                <button type="button" onclick="window.app.toggleQuestionTimer()" ondblclick="window.app.resetQuestionTimer()" class="h-8 px-2.5 rounded-full m3-surface-highest text-[11px] font-mono font-extrabold flex items-center gap-1 shrink-0 m3-interactive" title="Click: Start/Pause (T) • Double-Click: Reset">
                     <i class="${timerIconClass}"></i>
                     <span class="popup-timer-text">${timerText}</span>
                 </button>
@@ -4316,10 +4409,8 @@ function buildPopupCardHtml(q, idx, total) {
             </div>
         </div>
 
-        <div class="popup-img-scroller w-full flex-1 min-h-0 overflow-y-auto bg-white p-3 sm:p-5 select-none">
-            <div class="min-h-full w-full flex items-center justify-center">
-                <img src="${q.imageDataUrl}" draggable="false" oncontextmenu="return false;" alt="Q.${q.questionNumber}" class="popup-question-img w-full max-w-3xl h-auto block rounded-xl select-none">
-            </div>
+        <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage flex p-3 sm:p-5 select-none">
+            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="m-auto max-w-full max-h-[calc(82dvh-74px)] w-auto h-auto object-contain rounded-xl select-none pointer-events-none">
         </div>
     </div>
     `;
@@ -4365,7 +4456,7 @@ function animatePopupCarouselToNeighbor(dir) {
 
     state.isPopupAnimating = true;
     initQuestionTimerIdle();
-    track.style.transition = 'transform 0.25s cubic-bezier(0.2, 0, 0, 1)';
+    track.style.transition = 'transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast)';
     track.style.transform = dir > 0 ? 'translate3d(-200vw, 0, 0)' : 'translate3d(0vw, 0, 0)';
 
     setTimeout(() => {
@@ -4449,7 +4540,7 @@ function initPopupSwipeNavigation() {
         } else if (currentDX > threshold && canPrev) {
             animatePopupCarouselToNeighbor(-1);
         } else {
-            track.style.transition = 'transform 0.22s cubic-bezier(0.2, 0, 0, 1)';
+            track.style.transition = 'transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast)';
             track.style.transform = 'translate3d(-100vw, 0, 0)';
         }
         currentDX = 0;
@@ -6697,7 +6788,7 @@ function mcRenderOverlayAndSidebar() {
         const chaps = JEE_CHAPTERS[m.subject] || JEE_CHAPTERS.Physics;
         const canStitch = idx > 0 || mcState.hasPrevQuestion;
         return `
-        <div class="p-2.5 rounded-2xl m3-surface-high border border-[var(--md-outline-variant)] space-y-2 ${m.excluded ? 'opacity-50' : ''}">
+        <div class="p-3 rounded-[20px] m3-surface-container space-y-2 ${m.excluded ? 'opacity-50' : ''}">
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5">
                     <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full m3-primary-pill">${mcState.isTwoCol ? (reg.colIdx === 0 ? 'L' : 'R') : '#'}${reg.segIdx + 1}</span>
@@ -6705,11 +6796,11 @@ function mcRenderOverlayAndSidebar() {
                 </div>
                 <div class="flex items-center gap-2">
                     ${canStitch ? `
-                    <label class="flex items-center gap-1.5 text-[10.5px] font-bold text-amber-400 cursor-pointer" title="Stitch this slice onto the bottom of the previous question">
+                    <label class="flex items-center gap-1.5 text-[10.5px] font-bold cursor-pointer" style="color: var(--md-sys-color-warning);" title="Stitch this slice onto the bottom of the previous question">
                         <input type="checkbox" ${m.stitchPrev ? 'checked' : ''} onchange="window.app.mcUpdateRegion('${reg.key}', 'stitchPrev', this.checked)" class="m3-switch m3-switch-sm m3-switch-warn">
                         <span>Stitch</span>
                     </label>` : ''}
-                    <label class="flex items-center gap-1.5 text-[10.5px] font-bold text-rose-400 cursor-pointer">
+                    <label class="flex items-center gap-1.5 text-[10.5px] font-bold cursor-pointer" style="color: var(--md-sys-color-error);">
                         <input type="checkbox" ${m.excluded ? 'checked' : ''} onchange="window.app.mcUpdateRegion('${reg.key}', 'excluded', this.checked)" class="m3-switch m3-switch-sm m3-switch-danger">
                         <span>Skip</span>
                     </label>
@@ -6985,6 +7076,9 @@ function brRenderCurrent() {
         else if (item._reviewMeta?.needsReview) stateCls = 'is-review';
         return `<button type="button" onclick="window.app.brJumpTo(${origIdx})" class="br-palette-pill ${stateCls} ${isCurr ? 'is-current' : ''}">Q.${item.questionNumber}</button>`;
     }).join('');
+    requestAnimationFrame(() => {
+        palette.querySelector('.br-palette-pill.is-current')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    });
 }
 
 window.app = {
@@ -7002,7 +7096,7 @@ window.app = {
             this.refreshLocalAiBorderStatus(false);
         } else if (pill && dot && txt) {
             pill.className = 'm3-ai-status-pill';
-            dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+            dot.className = 'w-2 h-2 rounded-full'; dot.style.background = 'var(--md-sys-color-outline)';
             txt.textContent = 'Off (Using Local v3.0 Engine)';
         }
     },
@@ -7443,18 +7537,18 @@ window.app = {
         if (!pill || !dot || !txt || !aiBorders) return;
 
         pill.className = 'm3-ai-status-pill is-checking';
-        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+        dot.className = 'w-2 h-2 rounded-full animate-pulse'; dot.style.background = 'var(--md-sys-color-warning)';
         txt.textContent = 'Checking Termux AI server...';
 
         const res = await aiBorders.testConnection();
         if (res.ok) {
             pill.className = 'm3-ai-status-pill is-online';
-            dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+            dot.className = 'w-2 h-2 rounded-full'; dot.style.background = 'var(--md-sys-color-success)';
             txt.textContent = `Connected: ${res.kind === 'ollama' ? 'Ollama' : 'llama-server'} (${res.modelName})`;
             if (notify) toast(`Connected to Local AI at ${res.url} (${res.modelName}) ✓`, 'success');
         } else {
             pill.className = 'm3-ai-status-pill is-offline';
-            dot.className = 'w-2 h-2 rounded-full bg-rose-400';
+            dot.className = 'w-2 h-2 rounded-full'; dot.style.background = 'var(--md-sys-color-error)';
             txt.textContent = 'Offline — Start llama-server in Termux';
             if (notify) toast(res.error || 'Local AI server offline', 'warn');
         }
@@ -7780,6 +7874,8 @@ window.app = {
         if (localUrlInp) localUrlInp.value = localStorage.getItem('jee_local_ai_borders_url_v3') || '';
         document.getElementById('githubTokenInput').value = getGithubToken();
         document.getElementById('cloudAutoSyncCheckbox').checked = isCloudAutoSyncEnabled();
+        const darkPaperChk = document.getElementById('darkPaperModeChk');
+        if (darkPaperChk) darkPaperChk.checked = localStorage.getItem('jee_dark_paper_mode') === 'true';
         const autoSolveChk = document.getElementById('autoSolveHintsCheckbox');
         if (autoSolveChk) autoSolveChk.checked = isAutoSolveHintsEnabled();
 
@@ -7915,7 +8011,7 @@ window.app = {
                     ],
                     {
                         duration: 240,
-                        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                        easing: getComputedStyle(document.documentElement).getPropertyValue('--md-sys-motion-spatial-fast').trim() || 'ease-out',
                         fill: 'forwards'
                     }
                 );
@@ -8385,6 +8481,10 @@ window.app = {
     setThemeMode(mode) {
         applyMaterialThemeFromSeed(localStorage.getItem('jee_m3_seed_color') || '#4f46e5', mode);
         toast(`Switched to Material 3 Expressive ${mode === 'light' ? 'Light' : 'Dark'} Mode`, 'success');
+    },
+    toggleDarkPaperMode(enabled) {
+        applyDarkPaperMode(enabled, true);
+        toast(`Soft Dark Paper ${enabled ? 'ON' : 'OFF'}`, 'info');
     },
 
     toggleFullscreen() {
@@ -8869,12 +8969,48 @@ window.app = {
 
     toggleFormulaDrawer(force) {
         const drawer = document.getElementById('wbFormulaDrawer');
+        const backdrop = document.getElementById('wbFormulaBackdrop');
         const btn = document.getElementById('wbFormulaDrawerBtn');
         if (!drawer) return;
         const open = typeof force === 'boolean' ? force : drawer.classList.contains('hidden');
+        drawer.style.transform = '';
         drawer.classList.toggle('hidden', !open);
         drawer.classList.toggle('flex', open);
+        drawer.classList.toggle('is-sheet-open', open);
+        backdrop?.classList.toggle('hidden', !open);
         btn?.classList.toggle('active-state', open);
+
+        // Bind swipe-down-to-dismiss on the pill handle once
+        const handleZone = document.getElementById('wbFormulaHandleZone');
+        if (open && handleZone && !handleZone._swipeBound) {
+            handleZone._swipeBound = true;
+            handleZone.onpointerdown = (e) => {
+                e.preventDefault();
+                handleZone.setPointerCapture(e.pointerId);
+                const startY = e.clientY;
+                let lastDy = 0;
+                drawer.classList.remove('is-sheet-open');
+                drawer.style.transition = 'none';
+                const onMove = (ev) => {
+                    lastDy = Math.max(0, ev.clientY - startY);
+                    drawer.style.transform = `translate3d(0, ${lastDy}px, 0)`;
+                };
+                const onUp = () => {
+                    window.removeEventListener('pointermove', onMove);
+                    window.removeEventListener('pointerup', onUp);
+                    window.removeEventListener('pointercancel', onUp);
+                    drawer.style.transition = '';
+                    if (lastDy > 68) {
+                        window.app.toggleFormulaDrawer(false);
+                    } else {
+                        drawer.style.transform = '';
+                    }
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+                window.addEventListener('pointercancel', onUp);
+            };
+        }
     },
 
     toggleBlindReattemptMode() {
@@ -9446,6 +9582,7 @@ window.addEventListener('resize', () => {
     initSwipeableStatusSegmentedBar();
     initPopupSwipeNavigation();
     initWhiteboardThreeFingerSwipe();
+    applyDarkPaperMode(localStorage.getItem('jee_dark_paper_mode') === 'true', false);
     applyMaterialThemeFromSeed(
         localStorage.getItem('jee_m3_seed_color') || '#4f46e5',
         localStorage.getItem('jee_m3_theme_mode') || 'dark'
