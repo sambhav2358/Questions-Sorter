@@ -81,14 +81,16 @@
                 </span>
                 <span class="m3-rail-label">Maths</span>
             </button>
+        </div>
+
         <!-- Bottom Rail Actions -->
-        <div class="flex flex-col items-center gap-1.5 pt-2">
-            <button type="button" onclick="window.app.toggleQuickThemeMode()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Switch Light / Dark Theme">
+        <div class="flex flex-col items-center gap-2 pt-2 shrink-0">
+            <button type="button" onclick="window.app.toggleQuickThemeMode()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Switch Light / Dark Theme">
                 <i id="railThemeIcon" class="ph-bold ph-sun text-base"></i>
             </button>
-            <button type="button" onclick="window.app.openSettingsModal()" id="apiSettingsBtn" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center relative" title="Settings">
+            <button type="button" onclick="window.app.openSettingsModal()" id="apiSettingsBtn" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0 relative" title="Settings">
                 <i class="ph-bold ph-gear text-lg"></i>
-                <span id="apiKeyDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 absolute top-1.5 right-1.5"></span>
+                <span id="apiKeyDot" class="w-2 h-2 rounded-full bg-amber-400 absolute top-2 right-2"></span>
             </button>
         </div>
     </nav>
@@ -222,10 +224,6 @@
                 <span class="m3-bottom-pill"><i class="ph-bold ph-tree-structure text-xl"></i></span>
                 <span class="text-[11px] font-bold">Chapters</span>
             </button>
-            <button type="button" data-bottom-nav="AI" onclick="window.app.openSolverModal()" class="m3-bottom-dest">
-                <span class="m3-bottom-pill"><i class="ph-bold ph-lightbulb text-xl"></i></span>
-                <span class="text-[11px] font-bold">AI Keys</span>
-            </button>
             <button type="button" data-bottom-nav="SETTINGS" onclick="window.app.openSettingsModal()" class="m3-bottom-dest">
                 <span class="m3-bottom-pill"><i class="ph-bold ph-gear text-xl"></i></span>
                 <span class="text-[11px] font-bold">Settings</span>
@@ -242,10 +240,6 @@
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.pickRandomQuestion();" class="m3-fab-menu-item">
                 <i class="ph-bold ph-shuffle text-lg"></i>
                 <span>Random Question</span>
-            </button>
-            <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openSolverModal();" class="m3-fab-menu-item">
-                <i class="ph-bold ph-lightbulb text-lg"></i>
-                <span>AI Keys &amp; Hints</span>
             </button>
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openUploadModal();" class="m3-fab-menu-item">
                 <i class="ph-bold ph-image text-lg"></i>
