@@ -1489,7 +1489,7 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     const root = document.documentElement;
     const sat = Math.max(66, s);
     const hSec = (h + 18) % 360;
-    const hTer = (h + 150) % 360;
+    const hTer = (h + 36) % 360;
 
     root.classList.toggle('dark', mode === 'dark');
     if (persist) {
@@ -1938,7 +1938,9 @@ function initM3Ripples() {
         wave.style.left = `${e.clientX - rect.left - size / 2}px`;
         wave.style.top = `${e.clientY - rect.top - size / 2}px`;
         target.appendChild(wave);
-        wave.addEventListener('animationend', () => wave.remove(), { once: true });
+        const cleanup = () => { if (wave.isConnected) wave.remove(); };
+        wave.addEventListener('animationend', cleanup, { once: true });
+        setTimeout(cleanup, 600);
     }, { passive: true });
 }
 
@@ -2444,15 +2446,7 @@ async function runBackgroundLocalOcrForExistingQuestions(manualNotify = false) {
 }
 
 function updateApiKeyIndicator() {
-    const dot = document.getElementById('apiKeyDot');
-    if (!dot) return;
-    if (getApiKey()) {
-        dot.className = 'w-2 h-2 rounded-full absolute top-1 right-1';
-        dot.style.background = 'var(--md-primary)';
-    } else {
-        dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping absolute top-1 right-1';
-        dot.style.background = '';
-    }
+    // Intentionally kept clean with no blinking dot on the Settings icon
 }
 
 function updateCloudStatusUI(status = 'idle', detail = '') {
@@ -3848,7 +3842,7 @@ async function startPdfExtraction() {
                     isStitched: false,
                     continuesToNextPage: Boolean(b.continuesToNextPage || b.continuesToNext),
                     createdAt: Date.now() + i,
-                    _subjectOverride: lockedSubj,
+                    _subjectOverride: softSubjHint,
                     _sourceSlices: [sliceSpec],
                     _origSourceSlices: [{ ...sliceSpec }],
                     _reviewMeta: {
@@ -4063,7 +4057,7 @@ function renderDrawerChapters() {
             <div class="pt-1">
                 <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', 'ALL')" class="w-full px-3.5 py-2.5 mb-1.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider rounded-full m3-interactive cursor-pointer ${isSubjAllActive ? 'm3-secondary-pill' : 'm3-surface-container'}">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-6 h-6 ${sMeta.shape} m3-tertiary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
+                        <span class="w-6 h-6 ${sMeta.shape} m3-primary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
                         <span>${sMeta.name}</span>
                     </div>
                     <span class="px-2 py-0.5 rounded-full font-mono text-[11px] font-bold m3-surface-high">${subjQuestions.length}</span>
@@ -4159,7 +4153,7 @@ function buildCardHtml(q) {
         </div>
 
         <div class="p-3 m3-card-img-segment flex items-center justify-center min-w-0">
-            <img src="${q.imageDataUrl}" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
+            <img src="${q.imageDataUrl}" draggable="false" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
         </div>
     </article>
     `;
@@ -4322,8 +4316,10 @@ function buildPopupCardHtml(q, idx, total) {
             </div>
         </div>
 
-        <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white flex p-3 sm:p-5 select-none">
-            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="m-auto max-w-full max-h-[calc(82dvh-74px)] w-auto h-auto object-contain rounded-xl select-none pointer-events-none">
+        <div class="popup-img-scroller w-full flex-1 min-h-0 overflow-y-auto bg-white p-3 sm:p-5 select-none">
+            <div class="min-h-full w-full flex items-center justify-center">
+                <img src="${q.imageDataUrl}" draggable="false" oncontextmenu="return false;" alt="Q.${q.questionNumber}" class="popup-question-img w-full max-w-3xl h-auto block rounded-xl select-none">
+            </div>
         </div>
     </div>
     `;
