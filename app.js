@@ -401,6 +401,8 @@ const state = {
     isSolverMinimized: false,
     stopSolverRequested: false,
     solverAbortController: null,
+    bentoCollapsed: localStorage.getItem('jee_bento_collapsed') === 'true',
+    feedLayout: localStorage.getItem('jee_feed_layout') || 'AUTO',
     lastScrollTop: 0
 };
 
@@ -1515,6 +1517,8 @@ function applyDarkPaperMode(enabled, persist = true) {
     if (persist) localStorage.setItem('jee_dark_paper_mode', String(isOn));
     const chk = document.getElementById('darkPaperModeChk');
     if (chk) chk.checked = isOn;
+    const railBtn = document.getElementById('railDarkPaperBtn');
+    if (railBtn) railBtn.classList.toggle('active-state', isOn);
 }
 
 function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true) {
@@ -4173,12 +4177,18 @@ function renderDrawerChapters() {
             rows.forEach(([cName, st]) => {
                 const active = state.subject === sMeta.name && state.chapter === cName;
                 const safeName = cName.replace(/'/g, "\\'");
+                const pct = st.total > 0 ? Math.round((st.solved / st.total) * 100) : 0;
                 html += `
-                    <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', '${safeName}')" class="w-full px-4 py-2.5 m3-group-item flex items-center justify-between text-xs cursor-pointer ${active ? 'm3-secondary-pill !rounded-full font-extrabold' : 'font-semibold'}">
-                        <span class="truncate pr-2">${cName}</span>
-                        <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10.5px]">
-                            ${st.starred > 0 ? `<span class="font-extrabold" style="color: var(${active ? '--md-sys-color-on-secondary-container' : '--md-sys-color-primary'});">★${st.starred}</span>` : ''}
-                            <span class="px-2 py-0.5 rounded-full font-bold ${active ? 'm3-primary-pill' : 'm3-surface-container m3-text-muted'}">${st.solved}/${st.total}</span>
+                    <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', '${safeName}')" class="w-full px-4 py-2.5 m3-group-item flex flex-col text-left text-xs cursor-pointer ${active ? 'm3-secondary-pill !rounded-[20px] font-extrabold' : 'font-semibold'}">
+                        <div class="w-full flex items-center justify-between gap-2">
+                            <span class="truncate pr-1">${cName}</span>
+                            <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10.5px]">
+                                ${st.starred > 0 ? `<span class="font-extrabold" style="color: var(${active ? '--md-sys-color-on-secondary-container' : '--md-sys-color-primary'});">★${st.starred}</span>` : ''}
+                                <span class="px-2 py-0.5 rounded-full font-bold ${active ? 'm3-primary-pill' : 'm3-surface-container m3-text-muted'}">${st.solved}/${st.total}</span>
+                            </div>
+                        </div>
+                        <div class="m3-chap-progress-track">
+                            <div class="m3-chap-progress-fill" style="width: ${pct}%;"></div>
                         </div>
                     </button>
                 `;
@@ -4190,8 +4200,13 @@ function renderDrawerChapters() {
     list.innerHTML = html;
 
     const solvedTotal = all.filter(q => q.solved).length;
+    const solvedPct = all.length > 0 ? Math.round((solvedTotal / all.length) * 100) : 0;
     const progEl = document.getElementById('drawerProgressText');
     if (progEl) progEl.textContent = `Solved: ${solvedTotal} / ${all.length}`;
+    const pctEl = document.getElementById('drawerProgressPct');
+    if (pctEl) pctEl.textContent = `${solvedPct}%`;
+    const fillEl = document.getElementById('drawerProgressFill');
+    if (fillEl) fillEl.style.width = `${solvedPct}%`;
 }
 
 function questionHasSavedWork(q) {
@@ -4202,12 +4217,147 @@ function questionHasSavedWork(q) {
     return Array.isArray(q.whiteboardData.items) && q.whiteboardData.items.length > 1;
 }
 
+function buildExpressiveBentoHtml(filteredList) {
+    const all = state.questions;
+    if (all.length === 0) return '';
+
+    const scoped = all.filter(q =>
+        (state.subject === 'ALL' || q.subject === state.subject) &&
+        (state.chapter === 'ALL' || q.chapter === state.chapter) &&
+        (state.paper === 'ALL' || q.paperName === state.paper)
+    );
+    const total = scoped.length;
+    const solved = scoped.filter(q => q.solved).length;
+    const unsolved = total - solved;
+    const starred = scoped.filter(q => q.starred).length;
+    const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+
+    const scopeTitle = state.chapter !== 'ALL'
+        ? state.chapter
+        : (state.subject !== 'ALL' ? state.subject : 'Question Vault');
+    const scopeEyebrow = state.chapter !== 'ALL'
+        ? `${state.subject} • Active Chapter`
+        : (state.subject !== 'ALL' ? 'Subject Focus' : 'JEE Master Workspace');
+    const watermarkShape = state.subject === 'Physics'
+        ? 'm3-clover-8'
+        : (state.subject === 'Chemistry' ? 'm3-cookie-12' : (state.subject === 'Mathematics' ? 'm3-gem' : 'm3-sunny-16'));
+
+    const hasAnyFilter = state.subject !== 'ALL' || state.chapter !== 'ALL' || state.paper !== 'ALL' || state.tagFilter !== 'ALL' || state.status !== 'ALL' || Boolean(state.search.trim());
+    const darkPaperOn = document.documentElement.classList.contains('m3-dark-paper');
+
+    if (state.bentoCollapsed) {
+        return `
+        <section id="m3HeroBento" class="m3-bento-section max-w-full">
+            <div class="m3-bento-collapsed">
+                <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span class="w-7 h-7 ${watermarkShape} m3-primary-pill flex items-center justify-center shrink-0">
+                        <i class="ph-bold ph-sparkle text-xs"></i>
+                    </span>
+                    <span class="m3-label-large-emp truncate">${scopeTitle}</span>
+                    <span class="px-2.5 py-0.5 rounded-full m3-primary-pill font-mono text-[10.5px] font-extrabold shrink-0">${pct}% • ${solved}/${total}</span>
+                    <span class="hidden sm:inline text-[11px] m3-text-muted font-mono shrink-0">Showing ${filteredList.length}</span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="h-7 px-2.5 rounded-full m3-btn-tonal text-[10.5px]">Reset</button>` : ''}
+                    <button type="button" onclick="window.app.toggleBentoCollapsed()" class="w-8 h-8 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Expand Studio Header">
+                        <i class="ph-bold ph-caret-down text-xs"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+        `;
+    }
+
+    const r = 24;
+    const circ = +(2 * Math.PI * r).toFixed(2);
+    const dashOffset = +(circ * (1 - pct / 100)).toFixed(2);
+
+    return `
+    <section id="m3HeroBento" class="m3-bento-section">
+        <div class="m3-bento-grid">
+            <!-- TILE 1: Expressive Editorial Scope Hero -->
+            <div class="m3-bento-hero">
+                <span class="m3-bento-watermark ${watermarkShape}" aria-hidden="true"></span>
+                <div class="flex items-center justify-between gap-2 relative z-10">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full m3-primary-pill text-[10.5px] font-extrabold uppercase tracking-wider">
+                        <i class="ph-fill ph-sparkle text-xs"></i>
+                        <span>${scopeEyebrow}</span>
+                    </span>
+                    <button type="button" onclick="window.app.toggleBentoCollapsed()" class="w-8 h-8 rounded-full m3-surface-container m3-interactive flex items-center justify-center shrink-0" title="Minimize Studio Header">
+                        <i class="ph-bold ph-caret-up text-xs"></i>
+                    </button>
+                </div>
+
+                <div class="relative z-10 space-y-1.5">
+                    <h1 class="m3-bento-display-title truncate" title="${scopeTitle}">${scopeTitle}</h1>
+                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span class="px-2.5 py-0.5 rounded-full m3-surface-container font-mono font-bold">
+                            Showing ${filteredList.length} of ${total}
+                        </span>
+                        ${state.paper !== 'ALL' ? `<span class="px-2.5 py-0.5 rounded-full m3-secondary-pill font-bold truncate max-w-[180px]">${state.paper}</span>` : ''}
+                        ${state.tagFilter !== 'ALL' ? `<span class="px-2.5 py-0.5 rounded-full m3-primary-pill font-extrabold">Tag: ${state.tagFilter}</span>` : ''}
+                        ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="px-2.5 py-0.5 rounded-full m3-btn-tonal text-[10.5px] font-extrabold inline-flex items-center gap-1"><i class="ph-bold ph-arrow-counter-clockwise text-[10px]"></i> Reset</button>` : ''}
+                    </div>
+                </div>
+            </div>
+
+            <!-- TILE 2: Live Mastery Ring & Tappable Micro-Pills -->
+            <div class="m3-bento-mastery">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted">Mastery</div>
+                        <div class="font-mono font-extrabold text-2xl leading-tight mt-0.5" style="color: var(--md-sys-color-primary);">${pct}%</div>
+                        <div class="text-[11px] font-mono m3-text-muted">${solved} / ${total} solved</div>
+                    </div>
+                    <svg class="w-16 h-16 shrink-0 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
+                        <circle class="m3-mastery-ring-track" cx="30" cy="30" r="${r}" stroke-width="6"></circle>
+                        <circle class="m3-mastery-ring-fill" cx="30" cy="30" r="${r}" stroke-width="6" stroke-dasharray="${circ}" stroke-dashoffset="${dashOffset}"></circle>
+                    </svg>
+                </div>
+
+                <div class="flex items-center gap-1.5 flex-wrap">
+                    <button type="button" onclick="window.app.setStatus('UNSOLVED')" class="px-2.5 py-1 rounded-full m3-surface-container m3-interactive font-mono text-[10.5px] font-bold flex items-center gap-1">
+                        <i class="ph-bold ph-circle text-[10px]"></i>
+                        <span>${unsolved} Left</span>
+                    </button>
+                    <button type="button" onclick="window.app.setStatus('STARRED')" class="px-2.5 py-1 rounded-full m3-primary-pill m3-interactive font-mono text-[10.5px] font-extrabold flex items-center gap-1">
+                        <i class="ph-fill ph-star text-[10px]"></i>
+                        <span>${starred} Starred</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- TILE 3: Expressive Shape Quick Studio Pad -->
+            <div class="m3-bento-actions">
+                <button type="button" onclick="window.app.pickRandomQuestion()" class="m3-bento-action-btn m3-interactive" title="Jump to a Random Question">
+                    <span class="m3-bento-shape-badge m3-clover-8"><i class="ph-bold ph-shuffle"></i></span>
+                    <span>Random</span>
+                </button>
+                <button type="button" onclick="window.app.toggleDarkPaperQuick()" class="m3-bento-action-btn m3-interactive ${darkPaperOn ? 'is-active-tile' : ''}" title="Toggle Soft Dark Paper Mode">
+                    <span class="m3-bento-shape-badge m3-cookie-12"><i class="ph-bold ph-moon-stars"></i></span>
+                    <span>Dark Paper</span>
+                </button>
+                <button type="button" onclick="window.app.openSolverModal()" class="m3-bento-action-btn m3-interactive" title="Open AI Answer Key &amp; 1-Line Hint Solver">
+                    <span class="m3-bento-shape-badge m3-flower-4"><i class="ph-bold ph-lightbulb"></i></span>
+                    <span>AI Hints</span>
+                </button>
+                <button type="button" onclick="window.app.openUploadModal()" class="m3-bento-action-btn m3-interactive" title="Import New PDF or Question Photo">
+                    <span class="m3-bento-shape-badge m3-gem"><i class="ph-bold ph-file-plus"></i></span>
+                    <span>Add PDF</span>
+                </button>
+            </div>
+        </div>
+    </section>
+    `;
+}
+
 function buildCardHtml(q) {
     const stateCls = q.starred ? 'is-starred' : (q.solved ? 'is-solved' : '');
     const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
     const subjShape = q.subject === 'Physics' ? 'm3-clover-8' : (q.subject === 'Mathematics' ? 'm3-gem' : 'm3-cookie-12');
     const hasTime = (Number(q.timeSpent) || 0) > 0;
     const hasRough = questionHasSavedWork(q);
+    const hasAiKey = Boolean(q.answerKey && q.answerKey !== 'Not solved yet');
 
     return `
     <article data-card-id="${q.id}" class="m3-card min-w-0 ${stateCls}">
@@ -4220,7 +4370,7 @@ function buildCardHtml(q) {
                         <span class="card-subj-label">${shortSubj}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
                     </button>
-                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[165px]">
+                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[175px]">
                         <span class="card-chap-label truncate">${q.chapter}</span>
                         <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
                     </button>
@@ -4229,6 +4379,7 @@ function buildCardHtml(q) {
                 ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
                 ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
                 ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
+                ${hasAiKey ? `<span class="hidden sm:inline-flex px-1.5 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-bold shrink-0" title="AI Answer Key &amp; Hint Ready"><i class="ph-fill ph-lightbulb"></i></span>` : ''}
             </div>
 
             <div class="m3-icon-group m3-icon-group-card shrink-0">
@@ -4254,8 +4405,18 @@ function buildCardHtml(q) {
             </div>
         </div>
 
-        <div class="p-3 m3-card-img-segment flex items-center justify-center min-w-0">
+        <div class="m3-card-img-wrap p-3 m3-card-img-segment flex items-center justify-center min-w-0">
             <img src="${q.imageDataUrl}" draggable="false" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
+            <div class="m3-card-quick-overlay">
+                <button type="button" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" class="m3-card-quick-pill" title="Inspect Question">
+                    <i class="ph-bold ph-magnifying-glass-plus text-xs"></i>
+                    <span>Inspect</span>
+                </button>
+                <button type="button" onclick="event.stopPropagation(); window.app.openScratchpad(${q.id})" class="m3-card-quick-pill" title="Solve on Whiteboard">
+                    <i class="ph-bold ph-pencil-line text-xs"></i>
+                    <span>Board</span>
+                </button>
+            </div>
         </div>
     </article>
     `;
@@ -4265,8 +4426,15 @@ function renderFeed() {
     const container = document.getElementById('mainFeedContainer');
     const list = getFiltered();
 
+    const layoutIcon = document.getElementById('feedLayoutToggleIcon');
+    if (layoutIcon) {
+        layoutIcon.className = state.feedLayout === 'SINGLE' ? 'ph-bold ph-rows text-sm' : 'ph-bold ph-columns text-sm';
+    }
+
     if (list.length === 0) {
+        const bentoHtml = state.questions.length > 0 && !state.isSyncingCloud ? buildExpressiveBentoHtml(list) : '';
         container.innerHTML = `
+            ${bentoHtml}
             <div class="max-w-lg w-full m-auto m3-dialog p-8 text-center space-y-4">
                 <div class="m3-loading-orb mx-auto">
                     ${state.isSyncingCloud
@@ -4291,9 +4459,9 @@ function renderFeed() {
                 </p>
                 ${!state.isSyncingCloud ? `
                 <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                    ${state.search || state.tagFilter !== 'ALL' ? `
-                        <button type="button" onclick="window.app.clearSearch(); window.app.setTagFilter('ALL');" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
-                            <i class="ph-bold ph-x"></i> Clear Filter
+                    ${state.search || state.tagFilter !== 'ALL' || state.status !== 'ALL' || state.chapter !== 'ALL' ? `
+                        <button type="button" onclick="window.app.resetAllFilters()" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
+                            <i class="ph-bold ph-arrow-counter-clockwise"></i> Reset Filters
                         </button>
                     ` : ''}
                     <button type="button" onclick="window.app.openUploadModal()" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
@@ -4313,9 +4481,15 @@ function renderFeed() {
         return;
     }
 
-    const isTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
+    const bentoHtml = buildExpressiveBentoHtml(list);
+    const isTwoCol = state.feedLayout !== 'SINGLE' && window.innerWidth >= 1080 && !isVerticalScreen();
     if (!isTwoCol) {
-        container.innerHTML = `<div class="shrink-0 flex flex-col gap-3.5 pb-28 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>`;
+        container.innerHTML = `
+            <div class="shrink-0 w-full max-w-4xl mx-auto pb-28">
+                ${bentoHtml}
+                <div class="flex flex-col gap-3.5 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>
+            </div>
+        `;
     } else {
         const colLeft = [], colRight = [];
         let leftHeight = 0, rightHeight = 0;
@@ -4325,9 +4499,12 @@ function renderFeed() {
             else { colRight.push(buildCardHtml(q)); rightHeight += estH; }
         });
         container.innerHTML = `
-            <div class="shrink-0 grid grid-cols-2 gap-4 items-start pb-28 w-full">
-                <div class="flex flex-col gap-4 min-w-0">${colLeft.join('')}</div>
-                <div class="flex flex-col gap-4 min-w-0">${colRight.join('')}</div>
+            <div class="shrink-0 w-full pb-28">
+                ${bentoHtml}
+                <div class="grid grid-cols-2 gap-4 items-start w-full">
+                    <div class="flex flex-col gap-4 min-w-0">${colLeft.join('')}</div>
+                    <div class="flex flex-col gap-4 min-w-0">${colRight.join('')}</div>
+                </div>
             </div>
         `;
     }
@@ -8362,7 +8539,38 @@ window.app = {
         const next = typeof force === 'boolean' ? force : !state.fabMenuOpen;
         state.fabMenuOpen = next;
         document.getElementById('m3FabHost')?.classList.toggle('is-menu-open', next);
+        document.getElementById('mobileDockFabBtn')?.classList.toggle('is-open', next);
         document.getElementById('fabMenuBackdrop')?.classList.toggle('hidden', !next);
+    },
+    toggleBentoCollapsed() {
+        state.bentoCollapsed = !state.bentoCollapsed;
+        localStorage.setItem('jee_bento_collapsed', String(state.bentoCollapsed));
+        renderFeed();
+    },
+    toggleFeedLayout() {
+        state.feedLayout = state.feedLayout === 'SINGLE' ? 'AUTO' : 'SINGLE';
+        localStorage.setItem('jee_feed_layout', state.feedLayout);
+        renderFeed();
+        toast(state.feedLayout === 'SINGLE' ? 'Switched to Focus 1-Column View' : 'Switched to 2-Column Masonry View', 'info');
+    },
+    toggleDarkPaperQuick() {
+        const next = !document.documentElement.classList.contains('m3-dark-paper');
+        applyDarkPaperMode(next, true);
+        renderFeed();
+        toast(`Soft Dark Paper ${next ? 'ON' : 'OFF'}`, 'info');
+    },
+    resetAllFilters() {
+        state.subject = 'ALL';
+        state.chapter = 'ALL';
+        state.paper = 'ALL';
+        state.tagFilter = 'ALL';
+        state.status = 'ALL';
+        state.search = '';
+        const inp = document.getElementById('searchBox');
+        if (inp) inp.value = '';
+        document.getElementById('clearSearchBtn')?.classList.add('hidden');
+        renderAll();
+        triggerWorkspacePlaneTransition('ELEVATE');
     },
     toggleQuickThemeMode() {
         const nextMode = getThemeMode() === 'dark' ? 'light' : 'dark';
@@ -8389,8 +8597,11 @@ window.app = {
         closeCustomDropdown();
         const d = document.getElementById('chaptersDrawer');
         const b = document.getElementById('drawerBackdrop');
-        const open = typeof force === 'boolean' ? force : d.classList.contains('-translate-x-full');
-        d.classList.toggle('-translate-x-full', !open);
+        if (!d || !b) return;
+        const isClosed = d.classList.contains('-translate-x-[112%]') || d.classList.contains('-translate-x-full');
+        const open = typeof force === 'boolean' ? force : isClosed;
+        d.classList.remove('-translate-x-full');
+        d.classList.toggle('-translate-x-[112%]', !open);
         b.classList.toggle('hidden', !open);
     },
     selectSubjectChapter(subj, chap) {
