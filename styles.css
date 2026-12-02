@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 6.1.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 6.2.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -2318,8 +2318,8 @@ input[type="range"].split-slider::-moz-range-thumb {
 /* ========================================================================== */
 /* MODAL, WHITEBOARD, SETTINGS & WORKSPACE SPRING TRANSITIONS                 */
 /* ========================================================================== */
-@keyframes m3BackdropIn  { from { opacity: 0; backdrop-filter: blur(0px); } to { opacity: 1; backdrop-filter: blur(8px); } }
-@keyframes m3BackdropOut { from { opacity: 1; backdrop-filter: blur(8px); } to { opacity: 0; backdrop-filter: blur(0px); } }
+@keyframes m3BackdropIn  { from { opacity: 0; backdrop-filter: blur(0px); } to { opacity: 1; backdrop-filter: blur(3px); } }
+@keyframes m3BackdropOut { from { opacity: 1; backdrop-filter: blur(3px); } to { opacity: 0; backdrop-filter: blur(0px); } }
 @keyframes m3DialogSpringIn {
     0%   { opacity: 0; transform: scale(0.90) translateY(20px); }
     100% { opacity: 1; transform: scale(1) translateY(0); }
@@ -2844,4 +2844,229 @@ input[type="range"].split-slider::-moz-range-thumb {
     .m3-snackbar-host {
         bottom: calc(88px + env(safe-area-inset-bottom, 0px));
     }
+}
+
+
+/* ========================================================================== */
+/* v6.2 STOCK ANDROID 17 FROSTED TRANSLUCENCY SYSTEM (1,2,3,4,5,6,8,9,10,11)  */
+/* ========================================================================== */
+:root {
+    --m3-glass-blur: blur(28px) saturate(1.42);
+    --m3-glass-blur-heavy: blur(36px) saturate(1.48);
+    --m3-glass-tint: color-mix(in srgb, var(--md-sys-color-surface-container) 64%, transparent);
+    --m3-glass-tint-high: color-mix(in srgb, var(--md-sys-color-surface-container-high) 68%, transparent);
+    --m3-glass-tint-low: color-mix(in srgb, var(--md-sys-color-surface-container-low) 62%, transparent);
+    --m3-glass-rim:
+        inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent),
+        inset 0 1px 0 color-mix(in srgb, #ffffff 11%, transparent);
+    --m3-glass-inner-chip: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 62%, transparent);
+    --m3-topbar-h: 60px;
+}
+
+html:not(.dark) {
+    --m3-glass-tint: color-mix(in srgb, var(--md-sys-color-surface-container) 74%, transparent);
+    --m3-glass-tint-high: color-mix(in srgb, var(--md-sys-color-surface-container-high) 76%, transparent);
+    --m3-glass-tint-low: color-mix(in srgb, var(--md-sys-color-surface-container-low) 72%, transparent);
+    --m3-glass-rim:
+        inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    --m3-glass-inner-chip: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 68%, transparent);
+}
+
+/* (#1) Upper Status / Command Bar — Floating Android 17 Frosted Bar over Feed */
+#mainTopAppBar.m3-top-app-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 26;
+    background-color: var(--m3-glass-tint);
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow:
+        inset 0 -1px 0 color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent),
+        inset 0 1px 0 color-mix(in srgb, #ffffff 9%, transparent);
+    transition:
+        background-color var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
+        box-shadow var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default);
+}
+
+#mainTopAppBar.m3-top-app-bar.is-scrolled {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 70%, transparent);
+    box-shadow:
+        inset 0 -1px 0 color-mix(in srgb, var(--md-sys-color-on-surface) 11%, transparent),
+        0 6px 22px -8px rgba(0, 0, 0, 0.36);
+}
+
+html:not(.dark) #mainTopAppBar.m3-top-app-bar.is-scrolled {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 78%, transparent);
+    box-shadow:
+        inset 0 -1px 0 rgba(15, 23, 42, 0.09),
+        0 6px 20px -8px rgba(15, 23, 42, 0.14);
+}
+
+#mainTopAppBar .m3-expressive-btn-group,
+#mainTopAppBar .m3-input,
+#mainTopAppBar .m3-dropdown-trigger {
+    background-color: var(--m3-glass-inner-chip);
+}
+#mainTopAppBar .m3-exp-btn:not(.active) {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 58%, transparent);
+}
+
+/* Feed scrolls smoothly right underneath the frosted #mainTopAppBar */
+#mainFeedContainer {
+    padding-top: calc(var(--m3-topbar-h, 60px) + 12px);
+}
+
+/* (#2) Chapters & Syllabus Drawer — Stock Android 17 App Drawer Frosted Sheet */
+.m3-drawer-scrim {
+    background-color: rgba(5, 6, 14, 0.34);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+}
+html:not(.dark) .m3-drawer-scrim {
+    background-color: rgba(10, 11, 20, 0.20);
+}
+
+#chaptersDrawer {
+    background-color: var(--m3-glass-tint-low) !important;
+    backdrop-filter: var(--m3-glass-blur-heavy);
+    -webkit-backdrop-filter: var(--m3-glass-blur-heavy);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3) !important;
+}
+#chaptersDrawer .m3-surface-container {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 56%, transparent);
+}
+#chaptersDrawer .m3-group-item {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 62%, transparent);
+}
+#chaptersDrawer .m3-input,
+#chaptersDrawer .m3-filter-chip:not(.selected) {
+    background-color: var(--m3-glass-inner-chip);
+}
+
+/* (#3) Custom Dropdown Menus — Frosted Glass Popover */
+.m3-custom-menu {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 72%, transparent);
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
+}
+html:not(.dark) .m3-custom-menu {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 78%, transparent);
+}
+
+/* (#4) Whiteboard & Review Studio Floating Toolbars + Whiteboard HUDs */
+.m3-floating-toolbar,
+.m3-glass-hud {
+    background-color: var(--m3-glass-tint-high) !important;
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3) !important;
+}
+.m3-glass-hud .m3-icon-group-btn:not(.active-state) {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 60%, transparent);
+}
+
+/* (#5) Whiteboard Constants & Formulae Bottom Sheet */
+#wbFormulaDrawer.m3-bottom-sheet {
+    background-color: var(--m3-glass-tint-low);
+    backdrop-filter: var(--m3-glass-blur-heavy);
+    -webkit-backdrop-filter: var(--m3-glass-blur-heavy);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
+}
+#wbFormulaDrawer .m3-group-item {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 64%, transparent);
+}
+
+/* (#6) Floating Minimized Extraction & AI Solver Frosted Capsules */
+.m3-floating-min-stack {
+    position: absolute;
+    top: calc(var(--m3-topbar-h, 60px) + 8px);
+    left: 12px;
+    right: 12px;
+    z-index: 24;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+}
+.m3-glass-capsule {
+    pointer-events: auto;
+    background-color: var(--m3-glass-tint-high);
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
+}
+
+/* (#8) Modal Dialog Chrome & Lightbox Card — Frosted Android 17 Frames */
+.m3-dialog,
+.popup-carousel-card {
+    background-color: var(--m3-glass-tint-high);
+    backdrop-filter: var(--m3-glass-blur-heavy);
+    -webkit-backdrop-filter: var(--m3-glass-blur-heavy);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
+}
+.m3-dialog > .m3-surface-container,
+.popup-carousel-card > .m3-surface-container {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 56%, transparent);
+}
+.m3-dialog > .m3-surface-high {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 62%, transparent);
+}
+.m3-dialog .m3-surface-low {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-low) 56%, transparent);
+}
+.m3-dialog .m3-group-item {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 66%, transparent);
+}
+
+/* (#9) Android System Toasts & Undo Snackbars — Frosted Pills */
+.m3-android-toast {
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 72%, transparent);
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
+}
+.m3-android-toast.is-warn {
+    background-color: color-mix(in srgb, var(--md-sys-color-error-container) 78%, transparent);
+}
+.m3-undo-snackbar {
+    background-color: color-mix(in srgb, var(--md-sys-color-inverse-surface) 82%, transparent);
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
+}
+
+/* (#10) Left Navigation Rail Frosted Glass + Soft Ambient Radial Accent Glow */
+@media (min-width: 768px) {
+    /* Soft Ambient Glow Behind Left Rail (#10) — easy to tweak or remove */
+    body {
+        background-image:
+            radial-gradient(240px 300px at 48px 18%, color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent) 0%, transparent 74%),
+            radial-gradient(220px 280px at 44px 86%, color-mix(in srgb, var(--md-sys-color-tertiary) 18%, transparent) 0%, transparent 76%);
+    }
+    html:not(.dark) body {
+        background-image:
+            radial-gradient(240px 300px at 48px 18%, color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent) 0%, transparent 74%),
+            radial-gradient(220px 280px at 44px 86%, color-mix(in srgb, var(--md-sys-color-tertiary) 14%, transparent) 0%, transparent 76%);
+    }
+    .m3-nav-rail {
+        background-color: var(--m3-glass-tint-low);
+        backdrop-filter: var(--m3-glass-blur-heavy);
+        -webkit-backdrop-filter: var(--m3-glass-blur-heavy);
+        box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-2);
+    }
+    .m3-nav-rail .m3-surface-high {
+        background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 62%, transparent);
+    }
+}
+
+/* (#11) Mobile Floating Bottom Dock — Unified Android 17 Frosted Translucency */
+.m3-floating-bottom-nav {
+    background-color: var(--m3-glass-tint-high);
+    backdrop-filter: var(--m3-glass-blur);
+    -webkit-backdrop-filter: var(--m3-glass-blur);
+    box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-3);
 }
