@@ -4315,7 +4315,7 @@ function renderFeed() {
 
     const isTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
     if (!isTwoCol) {
-        container.innerHTML = `<div class="flex flex-col gap-3.5 pb-28 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>`;
+        container.innerHTML = `<div class="shrink-0 flex flex-col gap-3.5 pb-28 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>`;
     } else {
         const colLeft = [], colRight = [];
         let leftHeight = 0, rightHeight = 0;
@@ -4325,7 +4325,7 @@ function renderFeed() {
             else { colRight.push(buildCardHtml(q)); rightHeight += estH; }
         });
         container.innerHTML = `
-            <div class="grid grid-cols-2 gap-4 items-start pb-28 w-full">
+            <div class="shrink-0 grid grid-cols-2 gap-4 items-start pb-28 w-full">
                 <div class="flex flex-col gap-4 min-w-0">${colLeft.join('')}</div>
                 <div class="flex flex-col gap-4 min-w-0">${colRight.join('')}</div>
             </div>
@@ -4420,9 +4420,7 @@ function buildPopupCardHtml(q, idx, total) {
         </div>
 
         <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
-            <div class="min-h-full flex items-center justify-center">
-                <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="w-full max-w-full h-auto block rounded-xl select-none">
-            </div>
+            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="w-full max-w-full h-auto block mx-auto rounded-xl select-none">
         </div>
     </div>
     `;
@@ -4514,11 +4512,11 @@ function initPopupSwipeNavigation() {
         const dy = clientY - startY;
 
         if (!lockAxis) {
-            if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) {
+            if (Math.abs(dy) > 4 && Math.abs(dy) >= Math.abs(dx)) {
                 lockAxis = 'Y';
                 isDragging = false;
                 return;
-            } else if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+            } else if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.5) {
                 lockAxis = 'X';
             }
         }
