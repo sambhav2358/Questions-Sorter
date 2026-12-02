@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=6.1">
+    <link rel="stylesheet" href="./styles.css?v=6.2">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -192,38 +192,39 @@
             </div>
         </header>
 
-        <!-- MINIMIZED PDF EXTRACTION PROGRESS STRIP -->
-        <div id="minimizedUploadBar" onclick="window.app.restoreUploadModal()" class="hidden mx-3 sm:mx-5 mt-2 rounded-full m3-surface-high px-4 py-2 items-center justify-between gap-3 cursor-pointer shrink-0 z-20 shadow-md" title="Tap to expand PDF Extraction Studio">
-            <div class="flex items-center gap-2.5 shrink-0">
-                <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
-                    <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
-                </svg>
-                <span id="minBarStatusText" class="w-44 sm:w-64 text-xs font-bold font-mono truncate shrink-0">Scanning Page 1...</span>
-                <span id="minBarPageBadge" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold m3-primary-pill shrink-0">Page 1/1</span>
+        <!-- FLOATING MINIMIZED PROGRESS CAPSULES (#6 Android 17 Frosted Glass) -->
+        <div id="floatingMinBarsStack" class="m3-floating-min-stack">
+            <div id="minimizedUploadBar" onclick="window.app.restoreUploadModal()" class="hidden m3-glass-capsule rounded-full px-4 py-2 items-center justify-between gap-3 cursor-pointer" title="Tap to expand PDF Extraction Studio">
+                <div class="flex items-center gap-2.5 shrink-0">
+                    <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
+                        <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                    </svg>
+                    <span id="minBarStatusText" class="w-44 sm:w-64 text-xs font-bold font-mono truncate shrink-0">Scanning Page 1...</span>
+                    <span id="minBarPageBadge" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold m3-primary-pill shrink-0">Page 1/1</span>
+                </div>
+                <div id="minBarWaveWrap" class="flex-1 max-w-md min-w-[80px]"></div>
+                <button type="button" onclick="event.stopPropagation(); window.app.restoreUploadModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand">
+                    <i class="ph-bold ph-arrows-out-simple text-xs"></i>
+                </button>
             </div>
-            <div id="minBarWaveWrap" class="flex-1 max-w-md min-w-[80px]"></div>
-            <button type="button" onclick="event.stopPropagation(); window.app.restoreUploadModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand">
-                <i class="ph-bold ph-arrows-out-simple text-xs"></i>
-            </button>
-        </div>
 
-        <!-- MINIMIZED AI SOLVER PROGRESS STRIP -->
-        <div id="minimizedSolverBar" onclick="window.app.openSolverModal()" class="hidden mx-3 sm:mx-5 mt-2 rounded-full m3-surface-high px-4 py-2 items-center justify-between gap-3 cursor-pointer shrink-0 z-20 shadow-md" title="Tap to view Live AI Solver Logs">
-            <div class="flex items-center gap-2.5 shrink-0">
-                <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-warning);" viewBox="0 0 24 24">
-                    <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
-                </svg>
-                <span id="minSolverStatusText" class="w-44 sm:w-64 text-xs font-bold font-mono truncate shrink-0">Solving...</span>
-                <span id="minSolverCountBadge" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold m3-primary-pill shrink-0">Solved 0/0</span>
+            <div id="minimizedSolverBar" onclick="window.app.openSolverModal()" class="hidden m3-glass-capsule rounded-full px-4 py-2 items-center justify-between gap-3 cursor-pointer" title="Tap to view Live AI Solver Logs">
+                <div class="flex items-center gap-2.5 shrink-0">
+                    <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-warning);" viewBox="0 0 24 24">
+                        <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                    </svg>
+                    <span id="minSolverStatusText" class="w-44 sm:w-64 text-xs font-bold font-mono truncate shrink-0">Solving...</span>
+                    <span id="minSolverCountBadge" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold m3-primary-pill shrink-0">Solved 0/0</span>
+                </div>
+                <div id="minSolverWaveWrap" class="flex-1 max-w-md min-w-[80px]"></div>
+                <button type="button" onclick="event.stopPropagation(); window.app.openSolverModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand">
+                    <i class="ph-bold ph-arrows-out-simple text-xs"></i>
+                </button>
             </div>
-            <div id="minSolverWaveWrap" class="flex-1 max-w-md min-w-[80px]"></div>
-            <button type="button" onclick="event.stopPropagation(); window.app.openSolverModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand">
-                <i class="ph-bold ph-arrows-out-simple text-xs"></i>
-            </button>
         </div>
 
         <!-- MAIN QUESTION FEED WORKSPACE (Hero Bento + Tactile Bento Cards) -->
-        <main id="mainFeedContainer" onscroll="window.app.handleFeedScroll(this)" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 pt-3 pb-32 md:pb-24 flex flex-col"></main>
+        <main id="mainFeedContainer" onscroll="window.app.handleFeedScroll(this)" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 pb-32 md:pb-24 flex flex-col"></main>
 
         <!-- MOBILE FLOATING CAPSULE NAVIGATION DOCK + INTEGRATED EXPRESSIVE FAB (< 768px) -->
         <div class="m3-mobile-dock-shell md:hidden">
@@ -281,7 +282,7 @@
     <!-- =================================================================== -->
     <!-- 4. FLOATING ANDROID 17 NAVIGATION DRAWER (Detached 32px Sheet)      -->
     <!-- =================================================================== -->
-    <div id="drawerBackdrop" onclick="window.app.toggleDrawer(false)" class="fixed inset-0 m3-scrim backdrop-blur-sm z-40 hidden"></div>
+    <div id="drawerBackdrop" onclick="window.app.toggleDrawer(false)" class="fixed inset-0 m3-drawer-scrim z-40 hidden"></div>
     <aside id="chaptersDrawer" class="fixed inset-y-0 left-0 md:inset-y-2.5 md:left-2.5 z-50 -translate-x-[112%] flex flex-col overflow-hidden">
         <div class="px-5 pt-5 pb-3 flex items-center justify-between shrink-0">
             <div class="flex items-center gap-3">
@@ -1523,7 +1524,7 @@
             </aside>
 
             <!-- Selected Object Floating Action HUD -->
-            <div id="wbSelectionHud" class="hidden absolute top-3 right-4 z-10 m3-icon-group shadow-xl">
+            <div id="wbSelectionHud" class="hidden absolute top-3 right-4 z-10 m3-icon-group m3-glass-hud">
                 <button type="button" onclick="window.app.rotateSelectedWhiteboardItems(-15)" class="wb-mod-btn m3-icon-group-btn gap-1 text-[11px]" title="Rotate -15°"><i class="ph-bold ph-arrow-counter-clockwise"></i><span class="hidden sm:inline">-15°</span></button>
                 <button type="button" onclick="window.app.rotateSelectedWhiteboardItems(15)" class="wb-mod-btn m3-icon-group-btn gap-1 text-[11px]" title="Rotate +15°"><i class="ph-bold ph-arrow-clockwise"></i><span class="hidden sm:inline">+15°</span></button>
                 <button type="button" onclick="window.app.resetSelectedWhiteboardRotation()" class="wb-mod-btn m3-icon-group-btn text-[11px]" title="Reset Rotation">0°</button>
@@ -1555,7 +1556,7 @@
             </div>
 
             <!-- Zoom Controls Bottom-Right -->
-            <div class="absolute bottom-4 right-4 z-10 m3-icon-group shadow-xl">
+            <div id="wbZoomHud" class="absolute bottom-4 right-4 z-10 m3-icon-group m3-glass-hud">
                 <button type="button" onclick="window.app.zoomWhiteboard(-0.2)" class="m3-icon-group-btn" title="Zoom Out"><i class="ph-bold ph-minus"></i></button>
                 <button type="button" onclick="window.app.resetWhiteboardView()" class="m3-icon-group-btn !px-3 font-mono text-[11px] font-extrabold" title="Reset Zoom"><span id="wbZoomBadge">100%</span></button>
                 <button type="button" onclick="window.app.zoomWhiteboard(0.2)" class="m3-icon-group-btn" title="Zoom In"><i class="ph-bold ph-plus"></i></button>
@@ -1638,6 +1639,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=6.1"></script>
+    <script src="./app.js?v=6.2"></script>
 </body>
 </html>
