@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=6.6">
+    <link rel="stylesheet" href="./styles.css?v=6.8">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -84,12 +84,15 @@
         </div>
 
         <!-- Docked Live Background Tasks (Full-Height Vertical Straight Bar: Down → Up, current/total + %) -->
-        <div id="railTaskDock" class="m3-rail-task-dock w-[55px] px-1.5">
+        <div id="railTaskDock" class="m3-rail-task-dock w-full px-1.5">
             <div class="m3-rail-task-dock-inner flex flex-col items-center gap-2 w-full h-full">
-                <div class="w-8 h-px rounded-full opacity-65 shrink-0" style="background: var(--md-sys-color-outline);"></div>
+                <div class="w-8 h-px rounded-full opacity-25 shrink-0" style="background: var(--md-sys-color-outline);"></div>
 
                 <button type="button" id="railUploadDockBtn" onclick="window.app.undockMinimizedBarFromRail('upload')" class="hidden m3-rail-vtask-card m3-interactive" title="PDF Extraction running — Tap to expand bar">
                     <span class="flex flex-col items-center gap-0.5 shrink-0">
+                        <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
+                            <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                        </svg>
                         <span id="railUploadDockPct" class="font-mono text-[10.5px] font-extrabold leading-none" style="color: var(--md-sys-color-primary);">0%</span>
                     </span>
                     <span class="m3-rail-vtrack-wrap">
@@ -392,7 +395,7 @@
     <!-- =================================================================== -->
     <!-- 4. DOUBLE CONFIRMATION DIALOG FOR CLEAR ALL QUESTIONS               -->
     <!-- =================================================================== -->
-    <div id="clearConfirmModal" onclick="if(event.target === this) window.app.closeClearConfirmModal()" class="fixed inset-0 m3-scrim backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div id="clearConfirmModal" onclick="if(event.target === this) window.app.closeClearConfirmModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-4">
         <div class="m3-dialog max-w-md w-full max-h-[92dvh] overflow-y-auto p-6 space-y-5">
             <div class="flex flex-col items-center text-center gap-2.5">
                 <div class="w-14 h-14 m3-cookie-12 m3-badge-error flex items-center justify-center">
@@ -419,7 +422,7 @@
     <!-- =================================================================== -->
     <!-- 5. 3-PANEL CAROUSEL QUESTION POPUP LIGHTBOX                         -->
     <!-- =================================================================== -->
-    <div id="imagePopupModal" class="fixed inset-0 m3-scrim backdrop-blur-sm z-50 hidden overflow-hidden">
+    <div id="imagePopupModal" class="fixed inset-0 m3-modal-overlay z-50 hidden overflow-hidden">
         <div id="popupCarouselViewport" class="w-screen h-[100dvh] overflow-hidden relative flex items-center">
             <div id="popupCarouselTrack" class="flex items-center h-full will-change-transform" style="width: 300vw; transform: translate3d(-100vw, 0, 0);">
                 <div id="popupSlidePrev" onclick="if(event.target === this) window.app.closeImagePopup()" class="w-screen h-full flex items-center justify-center p-3 sm:p-5 shrink-0"></div>
@@ -432,7 +435,7 @@
     <!-- =================================================================== -->
     <!-- 6. ANDROID 17 SETTINGS DIALOG (Segmented Lists + 52x32 Switches)    -->
     <!-- =================================================================== -->
-    <div id="settingsModal" onclick="if(event.target === this) window.app.closeSettingsModal()" class="fixed inset-0 m3-scrim backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-5">
+    <div id="settingsModal" onclick="if(event.target === this) window.app.closeSettingsModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-3 sm:p-5">
         <div class="m3-dialog max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
@@ -760,7 +763,7 @@
     <!-- =================================================================== -->
     <!-- 7. UNIFIED IMPORT DIALOG (PDF + PHOTO + TEST SYLLABUS SCOPE)        -->
     <!-- =================================================================== -->
-    <div id="uploadModal" onclick="if(event.target === this && !window.app.isExtracting()) window.app.closeUploadModal()" class="fixed inset-0 m3-scrim backdrop-blur-sm z-50 hidden flex items-center justify-center p-2 sm:p-4">
+    <div id="uploadModal" onclick="if(event.target === this && !window.app.isExtracting()) window.app.closeUploadModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-2 sm:p-4">
         <div id="uploadModalDialog" class="m3-dialog max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
@@ -1025,7 +1028,7 @@
     <!-- =================================================================== -->
     <!-- 8. LIVE AI ANSWER KEY & HINT SOLVER CONSOLE                         -->
     <!-- =================================================================== -->
-    <div id="solverModal" onclick="if(event.target === this) window.app.minimizeSolverModal()" class="fixed inset-0 m3-scrim backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-6">
+    <div id="solverModal" onclick="if(event.target === this) window.app.minimizeSolverModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-3 sm:p-6">
         <div class="m3-dialog max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
@@ -1100,7 +1103,7 @@
     <!-- =================================================================== -->
     <!-- 9. SPLIT / TRIM DIALOG                                              -->
     <!-- =================================================================== -->
-    <div id="splitModal" onclick="if(event.target === this) window.app.closeSplitModal()" class="fixed inset-0 m3-scrim backdrop-blur-sm z-50 hidden flex items-center justify-center p-3 sm:p-6">
+    <div id="splitModal" onclick="if(event.target === this) window.app.closeSplitModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-3 sm:p-6">
         <div class="m3-dialog max-w-4xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div>
@@ -1157,7 +1160,7 @@
     <!-- =================================================================== -->
     <!-- 10. MANUAL SEPARATOR LINES & STITCHER DIALOG                        -->
     <!-- =================================================================== -->
-    <div id="manualCropModal" class="fixed inset-0 m3-scrim backdrop-blur-sm z-[65] hidden flex items-center justify-center p-2 sm:p-4">
+    <div id="manualCropModal" class="fixed inset-0 m3-modal-overlay z-[65] hidden flex items-center justify-center p-2 sm:p-4">
         <div class="m3-dialog max-w-6xl w-full h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
                 <div class="flex items-center gap-3 min-w-0">
@@ -1234,7 +1237,7 @@
     <!-- =================================================================== -->
     <!-- 11. REVIEW STUDIO (Detached Floating Toolbar + Segmented Controls)  -->
     <!-- =================================================================== -->
-    <div id="batchReviewModal" class="fixed inset-0 m3-scrim backdrop-blur-sm z-[66] hidden flex items-center justify-center p-2 sm:p-4">
+    <div id="batchReviewModal" class="fixed inset-0 m3-modal-overlay z-[66] hidden flex items-center justify-center p-2 sm:p-4">
         <div class="m3-dialog max-w-6xl w-full h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
                 <div class="flex items-center gap-3 min-w-0">
@@ -1616,7 +1619,7 @@
     <!-- =================================================================== -->
     <!-- 13. LOCAL MATERIAL YOU COLOR SEED PICKER DIALOG                     -->
     <!-- =================================================================== -->
-    <div id="customColorPickerModal" onclick="if(event.target === this) window.app.closeCustomColorPicker(false)" class="fixed inset-0 m3-scrim backdrop-blur-sm z-[80] hidden flex items-center justify-center p-3 sm:p-5">
+    <div id="customColorPickerModal" onclick="if(event.target === this) window.app.closeCustomColorPicker(false)" class="fixed inset-0 m3-modal-overlay z-[80] hidden flex items-center justify-center p-3 sm:p-5">
         <div class="m3-dialog max-w-sm w-full max-h-[92dvh] overflow-hidden flex flex-col">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-2.5 min-w-0">
@@ -1686,6 +1689,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=6.6"></script>
+    <script src="./app.js?v=6.8"></script>
 </body>
 </html>
