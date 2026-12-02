@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 6.4.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 6.5.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -2816,14 +2816,15 @@ input[type="range"].split-slider::-moz-range-thumb {
 }
 
 .m3-mastery-ring-track {
-    stroke: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+    stroke: color-mix(in srgb, var(--md-sys-color-on-surface) 14%, transparent);
     fill: none;
+    stroke-linecap: round;
 }
 .m3-mastery-ring-fill {
     stroke: var(--md-sys-color-primary);
     fill: none;
     stroke-linecap: round;
-    transition: stroke-dashoffset 650ms var(--md-sys-motion-spatial-default);
+    stroke-linejoin: round;
 }
 
 /* Smooth right-edge fade mask for horizontal tag chip strip in Chapters Drawer */
@@ -2848,20 +2849,20 @@ input[type="range"].split-slider::-moz-range-thumb {
 
 
 /* ========================================================================== */
-/* v6.4 ANTI-FLICKER TINTED ANDROID 17 FROST + SIDEBAR TASK DOCK              */
+/* v6.5 SUBTLE TINT + SILKY COSINE FADE + ANIMATED RAIL DOCK COLLAPSE         */
 /* ========================================================================== */
 :root {
     --m3-glass-blur: blur(28px) saturate(1.42);
     --m3-glass-blur-heavy: blur(36px) saturate(1.48);
-    /* Deeper Gaussian + Luminance Compression: tames B&W card-gap strobe while scrolling */
-    --m3-topbar-blur: blur(42px) brightness(0.76) contrast(0.88) saturate(1.55);
+    /* Smooth anti-flicker Gaussian blur with gentle luminance damping */
+    --m3-topbar-blur: blur(38px) brightness(0.84) contrast(0.92) saturate(1.30);
     --m3-glass-tint: color-mix(in srgb, var(--md-sys-color-surface-container) 64%, transparent);
     --m3-glass-tint-high: color-mix(in srgb, var(--md-sys-color-surface-container-high) 68%, transparent);
     --m3-glass-tint-low: color-mix(in srgb, var(--md-sys-color-surface-container-low) 62%, transparent);
-    /* Top Status Bar: richer Material You primary-container tint + calm opacity so scroll feels silky */
-    --m3-topbar-tinted-base: color-mix(in srgb, var(--md-sys-color-surface-container) 78%, var(--md-sys-color-primary-container) 22%);
-    --m3-topbar-glass-bg: color-mix(in srgb, var(--m3-topbar-tinted-base) 72%, transparent);
-    --m3-topbar-glass-bg-scrolled: color-mix(in srgb, var(--m3-topbar-tinted-base) 76%, transparent);
+    /* Top Status Bar: whisper-subtle 6% theme tint (reduced from 22%) */
+    --m3-topbar-tinted-base: color-mix(in srgb, var(--md-sys-color-surface-container) 94%, var(--md-sys-color-primary-container) 6%);
+    --m3-topbar-glass-bg: color-mix(in srgb, var(--m3-topbar-tinted-base) 68%, transparent);
+    --m3-topbar-glass-bg-scrolled: color-mix(in srgb, var(--m3-topbar-tinted-base) 72%, transparent);
     --m3-glass-rim:
         inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent),
         inset 0 1px 0 color-mix(in srgb, #ffffff 11%, transparent);
@@ -2870,20 +2871,20 @@ input[type="range"].split-slider::-moz-range-thumb {
 }
 
 html:not(.dark) {
-    --m3-topbar-blur: blur(40px) brightness(1.03) contrast(0.92) saturate(1.42);
+    --m3-topbar-blur: blur(38px) brightness(1.02) contrast(0.94) saturate(1.28);
     --m3-glass-tint: color-mix(in srgb, var(--md-sys-color-surface-container) 74%, transparent);
     --m3-glass-tint-high: color-mix(in srgb, var(--md-sys-color-surface-container-high) 76%, transparent);
     --m3-glass-tint-low: color-mix(in srgb, var(--md-sys-color-surface-container-low) 72%, transparent);
-    --m3-topbar-tinted-base: color-mix(in srgb, var(--md-sys-color-surface-container) 82%, var(--md-sys-color-primary-container) 18%);
-    --m3-topbar-glass-bg: color-mix(in srgb, var(--m3-topbar-tinted-base) 77%, transparent);
-    --m3-topbar-glass-bg-scrolled: color-mix(in srgb, var(--m3-topbar-tinted-base) 81%, transparent);
+    --m3-topbar-tinted-base: color-mix(in srgb, var(--md-sys-color-surface-container) 95%, var(--md-sys-color-primary-container) 5%);
+    --m3-topbar-glass-bg: color-mix(in srgb, var(--m3-topbar-tinted-base) 75%, transparent);
+    --m3-topbar-glass-bg-scrolled: color-mix(in srgb, var(--m3-topbar-tinted-base) 79%, transparent);
     --m3-glass-rim:
         inset 0 0 0 1px rgba(15, 23, 42, 0.08),
         inset 0 1px 0 rgba(255, 255, 255, 0.72);
     --m3-glass-inner-chip: color-mix(in srgb, var(--md-sys-color-surface-container-highest) 68%, transparent);
 }
 
-/* (#1) Upper Status / Command Bar — Anti-Flicker Theme-Tinted Frosted Fade (Zero Separator Line) */
+/* (#1) Upper Status / Command Bar — Whisper Tint + Extended Silky Multi-Stop Fade */
 #mainTopAppBar.m3-top-app-bar {
     position: absolute;
     top: 0;
@@ -2903,22 +2904,38 @@ html:not(.dark) {
     top: 0;
     left: 0;
     right: 0;
-    bottom: -24px;
+    bottom: -36px;
     z-index: 0;
     pointer-events: none;
-    background:
-        radial-gradient(65% 130% at 18% 0%, color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent) 0%, transparent 72%),
-        linear-gradient(
-            to bottom,
-            var(--m3-topbar-glass-bg) 0%,
-            var(--m3-topbar-glass-bg) 64%,
-            color-mix(in srgb, var(--m3-topbar-tinted-base) 28%, transparent) 84%,
-            transparent 100%
-        );
+    background: linear-gradient(
+        to bottom,
+        var(--m3-topbar-glass-bg) 0%,
+        var(--m3-topbar-glass-bg) 38%,
+        color-mix(in srgb, var(--m3-topbar-tinted-base) 54%, transparent) 55%,
+        color-mix(in srgb, var(--m3-topbar-tinted-base) 30%, transparent) 70%,
+        color-mix(in srgb, var(--m3-topbar-tinted-base) 11%, transparent) 86%,
+        transparent 100%
+    );
     backdrop-filter: var(--m3-topbar-blur);
     -webkit-backdrop-filter: var(--m3-topbar-blur);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 64%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 64%, rgba(0, 0, 0, 0.45) 84%, transparent 100%);
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        #000 38%,
+        rgba(0, 0, 0, 0.80) 54%,
+        rgba(0, 0, 0, 0.44) 70%,
+        rgba(0, 0, 0, 0.14) 86%,
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        #000 0%,
+        #000 38%,
+        rgba(0, 0, 0, 0.80) 54%,
+        rgba(0, 0, 0, 0.44) 70%,
+        rgba(0, 0, 0, 0.14) 86%,
+        transparent 100%
+    );
     transition: opacity var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default);
 }
 
@@ -2928,15 +2945,15 @@ html:not(.dark) {
 }
 
 #mainTopAppBar.m3-top-app-bar.is-scrolled::before {
-    background:
-        radial-gradient(65% 130% at 18% 0%, color-mix(in srgb, var(--md-sys-color-primary) 18%, transparent) 0%, transparent 72%),
-        linear-gradient(
-            to bottom,
-            var(--m3-topbar-glass-bg-scrolled) 0%,
-            var(--m3-topbar-glass-bg-scrolled) 66%,
-            color-mix(in srgb, var(--m3-topbar-tinted-base) 32%, transparent) 85%,
-            transparent 100%
-        );
+    background: linear-gradient(
+        to bottom,
+        var(--m3-topbar-glass-bg-scrolled) 0%,
+        var(--m3-topbar-glass-bg-scrolled) 40%,
+        color-mix(in srgb, var(--m3-topbar-tinted-base) 58%, transparent) 56%,
+        color-mix(in srgb, var(--m3-topbar-tinted-base) 32%, transparent) 71%,
+        color-mix(in srgb, var(--m3-topbar-tinted-base) 12%, transparent) 86%,
+        transparent 100%
+    );
 }
 
 #mainTopAppBar.m3-top-app-bar > * {
@@ -2988,13 +3005,58 @@ html:not(.dark) {
 }
 .m3-glass-capsule {
     pointer-events: auto;
-    background-color: color-mix(in srgb, var(--m3-topbar-tinted-base) 74%, transparent);
+    background-color: color-mix(in srgb, var(--m3-topbar-tinted-base) 70%, transparent);
     backdrop-filter: var(--m3-glass-blur);
     -webkit-backdrop-filter: var(--m3-glass-blur);
     box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-2);
 }
 
-/* Docked Live Task Pill inside Vertical Navigation Rail */
+/* Animated Rail Task Dock + Collapsing Theme/Soft-Paper Controls (M3E Spatial Spring) */
+.m3-rail-task-dock {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(8px) scale(0.84);
+    pointer-events: none;
+    transition:
+        grid-template-rows var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        opacity var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-rail-task-dock.is-visible {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+}
+.m3-rail-task-dock-inner {
+    overflow: hidden;
+    min-height: 0;
+}
+
+.m3-rail-theme-collapse {
+    display: grid;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transform-origin: bottom center;
+    pointer-events: auto;
+    transition:
+        grid-template-rows var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        opacity var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-rail-theme-collapse-inner {
+    overflow: hidden;
+    min-height: 0;
+}
+#androidNavRail.has-docked-task .m3-rail-theme-collapse {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(10px) scale(0.72);
+    pointer-events: none;
+}
+
 .m3-rail-task-pill {
     background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 72%, transparent);
     color: var(--md-sys-color-on-primary-container);
@@ -3002,6 +3064,12 @@ html:not(.dark) {
 }
 .m3-rail-task-btn:hover .m3-rail-task-pill {
     background-color: var(--md-sys-color-primary-container);
+}
+.m3-rail-mini-wave {
+    display: block;
+    width: 56px;
+    height: 11px;
+    margin-top: 2px;
 }
 
 /* (#2) Chapters & Syllabus Drawer — Stock Android 17 App Drawer Frosted Sheet */
