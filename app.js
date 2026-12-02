@@ -102,8 +102,10 @@ function stepM3MorphLoader(now) {
     const isMinSolver = !document.getElementById('minimizedSolverBar')?.classList.contains('hidden');
     const isUpProg = !document.getElementById('uploadProgressView')?.classList.contains('hidden');
     const isSolvSpin = !document.getElementById('solverModalSpinner')?.classList.contains('hidden');
+    const isRailUpload = !document.getElementById('railUploadDockBtn')?.classList.contains('hidden');
+    const isRailSolver = !document.getElementById('railSolverDockBtn')?.classList.contains('hidden');
 
-    if (!m3MorphActive && !isWbLoading && !isMinUpload && !isMinSolver && !isUpProg && !isSolvSpin) {
+    if (!m3MorphActive && !isWbLoading && !isMinUpload && !isMinSolver && !isUpProg && !isSolvSpin && !isRailUpload && !isRailSolver) {
         m3MorphAnimId = null;
         return;
     }
@@ -360,6 +362,7 @@ const state = {
     pdfDoc: null,
     isExtracting: false,
     isUploadMinimized: false,
+    isUploadDockedToRail: false,
     cancelExtractionRequested: false,
     extractionAbortController: null,
     currentUploadBatchIds: [],
@@ -399,9 +402,9 @@ const state = {
     isRunningBackgroundOcr: false,
     isRunningBackgroundSolver: false,
     isSolverMinimized: false,
+    isSolverDockedToRail: false,
     stopSolverRequested: false,
     solverAbortController: null,
-    bentoCollapsed: localStorage.getItem('jee_bento_collapsed') === 'true',
     lastRenderedIsTwoCol: null,
     lastFeedFilterSig: '',
     lastScrollTop: 0
@@ -1150,6 +1153,10 @@ function updateSolverProgressEverywhere(pct, countBadgeText, subStatusText) {
 
     const topBadgeTxt = document.getElementById('solverStatusText');
     if (topBadgeTxt) topBadgeTxt.textContent = countBadgeText;
+    const railBadge = document.getElementById('railSolverDockBadge');
+    if (railBadge) railBadge.textContent = String(countBadgeText || '').replace(/^Solved\s*/i, '');
+    const railBtn = document.getElementById('railSolverDockBtn');
+    if (railBtn) railBtn.setAttribute('data-m3-tip', `${countBadgeText} • ${subStatusText}`);
     updateQuotaBadgesEverywhere();
     ensureM3MorphLoopRunning();
 }
@@ -1305,14 +1312,14 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
     } finally {
         state.isRunningBackgroundSolver = false;
         state.isSolverMinimized = false;
+        state.isSolverDockedToRail = false;
         if (badge) { badge.classList.add('hidden'); badge.classList.remove('inline-flex'); }
         if (spinner) spinner.classList.add('hidden');
         if (titleTxt) titleTxt.textContent = `Solver Finished (${solvedSuccessCount}/${targets.length} Solved)`;
         if (stopBtn) { stopBtn.classList.add('hidden'); stopBtn.classList.remove('inline-flex'); }
         if (startBtn) startBtn.disabled = false;
         if (forceBtn) forceBtn.disabled = false;
-        document.getElementById('minimizedSolverBar')?.classList.add('hidden');
-        document.getElementById('minimizedSolverBar')?.classList.remove('flex');
+        syncMinimizedBarsAndRailUI();
         updateQuotaBadgesEverywhere();
     }
 }
@@ -3026,6 +3033,10 @@ function updateUploadProgressEverywhere(pct, pageBadgeText, subStatusText) {
     const minTxt = document.getElementById('minBarStatusText');
     if (minBadge) minBadge.textContent = pageBadgeText;
     if (minTxt) minTxt.textContent = subStatusText;
+    const railBadge = document.getElementById('railUploadDockBadge');
+    if (railBadge) railBadge.textContent = String(pageBadgeText || '').replace(/^Page\s*/i, 'P.');
+    const railBtn = document.getElementById('railUploadDockBtn');
+    if (railBtn) railBtn.setAttribute('data-m3-tip', `${pageBadgeText} • ${subStatusText}`);
     renderM3WavyProgress('minBarWaveWrap', pct);
     ensureM3MorphLoopRunning();
 }
@@ -3040,9 +3051,9 @@ function cancelPdfExtraction() {
     state.currentUploadBatchIds = [];
     state.isExtracting = false;
     state.isUploadMinimized = false;
+    state.isUploadDockedToRail = false;
 
-    document.getElementById('minimizedUploadBar')?.classList.add('hidden');
-    document.getElementById('minimizedUploadBar')?.classList.remove('flex');
+    syncMinimizedBarsAndRailUI();
     setUploadButtonsLock(false);
     setUploadStudioExpanded(false);
     document.getElementById('uploadModal').classList.add('hidden');
@@ -4007,9 +4018,9 @@ async function startPdfExtraction() {
             return cleanQ;
         });
 
-        document.getElementById('minimizedUploadBar')?.classList.add('hidden');
-        document.getElementById('minimizedUploadBar')?.classList.remove('flex');
         state.isUploadMinimized = false;
+        state.isUploadDockedToRail = false;
+        syncMinimizedBarsAndRailUI();
 
         state.questions.push(...cleanBatch);
         state.currentUploadBatchIds = [];
@@ -4029,8 +4040,8 @@ async function startPdfExtraction() {
         if (err.name === 'AbortError' || state.cancelExtractionRequested) return;
         state.isExtracting = false;
         state.isUploadMinimized = false;
-        document.getElementById('minimizedUploadBar')?.classList.add('hidden');
-        document.getElementById('minimizedUploadBar')?.classList.remove('flex');
+        state.isUploadDockedToRail = false;
+        syncMinimizedBarsAndRailUI();
         setUploadButtonsLock(false);
         appendExtractLog(`⚠ Error: ${err.message}`, 'error');
         toast('Extraction error: ' + err.message, 'warn');
@@ -4239,29 +4250,6 @@ function buildExpressiveBentoHtml(filteredList) {
 
     const hasAnyFilter = state.subject !== 'ALL' || state.chapter !== 'ALL' || state.paper !== 'ALL' || state.tagFilter !== 'ALL' || state.status !== 'ALL' || Boolean(state.search.trim());
 
-    if (state.bentoCollapsed) {
-        return `
-        <section id="m3HeroBento" class="m3-bento-section">
-            <div class="m3-bento-collapsed">
-                <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                    <span class="w-6 h-6 ${watermarkShape} m3-primary-pill flex items-center justify-center shrink-0">
-                        <i class="ph-bold ph-sparkle text-[11px]"></i>
-                    </span>
-                    <span class="m3-label-large-emp truncate">${scopeTitle}</span>
-                    <span class="px-2.5 py-0.5 rounded-full m3-primary-pill font-mono text-[10.5px] font-extrabold shrink-0">${pct}% • ${solved}/${total}</span>
-                    <span class="hidden sm:inline text-[11px] m3-text-muted font-mono shrink-0">Showing ${filteredList.length}</span>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                    ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="h-7 px-2.5 rounded-full m3-btn-tonal text-[10.5px]">Reset</button>` : ''}
-                    <button type="button" onclick="window.app.toggleBentoCollapsed()" class="w-7 h-7 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Expand Header">
-                        <i class="ph-bold ph-caret-down text-xs"></i>
-                    </button>
-                </div>
-            </div>
-        </section>
-        `;
-    }
-
     const r = 19;
     const circ = +(2 * Math.PI * r).toFixed(2);
     const dashOffset = +(circ * (1 - pct / 100)).toFixed(2);
@@ -4287,9 +4275,6 @@ function buildExpressiveBentoHtml(filteredList) {
                     </div>
                     <h1 class="m3-bento-display-title truncate" title="${scopeTitle}">${scopeTitle}</h1>
                 </div>
-                <button type="button" onclick="window.app.toggleBentoCollapsed()" class="relative z-10 w-8 h-8 rounded-full m3-surface-container m3-interactive flex items-center justify-center shrink-0" title="Minimize Header">
-                    <i class="ph-bold ph-caret-up text-xs"></i>
-                </button>
             </div>
 
             <!-- Compact Live Mastery Tile -->
@@ -7863,8 +7848,8 @@ window.app = {
     openSolverModal() {
         closeCustomDropdown();
         state.isSolverMinimized = false;
-        document.getElementById('minimizedSolverBar')?.classList.add('hidden');
-        document.getElementById('minimizedSolverBar')?.classList.remove('flex');
+        state.isSolverDockedToRail = false;
+        syncMinimizedBarsAndRailUI();
         const subHdr = document.getElementById('solverModalSubHeader');
         if (subHdr) {
             subHdr.textContent = `Model: ${getSelectedModel()} • Rate Limit Guard: Max 19/day (IST), Max 4/min`;
@@ -7885,15 +7870,50 @@ window.app = {
         animateModalClose('solverModal', () => {
             if (state.isRunningBackgroundSolver) {
                 state.isSolverMinimized = true;
-                const minBar = document.getElementById('minimizedSolverBar');
-                if (minBar) {
-                    minBar.classList.remove('hidden');
-                    minBar.classList.add('flex');
-                }
+                state.isSolverDockedToRail = false;
+                syncMinimizedBarsAndRailUI();
                 if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
                 ensureM3MorphLoopRunning();
             }
         });
+    },
+    dockMinimizedBarToRail(kind) {
+        closeCustomDropdown();
+        if (kind === 'solver' && state.isRunningBackgroundSolver) {
+            state.isSolverMinimized = true;
+            state.isSolverDockedToRail = true;
+        } else if (kind === 'upload' && state.isExtracting) {
+            state.isUploadMinimized = true;
+            state.isUploadDockedToRail = true;
+        }
+        syncMinimizedBarsAndRailUI();
+        ensureM3MorphLoopRunning();
+    },
+    undockMinimizedBarFromRail(kind) {
+        closeCustomDropdown();
+        if (kind === 'solver') {
+            if (!state.isRunningBackgroundSolver) {
+                state.isSolverDockedToRail = false;
+                syncMinimizedBarsAndRailUI();
+                return;
+            }
+            state.isSolverDockedToRail = false;
+            state.isSolverMinimized = true;
+            syncMinimizedBarsAndRailUI();
+            if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
+            ensureM3MorphLoopRunning();
+        } else if (kind === 'upload') {
+            if (!state.isExtracting) {
+                state.isUploadDockedToRail = false;
+                syncMinimizedBarsAndRailUI();
+                return;
+            }
+            state.isUploadDockedToRail = false;
+            state.isUploadMinimized = true;
+            syncMinimizedBarsAndRailUI();
+            if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
+            ensureM3MorphLoopRunning();
+        }
     },
     closeSolverModal() {
         if (state.isRunningBackgroundSolver) {
@@ -7939,12 +7959,9 @@ window.app = {
         if (!state.isExtracting) return;
         closeCustomDropdown();
         state.isUploadMinimized = true;
+        state.isUploadDockedToRail = false;
         animateModalClose('uploadModal', () => {
-            const minBar = document.getElementById('minimizedUploadBar');
-            if (minBar) {
-                minBar.classList.remove('hidden');
-                minBar.classList.add('flex');
-            }
+            syncMinimizedBarsAndRailUI();
             if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
             ensureM3MorphLoopRunning();
         });
@@ -7952,11 +7969,8 @@ window.app = {
     restoreUploadModal() {
         closeCustomDropdown();
         state.isUploadMinimized = false;
-        const minBar = document.getElementById('minimizedUploadBar');
-        if (minBar) {
-            minBar.classList.add('hidden');
-            minBar.classList.remove('flex');
-        }
+        state.isUploadDockedToRail = false;
+        syncMinimizedBarsAndRailUI();
         setUploadStudioExpanded(true);
         animateModalOpen('uploadModal');
         requestAnimationFrame(() => fitExtractPageFrame());
@@ -8505,11 +8519,6 @@ window.app = {
         document.getElementById('m3FabHost')?.classList.toggle('is-menu-open', next);
         document.getElementById('mobileDockFabBtn')?.classList.toggle('is-open', next);
         document.getElementById('fabMenuBackdrop')?.classList.toggle('hidden', !next);
-    },
-    toggleBentoCollapsed() {
-        state.bentoCollapsed = !state.bentoCollapsed;
-        localStorage.setItem('jee_bento_collapsed', String(state.bentoCollapsed));
-        renderFeed();
     },
     toggleDarkPaperQuick() {
         const next = !document.documentElement.classList.contains('m3-dark-paper');
@@ -9782,7 +9791,45 @@ window.addEventListener('resize', () => {
     syncFloatingTopBarOffset();
     updateAllSegmentedGliders();
 });
-        function syncFloatingTopBarOffset() {
+        function syncMinimizedBarsAndRailUI() {
+    const showUploadBar = Boolean(state.isExtracting && state.isUploadMinimized && !state.isUploadDockedToRail);
+    const showSolverBar = Boolean(state.isRunningBackgroundSolver && state.isSolverMinimized && !state.isSolverDockedToRail);
+    const showUploadRail = Boolean(state.isExtracting && state.isUploadMinimized && state.isUploadDockedToRail);
+    const showSolverRail = Boolean(state.isRunningBackgroundSolver && state.isSolverMinimized && state.isSolverDockedToRail);
+
+    const upBar = document.getElementById('minimizedUploadBar');
+    const svBar = document.getElementById('minimizedSolverBar');
+    const stack = document.getElementById('floatingMinBarsStack');
+    const sheet = document.getElementById('mainWorkspaceSheet');
+
+    if (upBar) {
+        upBar.classList.toggle('hidden', !showUploadBar);
+        upBar.classList.toggle('flex', showUploadBar);
+    }
+    if (svBar) {
+        svBar.classList.toggle('hidden', !showSolverBar);
+        svBar.classList.toggle('flex', showSolverBar);
+    }
+    const anyBarVisible = showUploadBar || showSolverBar;
+    if (stack) stack.classList.toggle('hidden', !anyBarVisible);
+    if (sheet) sheet.classList.toggle('has-min-bar', anyBarVisible);
+
+    const railDock = document.getElementById('railTaskDock');
+    const railUp = document.getElementById('railUploadDockBtn');
+    const railSv = document.getElementById('railSolverDockBtn');
+    if (railUp) railUp.classList.toggle('hidden', !showUploadRail);
+    if (railSv) railSv.classList.toggle('hidden', !showSolverRail);
+    const anyRailVisible = showUploadRail || showSolverRail;
+    if (railDock) {
+        railDock.classList.toggle('hidden', !anyRailVisible);
+        railDock.classList.toggle('flex', anyRailVisible);
+    }
+
+    syncFloatingTopBarOffset();
+    requestAnimationFrame(() => syncFloatingTopBarOffset());
+}
+
+function syncFloatingTopBarOffset() {
     const bar = document.getElementById('mainTopAppBar');
     const sheet = document.getElementById('mainWorkspaceSheet');
     if (!bar || !sheet) return;
