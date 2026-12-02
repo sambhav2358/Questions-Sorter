@@ -368,7 +368,8 @@ const state = {
     isExtracting: false,
     isUploadMinimized: false,
     isUploadDockedToRail: false,
-    lastUploadPct: 6,
+    lastUploadPct: 0,
+    lastUploadCount: '1/1',
     cancelExtractionRequested: false,
     extractionAbortController: null,
     currentUploadBatchIds: [],
@@ -409,7 +410,8 @@ const state = {
     isRunningBackgroundSolver: false,
     isSolverMinimized: false,
     isSolverDockedToRail: false,
-    lastSolverPct: 6,
+    lastSolverPct: 0,
+    lastSolverCount: '0/0',
     stopSolverRequested: false,
     solverAbortController: null,
     lastRenderedIsTwoCol: null,
@@ -1145,6 +1147,34 @@ function appendSolverLog(msg, tone = 'info') {
     return d;
 }
 
+function formatRailFraction(rawText, fallback = '0/0') {
+    const m = String(rawText || '').match(/(\d+\s*\/\s*\d+)/);
+    return m ? m[1].replace(/\s+/g, '') : (String(rawText || '').trim() || fallback);
+}
+
+function updateRailVerticalProgress(kind, pct, rawCountText, tooltipText = '') {
+    const cleanPct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    const frac = formatRailFraction(rawCountText, kind === 'upload' ? '1/1' : '0/0');
+    const isUp = kind === 'upload';
+    if (isUp) {
+        state.lastUploadPct = cleanPct;
+        state.lastUploadCount = frac;
+    } else {
+        state.lastSolverPct = cleanPct;
+        state.lastSolverCount = frac;
+    }
+
+    const badgeEl = document.getElementById(isUp ? 'railUploadDockBadge' : 'railSolverDockBadge');
+    const pctEl = document.getElementById(isUp ? 'railUploadDockPct' : 'railSolverDockPct');
+    const fillEl = document.getElementById(isUp ? 'railUploadVFill' : 'railSolverVFill');
+    const btnEl = document.getElementById(isUp ? 'railUploadDockBtn' : 'railSolverDockBtn');
+
+    if (badgeEl) badgeEl.textContent = frac;
+    if (pctEl) pctEl.textContent = `${cleanPct}%`;
+    if (fillEl) fillEl.style.height = `${cleanPct}%`;
+    if (btnEl && tooltipText) btnEl.setAttribute('data-m3-tip', tooltipText);
+}
+
 function updateSolverProgressEverywhere(pct, countBadgeText, subStatusText) {
     const cBadge = document.getElementById('solverModalCountBadge');
     const sText = document.getElementById('solverModalSubText');
@@ -1160,12 +1190,7 @@ function updateSolverProgressEverywhere(pct, countBadgeText, subStatusText) {
 
     const topBadgeTxt = document.getElementById('solverStatusText');
     if (topBadgeTxt) topBadgeTxt.textContent = countBadgeText;
-    const railBadge = document.getElementById('railSolverDockBadge');
-    if (railBadge) railBadge.textContent = String(countBadgeText || '').replace(/^Solved\s*/i, '');
-    const railBtn = document.getElementById('railSolverDockBtn');
-    if (railBtn) railBtn.setAttribute('data-m3-tip', `${countBadgeText} • ${subStatusText}`);
-    state.lastSolverPct = pct;
-    renderM3WavyProgress('railSolverWaveWrap', pct, { compact: true });
+    updateRailVerticalProgress('solver', pct, countBadgeText, `${countBadgeText} • ${subStatusText}`);
     updateQuotaBadgesEverywhere();
     ensureM3MorphLoopRunning();
 }
@@ -3042,13 +3067,8 @@ function updateUploadProgressEverywhere(pct, pageBadgeText, subStatusText) {
     const minTxt = document.getElementById('minBarStatusText');
     if (minBadge) minBadge.textContent = pageBadgeText;
     if (minTxt) minTxt.textContent = subStatusText;
-    const railBadge = document.getElementById('railUploadDockBadge');
-    if (railBadge) railBadge.textContent = String(pageBadgeText || '').replace(/^Page\s*/i, 'P.');
-    const railBtn = document.getElementById('railUploadDockBtn');
-    if (railBtn) railBtn.setAttribute('data-m3-tip', `${pageBadgeText} • ${subStatusText}`);
-    state.lastUploadPct = pct;
     renderM3WavyProgress('minBarWaveWrap', pct);
-    renderM3WavyProgress('railUploadWaveWrap', pct, { compact: true });
+    updateRailVerticalProgress('upload', pct, pageBadgeText, `${pageBadgeText} • ${subStatusText}`);
     ensureM3MorphLoopRunning();
 }
 
@@ -7987,14 +8007,13 @@ window.app = {
         if (kind === 'solver' && state.isRunningBackgroundSolver) {
             state.isSolverMinimized = true;
             state.isSolverDockedToRail = true;
-            renderM3WavyProgress('railSolverWaveWrap', state.lastSolverPct || 8, { compact: true });
+            updateRailVerticalProgress('solver', state.lastSolverPct, state.lastSolverCount);
         } else if (kind === 'upload' && state.isExtracting) {
             state.isUploadMinimized = true;
             state.isUploadDockedToRail = true;
-            renderM3WavyProgress('railUploadWaveWrap', state.lastUploadPct || 8, { compact: true });
+            updateRailVerticalProgress('upload', state.lastUploadPct, state.lastUploadCount);
         }
         syncMinimizedBarsAndRailUI();
-        if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
         ensureM3MorphLoopRunning();
     },
     undockMinimizedBarFromRail(kind) {
