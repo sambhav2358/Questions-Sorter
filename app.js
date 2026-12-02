@@ -402,7 +402,8 @@ const state = {
     stopSolverRequested: false,
     solverAbortController: null,
     bentoCollapsed: localStorage.getItem('jee_bento_collapsed') === 'true',
-    feedLayout: localStorage.getItem('jee_feed_layout') || 'AUTO',
+    lastRenderedIsTwoCol: null,
+    lastFeedFilterSig: '',
     lastScrollTop: 0
 };
 
@@ -2603,9 +2604,11 @@ function ensureQuestionAspectRatio(q) {
                 plane.classList.contains('m3-plane-glide-left') ||
                 plane.classList.contains('m3-plane-elevate')
             );
-            if (!state.isExtracting && !isAnimatingPlane) {
+            const feedEl = document.getElementById('mainFeedContainer');
+            const isUserScrolled = feedEl && feedEl.scrollTop > 12;
+            if (!state.isExtracting && !isAnimatingPlane && !isUserScrolled) {
                 clearTimeout(aspectUpdateTimer);
-                aspectUpdateTimer = setTimeout(() => renderFeed(), 120);
+                aspectUpdateTimer = setTimeout(() => renderFeed(), 180);
             }
         }
     };
@@ -4132,13 +4135,7 @@ function renderDrawerChapters() {
         { name: 'Mathematics', shape: 'm3-gem', icon: 'ph-function' }
     ];
 
-    const isAllSelected = state.subject === 'ALL' && state.chapter === 'ALL';
-    let html = `
-        <button type="button" onclick="window.app.selectSubjectChapter('ALL', 'ALL')" class="m3-drawer-dest m3-interactive ${isAllSelected ? 'is-active' : ''}">
-            <span class="m3-label-large-emp flex items-center gap-2"><i class="ph-fill ph-squares-four text-base"></i> All Subjects &amp; Chapters</span>
-            <span class="px-2.5 py-0.5 rounded-full font-mono text-[11px] font-extrabold ${isAllSelected ? 'm3-primary-pill' : 'm3-surface-high m3-text-muted'}">${all.length}</span>
-        </button>
-    `;
+    let html = '';
 
     subjectsMeta.forEach(sMeta => {
         const subjQuestions = all.filter(q => q.subject === sMeta.name);
@@ -4160,7 +4157,7 @@ function renderDrawerChapters() {
         const isSubjAllActive = state.subject === sMeta.name && state.chapter === 'ALL';
 
         html += `
-            <div class="pt-1">
+            <div class="first:pt-0 pt-1">
                 <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', 'ALL')" class="w-full px-3.5 py-2.5 mb-1.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider rounded-full m3-interactive cursor-pointer ${isSubjAllActive ? 'm3-secondary-pill' : 'm3-surface-container'}">
                     <div class="flex items-center gap-2.5">
                         <span class="w-6 h-6 ${sMeta.shape} m3-primary-pill flex items-center justify-center"><i class="ph-bold ${sMeta.icon} text-xs"></i></span>
@@ -4228,30 +4225,27 @@ function buildExpressiveBentoHtml(filteredList) {
     );
     const total = scoped.length;
     const solved = scoped.filter(q => q.solved).length;
-    const unsolved = total - solved;
-    const starred = scoped.filter(q => q.starred).length;
     const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
 
     const scopeTitle = state.chapter !== 'ALL'
         ? state.chapter
         : (state.subject !== 'ALL' ? state.subject : 'Question Vault');
     const scopeEyebrow = state.chapter !== 'ALL'
-        ? `${state.subject} • Active Chapter`
+        ? `${state.subject} • Chapter`
         : (state.subject !== 'ALL' ? 'Subject Focus' : 'JEE Master Workspace');
     const watermarkShape = state.subject === 'Physics'
         ? 'm3-clover-8'
         : (state.subject === 'Chemistry' ? 'm3-cookie-12' : (state.subject === 'Mathematics' ? 'm3-gem' : 'm3-sunny-16'));
 
     const hasAnyFilter = state.subject !== 'ALL' || state.chapter !== 'ALL' || state.paper !== 'ALL' || state.tagFilter !== 'ALL' || state.status !== 'ALL' || Boolean(state.search.trim());
-    const darkPaperOn = document.documentElement.classList.contains('m3-dark-paper');
 
     if (state.bentoCollapsed) {
         return `
-        <section id="m3HeroBento" class="m3-bento-section max-w-full">
+        <section id="m3HeroBento" class="m3-bento-section">
             <div class="m3-bento-collapsed">
                 <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                    <span class="w-7 h-7 ${watermarkShape} m3-primary-pill flex items-center justify-center shrink-0">
-                        <i class="ph-bold ph-sparkle text-xs"></i>
+                    <span class="w-6 h-6 ${watermarkShape} m3-primary-pill flex items-center justify-center shrink-0">
+                        <i class="ph-bold ph-sparkle text-[11px]"></i>
                     </span>
                     <span class="m3-label-large-emp truncate">${scopeTitle}</span>
                     <span class="px-2.5 py-0.5 rounded-full m3-primary-pill font-mono text-[10.5px] font-extrabold shrink-0">${pct}% • ${solved}/${total}</span>
@@ -4259,7 +4253,7 @@ function buildExpressiveBentoHtml(filteredList) {
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                     ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="h-7 px-2.5 rounded-full m3-btn-tonal text-[10.5px]">Reset</button>` : ''}
-                    <button type="button" onclick="window.app.toggleBentoCollapsed()" class="w-8 h-8 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Expand Studio Header">
+                    <button type="button" onclick="window.app.toggleBentoCollapsed()" class="w-7 h-7 rounded-full m3-surface-high m3-interactive flex items-center justify-center" title="Expand Header">
                         <i class="ph-bold ph-caret-down text-xs"></i>
                     </button>
                 </div>
@@ -4268,83 +4262,49 @@ function buildExpressiveBentoHtml(filteredList) {
         `;
     }
 
-    const r = 24;
+    const r = 19;
     const circ = +(2 * Math.PI * r).toFixed(2);
     const dashOffset = +(circ * (1 - pct / 100)).toFixed(2);
 
     return `
     <section id="m3HeroBento" class="m3-bento-section">
         <div class="m3-bento-grid">
-            <!-- TILE 1: Expressive Editorial Scope Hero -->
+            <!-- Compact Editorial Scope Tile -->
             <div class="m3-bento-hero">
                 <span class="m3-bento-watermark ${watermarkShape}" aria-hidden="true"></span>
-                <div class="flex items-center justify-between gap-2 relative z-10">
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full m3-primary-pill text-[10.5px] font-extrabold uppercase tracking-wider">
-                        <i class="ph-fill ph-sparkle text-xs"></i>
-                        <span>${scopeEyebrow}</span>
-                    </span>
-                    <button type="button" onclick="window.app.toggleBentoCollapsed()" class="w-8 h-8 rounded-full m3-surface-container m3-interactive flex items-center justify-center shrink-0" title="Minimize Studio Header">
-                        <i class="ph-bold ph-caret-up text-xs"></i>
-                    </button>
-                </div>
-
-                <div class="relative z-10 space-y-1.5">
-                    <h1 class="m3-bento-display-title truncate" title="${scopeTitle}">${scopeTitle}</h1>
-                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span class="px-2.5 py-0.5 rounded-full m3-surface-container font-mono font-bold">
-                            Showing ${filteredList.length} of ${total}
+                <div class="relative z-10 min-w-0 flex-1 space-y-1">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full m3-primary-pill text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                            <i class="ph-fill ph-sparkle text-[10px]"></i>
+                            <span>${scopeEyebrow}</span>
                         </span>
-                        ${state.paper !== 'ALL' ? `<span class="px-2.5 py-0.5 rounded-full m3-secondary-pill font-bold truncate max-w-[180px]">${state.paper}</span>` : ''}
-                        ${state.tagFilter !== 'ALL' ? `<span class="px-2.5 py-0.5 rounded-full m3-primary-pill font-extrabold">Tag: ${state.tagFilter}</span>` : ''}
-                        ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="px-2.5 py-0.5 rounded-full m3-btn-tonal text-[10.5px] font-extrabold inline-flex items-center gap-1"><i class="ph-bold ph-arrow-counter-clockwise text-[10px]"></i> Reset</button>` : ''}
+                        <span class="px-2 py-0.5 rounded-full m3-surface-container font-mono text-[10.5px] font-bold shrink-0">
+                            ${filteredList.length} / ${total}
+                        </span>
+                        ${state.paper !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[10.5px] font-bold truncate max-w-[160px]">${state.paper}</span>` : ''}
+                        ${state.tagFilter !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-primary-pill text-[10.5px] font-extrabold">Tag: ${state.tagFilter}</span>` : ''}
+                        ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="px-2 py-0.5 rounded-full m3-btn-tonal text-[10px] font-extrabold inline-flex items-center gap-1"><i class="ph-bold ph-arrow-counter-clockwise text-[9.5px]"></i> Reset</button>` : ''}
                     </div>
+                    <h1 class="m3-bento-display-title truncate" title="${scopeTitle}">${scopeTitle}</h1>
                 </div>
+                <button type="button" onclick="window.app.toggleBentoCollapsed()" class="relative z-10 w-8 h-8 rounded-full m3-surface-container m3-interactive flex items-center justify-center shrink-0" title="Minimize Header">
+                    <i class="ph-bold ph-caret-up text-xs"></i>
+                </button>
             </div>
 
-            <!-- TILE 2: Live Mastery Ring & Tappable Micro-Pills -->
+            <!-- Compact Live Mastery Tile -->
             <div class="m3-bento-mastery">
-                <div class="flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted">Mastery</div>
-                        <div class="font-mono font-extrabold text-2xl leading-tight mt-0.5" style="color: var(--md-sys-color-primary);">${pct}%</div>
-                        <div class="text-[11px] font-mono m3-text-muted">${solved} / ${total} solved</div>
+                <div class="min-w-0">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Mastery</div>
+                    <div class="flex items-baseline gap-2 mt-0.5">
+                        <span class="font-mono font-extrabold text-xl leading-none" style="color: var(--md-sys-color-primary);">${pct}%</span>
+                        <span class="text-[11px] font-mono m3-text-muted truncate">${solved} / ${total} solved</span>
                     </div>
-                    <svg class="w-16 h-16 shrink-0 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
-                        <circle class="m3-mastery-ring-track" cx="30" cy="30" r="${r}" stroke-width="6"></circle>
-                        <circle class="m3-mastery-ring-fill" cx="30" cy="30" r="${r}" stroke-width="6" stroke-dasharray="${circ}" stroke-dashoffset="${dashOffset}"></circle>
-                    </svg>
                 </div>
-
-                <div class="flex items-center gap-1.5 flex-wrap">
-                    <button type="button" onclick="window.app.setStatus('UNSOLVED')" class="px-2.5 py-1 rounded-full m3-surface-container m3-interactive font-mono text-[10.5px] font-bold flex items-center gap-1">
-                        <i class="ph-bold ph-circle text-[10px]"></i>
-                        <span>${unsolved} Left</span>
-                    </button>
-                    <button type="button" onclick="window.app.setStatus('STARRED')" class="px-2.5 py-1 rounded-full m3-primary-pill m3-interactive font-mono text-[10.5px] font-extrabold flex items-center gap-1">
-                        <i class="ph-fill ph-star text-[10px]"></i>
-                        <span>${starred} Starred</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- TILE 3: Expressive Shape Quick Studio Pad -->
-            <div class="m3-bento-actions">
-                <button type="button" onclick="window.app.pickRandomQuestion()" class="m3-bento-action-btn m3-interactive" title="Jump to a Random Question">
-                    <span class="m3-bento-shape-badge m3-clover-8"><i class="ph-bold ph-shuffle"></i></span>
-                    <span>Random</span>
-                </button>
-                <button type="button" onclick="window.app.toggleDarkPaperQuick()" class="m3-bento-action-btn m3-interactive ${darkPaperOn ? 'is-active-tile' : ''}" title="Toggle Soft Dark Paper Mode">
-                    <span class="m3-bento-shape-badge m3-cookie-12"><i class="ph-bold ph-moon-stars"></i></span>
-                    <span>Dark Paper</span>
-                </button>
-                <button type="button" onclick="window.app.openSolverModal()" class="m3-bento-action-btn m3-interactive" title="Open AI Answer Key &amp; 1-Line Hint Solver">
-                    <span class="m3-bento-shape-badge m3-flower-4"><i class="ph-bold ph-lightbulb"></i></span>
-                    <span>AI Hints</span>
-                </button>
-                <button type="button" onclick="window.app.openUploadModal()" class="m3-bento-action-btn m3-interactive" title="Import New PDF or Question Photo">
-                    <span class="m3-bento-shape-badge m3-gem"><i class="ph-bold ph-file-plus"></i></span>
-                    <span>Add PDF</span>
-                </button>
+                <svg class="w-12 h-12 shrink-0 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle class="m3-mastery-ring-track" cx="24" cy="24" r="${r}" stroke-width="5"></circle>
+                    <circle class="m3-mastery-ring-fill" cx="24" cy="24" r="${r}" stroke-width="5" stroke-dasharray="${circ}" stroke-dashoffset="${dashOffset}"></circle>
+                </svg>
             </div>
         </div>
     </section>
@@ -4424,12 +4384,12 @@ function buildCardHtml(q) {
 
 function renderFeed() {
     const container = document.getElementById('mainFeedContainer');
+    if (!container) return;
     const list = getFiltered();
-
-    const layoutIcon = document.getElementById('feedLayoutToggleIcon');
-    if (layoutIcon) {
-        layoutIcon.className = state.feedLayout === 'SINGLE' ? 'ph-bold ph-rows text-sm' : 'ph-bold ph-columns text-sm';
-    }
+    const filterSig = `${state.subject}|${state.chapter}|${state.status}|${state.paper}|${state.tagFilter}|${state.search}|${state.sortBy}`;
+    const shouldPreserveScroll = filterSig === state.lastFeedFilterSig && container.scrollTop > 0;
+    const savedScrollTop = shouldPreserveScroll ? container.scrollTop : 0;
+    state.lastFeedFilterSig = filterSig;
 
     if (list.length === 0) {
         const bentoHtml = state.questions.length > 0 && !state.isSyncingCloud ? buildExpressiveBentoHtml(list) : '';
@@ -4482,7 +4442,8 @@ function renderFeed() {
     }
 
     const bentoHtml = buildExpressiveBentoHtml(list);
-    const isTwoCol = state.feedLayout !== 'SINGLE' && window.innerWidth >= 1080 && !isVerticalScreen();
+    const isTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
+    state.lastRenderedIsTwoCol = isTwoCol;
     if (!isTwoCol) {
         container.innerHTML = `
             <div class="shrink-0 w-full max-w-4xl mx-auto pb-28">
@@ -4507,6 +4468,9 @@ function renderFeed() {
                 </div>
             </div>
         `;
+    }
+    if (shouldPreserveScroll) {
+        container.scrollTop = savedScrollTop;
     }
 }
 
@@ -4570,7 +4534,7 @@ function buildPopupCardHtml(q, idx, total) {
                 </button>
 
                 <div class="m3-icon-group m3-icon-group-wb shrink-0">
-                    <button type="button" onclick="window.app.togglePopupQuestionBool('starred', ${q.id})" class="m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star (F)">
+                    <button type="button" onclick="window.app.togglePopupQuestionBool('starred', ${q.id})" class="m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star (B)">
                         <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
                     </button>
                     <button type="button" onclick="window.app.togglePopupQuestionBool('solved', ${q.id})" class="m3-icon-group-btn ${q.solved ? 'active-state' : ''}" title="Solved (S)">
@@ -8547,12 +8511,6 @@ window.app = {
         localStorage.setItem('jee_bento_collapsed', String(state.bentoCollapsed));
         renderFeed();
     },
-    toggleFeedLayout() {
-        state.feedLayout = state.feedLayout === 'SINGLE' ? 'AUTO' : 'SINGLE';
-        localStorage.setItem('jee_feed_layout', state.feedLayout);
-        renderFeed();
-        toast(state.feedLayout === 'SINGLE' ? 'Switched to Focus 1-Column View' : 'Switched to 2-Column Masonry View', 'info');
-    },
     toggleDarkPaperQuick() {
         const next = !document.documentElement.classList.contains('m3-dark-paper');
         applyDarkPaperMode(next, true);
@@ -8714,17 +8672,26 @@ window.app = {
         toast(`Soft Dark Paper ${enabled ? 'ON' : 'OFF'}`, 'info');
     },
 
-    toggleFullscreen() {
+    syncFullscreenIcons() {
+        const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
         const icon1 = document.getElementById('fullscreenIcon');
         const icon2 = document.getElementById('wbFullscreenIcon');
-        if (!document.fullscreenElement) {
-            document.documentElement.requestFullscreen().catch(err => toast(`Fullscreen error: ${err.message}`, 'warn'));
-            if (icon1) icon1.className = 'ph-bold ph-corners-in text-xs';
-            if (icon2) icon2.className = 'ph-bold ph-corners-in';
+        if (icon1) icon1.className = isFs ? 'ph-bold ph-corners-in text-sm' : 'ph-bold ph-corners-out text-sm';
+        if (icon2) icon2.className = isFs ? 'ph-bold ph-corners-in' : 'ph-bold ph-corners-out';
+    },
+    toggleFullscreen() {
+        const docEl = document.documentElement;
+        const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+        if (!isFs) {
+            const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+            if (req) {
+                Promise.resolve(req.call(docEl)).then(() => this.syncFullscreenIcons()).catch(err => toast(`Fullscreen error: ${err.message}`, 'warn'));
+            }
         } else {
-            document.exitFullscreen().catch(() => {});
-            if (icon1) icon1.className = 'ph-bold ph-corners-out text-xs';
-            if (icon2) icon2.className = 'ph-bold ph-corners-out';
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) {
+                Promise.resolve(exit.call(document)).then(() => this.syncFullscreenIcons()).catch(() => {});
+            }
         }
     },
 
@@ -9705,6 +9672,12 @@ window.addEventListener('keydown', (e) => {
 
     if (isTyping) return;
 
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        window.app.toggleFullscreen();
+        return;
+    }
+
     const isScratchpadOpen = !document.getElementById('scratchpadModal')?.classList.contains('hidden');
     const isImagePopupOpen = !document.getElementById('imagePopupModal')?.classList.contains('hidden');
 
@@ -9741,7 +9714,7 @@ window.addEventListener('keydown', (e) => {
             else window.app.togglePopupQuestionBool('solved');
             return;
         }
-        if (k === 'f') {
+        if (k === 'b') {
             e.preventDefault();
             if (isScratchpadOpen) window.app.togglePadQuestionBool('starred');
             else window.app.togglePopupQuestionBool('starred');
@@ -9785,6 +9758,9 @@ window.addEventListener('keyup', (e) => {
     if (e.code === 'Space') isSpacePressedGlobal = false;
 });
 
+document.addEventListener('fullscreenchange', () => window.app.syncFullscreenIcons());
+document.addEventListener('webkitfullscreenchange', () => window.app.syncFullscreenIcons());
+
 let resizeTimer = null;
 window.addEventListener('resize', () => {
     window.app.closeCustomDropdown();
@@ -9797,8 +9773,12 @@ window.addEventListener('resize', () => {
     }
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
-        if (!state.isExtracting) renderFeed();
-    }, 150);
+        if (state.isExtracting) return;
+        const nextIsTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
+        if (state.lastRenderedIsTwoCol !== null && nextIsTwoCol !== state.lastRenderedIsTwoCol) {
+            renderFeed();
+        }
+    }, 180);
     updateAllSegmentedGliders();
 });
         window.addEventListener('DOMContentLoaded', async () => {
