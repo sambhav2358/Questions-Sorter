@@ -84,15 +84,12 @@
         </div>
 
         <!-- Docked Live Background Tasks (Full-Height Vertical Straight Bar: Down → Up, current/total + %) -->
-        <div id="railTaskDock" class="m3-rail-task-dock w-full px-1.5">
+        <div id="railTaskDock" class="m3-rail-task-dock w-[48px] px-1.5">
             <div class="m3-rail-task-dock-inner flex flex-col items-center gap-2 w-full h-full">
                 <div class="w-8 h-px rounded-full opacity-25 shrink-0" style="background: var(--md-sys-color-outline);"></div>
 
                 <button type="button" id="railUploadDockBtn" onclick="window.app.undockMinimizedBarFromRail('upload')" class="hidden m3-rail-vtask-card m3-interactive" title="PDF Extraction running — Tap to expand bar">
                     <span class="flex flex-col items-center gap-0.5 shrink-0">
-                        <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
-                            <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
-                        </svg>
                         <span id="railUploadDockPct" class="font-mono text-[10.5px] font-extrabold leading-none" style="color: var(--md-sys-color-primary);">0%</span>
                     </span>
                     <span class="m3-rail-vtrack-wrap">
