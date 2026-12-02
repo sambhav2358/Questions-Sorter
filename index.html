@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=6.0">
+    <link rel="stylesheet" href="./styles.css?v=6.1">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -153,7 +153,7 @@
 
                 <div class="m3-search-capsule relative flex items-center flex-1 min-w-0">
                     <i class="ph-bold ph-magnifying-glass absolute left-3 md:left-3.5 top-1/2 -translate-y-1/2 m3-text-muted text-sm pointer-events-none"></i>
-                    <input id="searchBox" oninput="window.app.setSearch(this.value)" type="text" placeholder="Search questions, chapters..." class="h-9 md:h-10 w-full m3-input pl-8 md:pl-9 pr-8 text-xs font-medium">
+                    <input id="searchBox" oninput="window.app.setSearch(this.value)" type="text" placeholder="Search questions, chapters..." class="h-9 md:h-[38px] w-full m3-input pl-8 md:pl-9 pr-8 text-xs font-medium">
                     <button id="clearSearchBtn" onclick="window.app.clearSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full m3-surface-high flex items-center justify-center m3-text-muted" title="Clear search">
                         <i class="ph-bold ph-x text-xs"></i>
                     </button>
@@ -162,21 +162,17 @@
 
             <!-- Right Actions: Papers + Layout Toggle + Mobile Theme + Fullscreen + Split Cloud Sync -->
             <div class="order-2 md:order-3 flex items-center gap-1.5 shrink-0">
-                <button type="button" id="paperDropdownBtn" onclick="window.app.openPaperMenu(this)" class="h-9 px-2.5 sm:px-3 m3-dropdown-trigger text-xs max-w-[92px] sm:max-w-[136px] inline-flex shrink-0" title="Filter by Test Paper">
+                <button type="button" id="paperDropdownBtn" onclick="window.app.openPaperMenu(this)" class="h-9 md:h-[38px] px-2.5 sm:px-3 m3-dropdown-trigger text-xs max-w-[92px] sm:max-w-[136px] inline-flex shrink-0" title="Filter by Test Paper">
                     <i class="ph-bold ph-files text-sm sm:hidden shrink-0" style="color: var(--md-sys-color-primary)"></i>
                     <span id="paperDropdownLabel" class="hidden sm:inline truncate">All Papers</span>
                     <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
-                </button>
-
-                <button type="button" id="feedLayoutToggleBtn" onclick="window.app.toggleFeedLayout()" class="w-9 h-9 rounded-full m3-surface-high m3-interactive hidden lg:inline-flex items-center justify-center shrink-0" title="Switch 2-Column Masonry / 1-Column Focus View">
-                    <i id="feedLayoutToggleIcon" class="ph-bold ph-columns text-sm"></i>
                 </button>
 
                 <button type="button" onclick="window.app.toggleQuickThemeMode()" class="w-9 h-9 rounded-full m3-surface-high m3-interactive inline-flex md:hidden items-center justify-center shrink-0" title="Switch Light / Dark Theme">
                     <i id="mobileThemeIcon" class="ph-bold ph-sun text-sm"></i>
                 </button>
 
-                <button type="button" onclick="window.app.toggleFullscreen()" class="w-9 h-9 rounded-full m3-surface-high m3-interactive hidden xl:inline-flex items-center justify-center shrink-0" title="Toggle Fullscreen">
+                <button type="button" onclick="window.app.toggleFullscreen()" class="w-9 h-9 md:w-[38px] md:h-[38px] rounded-full m3-surface-high m3-interactive hidden lg:inline-flex items-center justify-center shrink-0" title="Toggle Fullscreen (F)">
                     <i id="fullscreenIcon" class="ph-bold ph-corners-out text-sm"></i>
                 </button>
 
@@ -316,7 +312,7 @@
         </div>
 
         <!-- Shape-Morphing Tag Filter Chips -->
-        <div class="px-4 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+        <div class="px-4 pb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 m3-chip-scroll-strip">
             <button type="button" onclick="window.app.setTagFilter('ALL')" data-tag-chip="ALL" class="drawer-tag-chip m3-filter-chip selected"><i class="chip-check ph-bold ph-check"></i><span>All Tags</span></button>
             <button type="button" onclick="window.app.setTagFilter('Concept')" data-tag-chip="Concept" class="drawer-tag-chip m3-filter-chip"><i class="chip-check ph-bold ph-check"></i><span>Concept</span></button>
             <button type="button" onclick="window.app.setTagFilter('Formula')" data-tag-chip="Formula" class="drawer-tag-chip m3-filter-chip"><i class="chip-check ph-bold ph-check"></i><span>Formula</span></button>
@@ -1407,7 +1403,7 @@
                 </div>
 
                 <div class="m3-icon-group m3-icon-group-wb shrink-0">
-                    <button type="button" id="padStarBtn" onclick="window.app.togglePadQuestionBool('starred')" class="m3-icon-group-btn" title="Star (F)"><i id="padStarIcon" class="ph-bold ph-star"></i></button>
+                    <button type="button" id="padStarBtn" onclick="window.app.togglePadQuestionBool('starred')" class="m3-icon-group-btn" title="Star (B)"><i id="padStarIcon" class="ph-bold ph-star"></i></button>
                     <button type="button" id="padSolvedBtn" onclick="window.app.togglePadQuestionBool('solved')" class="m3-icon-group-btn" title="Solved (S)"><i id="padSolvedIcon" class="ph-bold ph-circle"></i></button>
                     <button type="button" id="padTagBtn" onclick="window.app.openQuestionTagMenu(window.app.getActivePadId(), this)" class="m3-icon-group-btn" title="Tag Question"><i class="ph-bold ph-tag"></i></button>
                 </div>
@@ -1444,7 +1440,7 @@
                     <button type="button" id="wbDarkCanvasBtn" onclick="window.app.toggleWhiteboardDarkCanvas()" class="m3-icon-group-btn" title="Dark Canvas"><i class="ph-bold ph-moon-stars"></i></button>
                     <button type="button" id="wbFormulaDrawerBtn" onclick="window.app.toggleFormulaDrawer()" class="m3-icon-group-btn" title="Constants &amp; Formulae Sheet"><i class="ph-bold ph-function" style="color: var(--md-sys-color-primary)"></i></button>
                     <button type="button" onclick="window.app.openWhiteboardMoreMenu(this)" class="m3-icon-group-btn" title="Grid, Export PNG &amp; Clear"><i class="ph-bold ph-dots-three-vertical"></i></button>
-                    <button type="button" onclick="window.app.toggleFullscreen()" class="m3-icon-group-btn" title="Fullscreen"><i id="wbFullscreenIcon" class="ph-bold ph-corners-out"></i></button>
+                    <button type="button" onclick="window.app.toggleFullscreen()" class="m3-icon-group-btn" title="Toggle Fullscreen (F)"><i id="wbFullscreenIcon" class="ph-bold ph-corners-out"></i></button>
                 </div>
             </div>
         </div>
@@ -1642,6 +1638,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=6.0"></script>
+    <script src="./app.js?v=6.1"></script>
 </body>
 </html>
