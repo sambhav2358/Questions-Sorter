@@ -1581,61 +1581,61 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
     const setRole = (name, val) => root.style.setProperty(`--md-sys-color-${name}`, val);
 
     if (mode === 'light') {
-        // Luminance-calibrated Light M3E roles (guarantees crisp >= 4.5:1 text contrast on Amber, Cyan, Mint, Indigo, etc.)
-        const pLight = solvePerceptualLightness(h, Math.min(86, chroma), 0.145);
-        const sLight = solvePerceptualLightness(hSec, 34, 0.16);
-        const tLight = solvePerceptualLightness(hTer, 60, 0.145);
+        // v6.8 Flagship Android 17 M3E Light Palette — Crisp Ceramic White Cards on Airy Seed-Tinted Canvas
+        const pLight = solvePerceptualLightness(h, Math.min(88, chroma + 4), 0.145);
+        const sLight = solvePerceptualLightness(hSec, 44, 0.16);
+        const tLight = solvePerceptualLightness(hTer, 64, 0.145);
 
-        setRole('primary', `hsl(${h}, ${Math.min(86, chroma)}%, ${pLight}%)`);
+        setRole('primary', `hsl(${h}, ${Math.min(88, chroma + 4)}%, ${pLight}%)`);
         setRole('on-primary', `#ffffff`);
-        setRole('primary-container', `hsl(${h}, 76%, 90%)`);
-        setRole('on-primary-container', `hsl(${h}, 84%, ${solvePerceptualLightness(h, 84, 0.032)}%)`);
+        setRole('primary-container', `hsl(${h}, 86%, 88%)`);
+        setRole('on-primary-container', `hsl(${h}, 88%, ${solvePerceptualLightness(h, 88, 0.028)}%)`);
 
-        setRole('secondary', `hsl(${hSec}, 34%, ${sLight}%)`);
+        setRole('secondary', `hsl(${hSec}, 44%, ${sLight}%)`);
         setRole('on-secondary', `#ffffff`);
-        setRole('secondary-container', `hsl(${hSec}, 36%, 88%)`);
-        setRole('on-secondary-container', `hsl(${hSec}, 48%, ${solvePerceptualLightness(hSec, 48, 0.035)}%)`);
+        setRole('secondary-container', `hsl(${hSec}, 56%, 88%)`);
+        setRole('on-secondary-container', `hsl(${hSec}, 60%, ${solvePerceptualLightness(hSec, 60, 0.032)}%)`);
 
-        setRole('tertiary', `hsl(${hTer}, 60%, ${tLight}%)`);
+        setRole('tertiary', `hsl(${hTer}, 64%, ${tLight}%)`);
         setRole('on-tertiary', `#ffffff`);
-        setRole('tertiary-container', `hsl(${hTer}, 58%, 89%)`);
-        setRole('on-tertiary-container', `hsl(${hTer}, 72%, ${solvePerceptualLightness(hTer, 72, 0.032)}%)`);
+        setRole('tertiary-container', `hsl(${hTer}, 66%, 88%)`);
+        setRole('on-tertiary-container', `hsl(${hTer}, 76%, ${solvePerceptualLightness(hTer, 76, 0.028)}%)`);
 
-        // Refined Light Tonal Ladder (Subtle seed tint, clean hierarchy)
-        setRole('background', `hsl(${h}, 14%, 96.5%)`);
-        setRole('surface', `hsl(${h}, 14%, 96.5%)`);
+        // Airy Light Surface Ladder (Clean pastel-neutral tint, zero muddy concrete grays!)
+        setRole('background', `hsl(${h}, 24%, 95.5%)`);
+        setRole('surface', `hsl(${h}, 24%, 95.5%)`);
         setRole('surface-container-lowest', `#ffffff`);
-        setRole('surface-container-low', `hsl(${h}, 14%, 94%)`);
-        setRole('surface-container', `hsl(${h}, 13%, 91.5%)`);
-        setRole('surface-container-high', `hsl(${h}, 12%, 88.5%)`);
-        setRole('surface-container-highest', `hsl(${h}, 12%, 85%)`);
+        setRole('surface-container-low', `hsl(${h}, 22%, 97.5%)`);
+        setRole('surface-container', `hsl(${h}, 22%, 94%)`);
+        setRole('surface-container-high', `hsl(${h}, 20%, 91.5%)`);
+        setRole('surface-container-highest', `hsl(${h}, 18%, 88.5%)`);
 
-        setRole('on-surface', `hsl(${h}, 16%, 11%)`);
-        setRole('on-surface-variant', `hsl(${h}, 10%, 35%)`);
-        setRole('outline', `hsl(${h}, 10%, 49%)`);
-        setRole('outline-variant', `hsl(${h}, 12%, 79%)`);
+        setRole('on-surface', `hsl(${h}, 24%, 11%)`);
+        setRole('on-surface-variant', `hsl(${h}, 14%, 34%)`);
+        setRole('outline', `hsl(${h}, 14%, 50%)`);
+        setRole('outline-variant', `hsl(${h}, 20%, 82%)`);
 
-        setRole('error', `hsl(354, 78%, 45%)`);
+        setRole('error', `hsl(354, 80%, 46%)`);
         setRole('on-error', `#ffffff`);
-        setRole('error-container', `hsl(354, 88%, 92%)`);
-        setRole('on-error-container', `hsl(354, 78%, 18%)`);
-        setRole('success', `hsl(154, 72%, 31%)`);
+        setRole('error-container', `hsl(354, 92%, 93%)`);
+        setRole('on-error-container', `hsl(354, 80%, 20%)`);
+        setRole('success', `hsl(154, 74%, 32%)`);
         setRole('on-success', `#ffffff`);
-        setRole('success-container', `hsl(154, 64%, 89%)`);
-        setRole('on-success-container', `hsl(154, 78%, 14%)`);
-        setRole('warning', `hsl(35, 86%, 37%)`);
+        setRole('success-container', `hsl(154, 70%, 90%)`);
+        setRole('on-success-container', `hsl(154, 80%, 15%)`);
+        setRole('warning', `hsl(35, 88%, 38%)`);
         setRole('on-warning', `#ffffff`);
-        setRole('warning-container', `hsl(40, 90%, 89%)`);
-        setRole('on-warning-container', `hsl(35, 84%, 16%)`);
+        setRole('warning-container', `hsl(40, 94%, 90%)`);
+        setRole('on-warning-container', `hsl(35, 86%, 17%)`);
 
-        setRole('inverse-surface', `hsl(${h}, 14%, 17%)`);
-        setRole('inverse-on-surface', `hsl(${h}, 14%, 95%)`);
+        setRole('inverse-surface', `hsl(${h}, 20%, 15%)`);
+        setRole('inverse-on-surface', `hsl(${h}, 18%, 96%)`);
         setRole('inverse-primary', `hsl(${h}, ${chroma}%, ${solvePerceptualLightness(h, chroma, 0.56)}%)`);
-        setRole('scrim', `rgba(10, 11, 20, 0.28)`);
+        setRole('scrim', `hsla(${h}, 26%, 12%, 0.24)`);
 
-        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.05)`);
-        root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.07)`);
-        root.style.setProperty('--md-sys-elevation-3', `0 14px 32px -6px rgba(15, 23, 42, 0.17), 0 4px 10px -2px rgba(15, 23, 42, 0.09)`);
+        root.style.setProperty('--md-sys-elevation-1', `0 1px 3px hsla(${h}, 30%, 15%, 0.06), 0 1px 2px hsla(${h}, 30%, 15%, 0.04)`);
+        root.style.setProperty('--md-sys-elevation-2', `0 6px 18px -4px hsla(${h}, 32%, 15%, 0.10), 0 2px 6px hsla(${h}, 30%, 15%, 0.05)`);
+        root.style.setProperty('--md-sys-elevation-3', `0 16px 36px -8px hsla(${h}, 32%, 15%, 0.15), 0 4px 12px -2px hsla(${h}, 30%, 15%, 0.07)`);
     } else {
         // Luminance-calibrated Dark M3E roles (Tone 80 / 20 / 30 / 90 perceptual targets)
         const pDark = solvePerceptualLightness(h, chroma, 0.54);
@@ -1693,7 +1693,7 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
         setRole('inverse-surface', `hsl(${h}, 10%, 91%)`);
         setRole('inverse-on-surface', `hsl(${h}, 12%, 12%)`);
         setRole('inverse-primary', `hsl(${h}, ${Math.min(82, chroma)}%, ${solvePerceptualLightness(h, Math.min(82, chroma), 0.15)}%)`);
-        setRole('scrim', `rgba(5, 6, 12, 0.50)`);
+        setRole('scrim', `hsla(${h}, 24%, 4%, 0.42)`);
 
         root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(0, 0, 0, 0.26), 0 1px 2px rgba(0, 0, 0, 0.18)`);
         root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.22)`);
