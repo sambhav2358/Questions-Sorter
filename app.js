@@ -102,8 +102,9 @@ function stepM3MorphLoader(now) {
     const isMinSolver = !document.getElementById('minimizedSolverBar')?.classList.contains('hidden');
     const isUpProg = !document.getElementById('uploadProgressView')?.classList.contains('hidden');
     const isSolvSpin = !document.getElementById('solverModalSpinner')?.classList.contains('hidden');
-    const isRailUpload = !document.getElementById('railUploadDockBtn')?.classList.contains('hidden');
-    const isRailSolver = !document.getElementById('railSolverDockBtn')?.classList.contains('hidden');
+    const isRailDockOpen = Boolean(document.getElementById('railTaskDock')?.classList.contains('is-visible'));
+    const isRailUpload = isRailDockOpen && !document.getElementById('railUploadDockBtn')?.classList.contains('hidden');
+    const isRailSolver = isRailDockOpen && !document.getElementById('railSolverDockBtn')?.classList.contains('hidden');
 
     if (!m3MorphActive && !isWbLoading && !isMinUpload && !isMinSolver && !isUpProg && !isSolvSpin && !isRailUpload && !isRailSolver) {
         m3MorphAnimId = null;
@@ -162,19 +163,21 @@ function setSyncButtonExpressiveProgress(active) {
 const waveInstances = new Map();
 let waveAnimFrame = null;
 
-function renderM3WavyProgress(targetElOrId, targetPct = 50) {
+function renderM3WavyProgress(targetElOrId, targetPct = 50, opts = {}) {
     const el = typeof targetElOrId === 'string' ? document.getElementById(targetElOrId) : targetElOrId;
     if (!el) return;
+    const compact = Boolean(opts.compact);
     const clamped = Math.max(6, Math.min(100, Number(targetPct) || 6));
 
     let inst = waveInstances.get(el);
     if (!inst || !el.contains(inst.canvas)) {
-        el.innerHTML = `<canvas class="w-full h-4 block"></canvas>`;
+        el.innerHTML = `<canvas class="w-full ${compact ? 'h-[11px]' : 'h-4'} block"></canvas>`;
         const canvas = el.querySelector('canvas');
-        inst = { canvas, currentPct: Math.min(clamped, 8), targetPct: clamped, phase: 0 };
+        inst = { canvas, currentPct: Math.min(clamped, 8), targetPct: clamped, phase: 0, compact };
         waveInstances.set(el, inst);
     } else {
         inst.targetPct = clamped;
+        inst.compact = compact;
     }
 
     if (!waveAnimFrame) {
@@ -194,6 +197,8 @@ function stepAllWavyBars() {
             continue;
         }
         if (el.offsetParent === null) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 4 || rect.height < 4) continue;
         anyVisible = true;
 
         const diff = inst.targetPct - inst.currentPct;
@@ -203,12 +208,12 @@ function stepAllWavyBars() {
             inst.currentPct = inst.targetPct;
         }
 
-        inst.phase += 0.055;
+        inst.phase += inst.compact ? 0.065 : 0.055;
 
         const canvas = inst.canvas;
         const dpr = window.devicePixelRatio || 1;
-        const w = canvas.clientWidth || 240;
-        const h = canvas.clientHeight || 16;
+        const w = canvas.clientWidth || (inst.compact ? 56 : 240);
+        const h = canvas.clientHeight || (inst.compact ? 11 : 16);
         if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
             canvas.width = Math.round(w * dpr);
             canvas.height = Math.round(h * dpr);
@@ -220,9 +225,9 @@ function stepAllWavyBars() {
         ctx.clearRect(0, 0, w, h);
 
         const cy = h / 2;
-        const strokeW = 4.2;
+        const strokeW = inst.compact ? 2.6 : 4.2;
         const r = strokeW / 2;
-        const usableW = Math.max(24, w - strokeW * 2);
+        const usableW = Math.max(10, w - strokeW * 2);
         const waveEndX = r + (usableW * (inst.currentPct / 100));
 
         ctx.beginPath();
@@ -231,10 +236,10 @@ function stepAllWavyBars() {
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        const wavelength = 34;
+        const wavelength = inst.compact ? 15 : 34;
         const k = (Math.PI * 2) / wavelength;
-        const amp = 3.3;
-        const taperLen = Math.min(14, (waveEndX - r) * 0.45);
+        const amp = inst.compact ? 1.6 : 3.3;
+        const taperLen = Math.min(inst.compact ? 5 : 14, (waveEndX - r) * 0.45);
 
         const smoothstep = (edge, dist) => {
             if (edge <= 0) return 0;
@@ -252,7 +257,7 @@ function stepAllWavyBars() {
         ctx.lineTo(waveEndX, cy);
         ctx.stroke();
 
-        const trackStartX = waveEndX + strokeW + 3;
+        const trackStartX = waveEndX + strokeW + (inst.compact ? 2 : 3);
         const trackEndX = w - r;
 
         if (trackEndX > trackStartX + 2) {
@@ -266,7 +271,7 @@ function stepAllWavyBars() {
 
             ctx.beginPath();
             ctx.fillStyle = primaryColor;
-            ctx.arc(trackEndX, cy, 2.5, 0, Math.PI * 2);
+            ctx.arc(trackEndX, cy, inst.compact ? 1.5 : 2.5, 0, Math.PI * 2);
             ctx.fill();
         }
 
@@ -363,6 +368,7 @@ const state = {
     isExtracting: false,
     isUploadMinimized: false,
     isUploadDockedToRail: false,
+    lastUploadPct: 6,
     cancelExtractionRequested: false,
     extractionAbortController: null,
     currentUploadBatchIds: [],
@@ -403,6 +409,7 @@ const state = {
     isRunningBackgroundSolver: false,
     isSolverMinimized: false,
     isSolverDockedToRail: false,
+    lastSolverPct: 6,
     stopSolverRequested: false,
     solverAbortController: null,
     lastRenderedIsTwoCol: null,
@@ -1157,6 +1164,8 @@ function updateSolverProgressEverywhere(pct, countBadgeText, subStatusText) {
     if (railBadge) railBadge.textContent = String(countBadgeText || '').replace(/^Solved\s*/i, '');
     const railBtn = document.getElementById('railSolverDockBtn');
     if (railBtn) railBtn.setAttribute('data-m3-tip', `${countBadgeText} • ${subStatusText}`);
+    state.lastSolverPct = pct;
+    renderM3WavyProgress('railSolverWaveWrap', pct, { compact: true });
     updateQuotaBadgesEverywhere();
     ensureM3MorphLoopRunning();
 }
@@ -3037,7 +3046,9 @@ function updateUploadProgressEverywhere(pct, pageBadgeText, subStatusText) {
     if (railBadge) railBadge.textContent = String(pageBadgeText || '').replace(/^Page\s*/i, 'P.');
     const railBtn = document.getElementById('railUploadDockBtn');
     if (railBtn) railBtn.setAttribute('data-m3-tip', `${pageBadgeText} • ${subStatusText}`);
+    state.lastUploadPct = pct;
     renderM3WavyProgress('minBarWaveWrap', pct);
+    renderM3WavyProgress('railUploadWaveWrap', pct, { compact: true });
     ensureM3MorphLoopRunning();
 }
 
@@ -4213,8 +4224,8 @@ function renderDrawerChapters() {
     if (progEl) progEl.textContent = `Solved: ${solvedTotal} / ${all.length}`;
     const pctEl = document.getElementById('drawerProgressPct');
     if (pctEl) pctEl.textContent = `${solvedPct}%`;
-    const fillEl = document.getElementById('drawerProgressFill');
-    if (fillEl) fillEl.style.width = `${solvedPct}%`;
+    const waveEl = document.getElementById('drawerProgressWaveWrap');
+    if (waveEl) waveEl.innerHTML = buildM3WavyLinearProgressSvg(solvedPct);
 }
 
 function questionHasSavedWork(q) {
@@ -4223,6 +4234,105 @@ function questionHasSavedWork(q) {
         return q.whiteboardData.pages.length > 1 || q.whiteboardData.pages.some(p => Array.isArray(p.items) && p.items.length > 1);
     }
     return Array.isArray(q.whiteboardData.items) && q.whiteboardData.items.length > 1;
+}
+
+function buildM3WavyCircularProgressSvg(pct = 0) {
+    const frac = Math.max(0, Math.min(1, (Number(pct) || 0) / 100));
+    const cx = 28, cy = 28, R = 21.5;
+    const strokeW = 4.2;
+    const lobes = 9;
+    const amp = 1.85;
+    const a0 = -Math.PI / 2;
+    const smoothstep = (edge, d) => {
+        if (edge <= 0) return 1;
+        const t = Math.max(0, Math.min(1, d / edge));
+        return t * t * (3 - 2 * t);
+    };
+
+    let trackMarkup = '';
+    let activeMarkup = '';
+
+    if (frac <= 0.004) {
+        trackMarkup = `<circle class="m3-mastery-ring-track" cx="${cx}" cy="${cy}" r="${R}" stroke-width="${strokeW}"></circle>`;
+    } else if (frac >= 0.996) {
+        const steps = 180;
+        let d = '';
+        for (let i = 0; i <= steps; i++) {
+            const a = (i / steps) * Math.PI * 2;
+            const r = R + amp * Math.sin(lobes * a);
+            const ang = a0 + a;
+            const x = (cx + r * Math.cos(ang)).toFixed(2);
+            const y = (cy + r * Math.sin(ang)).toFixed(2);
+            d += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+        }
+        activeMarkup = `<path class="m3-mastery-ring-fill" d="${d} Z" stroke-width="${strokeW}"></path>`;
+    } else {
+        const sweep = frac * Math.PI * 2;
+        const gap = 0.24;
+        const tStart = a0 + sweep + gap;
+        const tEnd = a0 + Math.PI * 2 - gap;
+        if (tEnd - tStart > 0.08) {
+            const x1 = (cx + R * Math.cos(tStart)).toFixed(2);
+            const y1 = (cy + R * Math.sin(tStart)).toFixed(2);
+            const x2 = (cx + R * Math.cos(tEnd)).toFixed(2);
+            const y2 = (cy + R * Math.sin(tEnd)).toFixed(2);
+            const largeArc = (tEnd - tStart) > Math.PI ? 1 : 0;
+            trackMarkup = `<path class="m3-mastery-ring-track" d="M ${x1} ${y1} A ${R} ${R} 0 ${largeArc} 1 ${x2} ${y2}" stroke-width="${strokeW}"></path>`;
+        }
+
+        const steps = Math.max(24, Math.ceil(sweep * 42));
+        const taper = Math.min(0.34, sweep * 0.36);
+        let d = '';
+        for (let i = 0; i <= steps; i++) {
+            const a = (i / steps) * sweep;
+            const env = smoothstep(taper, a) * smoothstep(taper, sweep - a);
+            const r = R + amp * env * Math.sin(lobes * a);
+            const ang = a0 + a;
+            const x = (cx + r * Math.cos(ang)).toFixed(2);
+            const y = (cy + r * Math.sin(ang)).toFixed(2);
+            d += (i === 0 ? `M ${x} ${y}` : ` L ${x} ${y}`);
+        }
+        activeMarkup = `<path class="m3-mastery-ring-fill" d="${d}" stroke-width="${strokeW}"></path>`;
+    }
+
+    return `<svg class="w-[52px] h-[52px] shrink-0" viewBox="0 0 56 56" aria-hidden="true">${trackMarkup}${activeMarkup}</svg>`;
+}
+
+function buildM3WavyLinearProgressSvg(pct = 0) {
+    const frac = Math.max(0, Math.min(1, (Number(pct) || 0) / 100));
+    const W = 260, H = 14, cy = 7, strokeW = 3.8;
+    const startX = 4, endX = W - 4, usable = endX - startX;
+    const activeEnd = startX + usable * frac;
+    const smoothstep = (edge, d) => {
+        if (edge <= 0) return 1;
+        const t = Math.max(0, Math.min(1, d / edge));
+        return t * t * (3 - 2 * t);
+    };
+
+    let activeMarkup = '';
+    if (frac > 0.004) {
+        const wavelength = 24;
+        const k = (Math.PI * 2) / wavelength;
+        const amp = 2.4;
+        const taper = Math.min(12, Math.max(1, (activeEnd - startX) * 0.42));
+        let d = '';
+        for (let x = startX; x <= activeEnd; x += 1.5) {
+            const env = smoothstep(taper, x - startX) * smoothstep(taper, activeEnd - x);
+            const y = (cy + amp * env * Math.sin(k * (x - startX))).toFixed(2);
+            d += (x === startX ? `M ${x.toFixed(1)} ${y}` : ` L ${x.toFixed(1)} ${y}`);
+        }
+        d += ` L ${activeEnd.toFixed(1)} ${cy}`;
+        activeMarkup = `<path class="m3-mastery-ring-fill" d="${d}" stroke-width="${strokeW}"></path>`;
+    }
+
+    let trackMarkup = '';
+    const trackStart = frac > 0.004 ? activeEnd + 8 : startX;
+    if (endX > trackStart + 2) {
+        trackMarkup = `<line class="m3-mastery-ring-track" x1="${trackStart.toFixed(1)}" y1="${cy}" x2="${endX}" y2="${cy}" stroke-width="${strokeW}"></line>` +
+            `<circle cx="${endX}" cy="${cy}" r="2.2" fill="var(--md-sys-color-primary)"></circle>`;
+    }
+
+    return `<svg class="w-full h-3.5 block" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${trackMarkup}${activeMarkup}</svg>`;
 }
 
 function buildExpressiveBentoHtml(filteredList) {
@@ -4250,9 +4360,7 @@ function buildExpressiveBentoHtml(filteredList) {
 
     const hasAnyFilter = state.subject !== 'ALL' || state.chapter !== 'ALL' || state.paper !== 'ALL' || state.tagFilter !== 'ALL' || state.status !== 'ALL' || Boolean(state.search.trim());
 
-    const r = 19;
-    const circ = +(2 * Math.PI * r).toFixed(2);
-    const dashOffset = +(circ * (1 - pct / 100)).toFixed(2);
+    const wavyRingSvg = buildM3WavyCircularProgressSvg(pct);
 
     return `
     <section id="m3HeroBento" class="m3-bento-section">
@@ -4286,10 +4394,7 @@ function buildExpressiveBentoHtml(filteredList) {
                         <span class="text-[11px] font-mono m3-text-muted truncate">${solved} / ${total} solved</span>
                     </div>
                 </div>
-                <svg class="w-12 h-12 shrink-0 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
-                    <circle class="m3-mastery-ring-track" cx="24" cy="24" r="${r}" stroke-width="5"></circle>
-                    <circle class="m3-mastery-ring-fill" cx="24" cy="24" r="${r}" stroke-width="5" stroke-dasharray="${circ}" stroke-dashoffset="${dashOffset}"></circle>
-                </svg>
+                ${wavyRingSvg}
             </div>
         </div>
     </section>
@@ -7882,11 +7987,14 @@ window.app = {
         if (kind === 'solver' && state.isRunningBackgroundSolver) {
             state.isSolverMinimized = true;
             state.isSolverDockedToRail = true;
+            renderM3WavyProgress('railSolverWaveWrap', state.lastSolverPct || 8, { compact: true });
         } else if (kind === 'upload' && state.isExtracting) {
             state.isUploadMinimized = true;
             state.isUploadDockedToRail = true;
+            renderM3WavyProgress('railUploadWaveWrap', state.lastUploadPct || 8, { compact: true });
         }
         syncMinimizedBarsAndRailUI();
+        if (!waveAnimFrame) waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
         ensureM3MorphLoopRunning();
     },
     undockMinimizedBarFromRail(kind) {
@@ -9814,15 +9922,17 @@ window.addEventListener('resize', () => {
     if (stack) stack.classList.toggle('hidden', !anyBarVisible);
     if (sheet) sheet.classList.toggle('has-min-bar', anyBarVisible);
 
+    const navRail = document.getElementById('androidNavRail');
     const railDock = document.getElementById('railTaskDock');
     const railUp = document.getElementById('railUploadDockBtn');
     const railSv = document.getElementById('railSolverDockBtn');
     if (railUp) railUp.classList.toggle('hidden', !showUploadRail);
     if (railSv) railSv.classList.toggle('hidden', !showSolverRail);
     const anyRailVisible = showUploadRail || showSolverRail;
-    if (railDock) {
-        railDock.classList.toggle('hidden', !anyRailVisible);
-        railDock.classList.toggle('flex', anyRailVisible);
+    if (railDock) railDock.classList.toggle('is-visible', anyRailVisible);
+    if (navRail) navRail.classList.toggle('has-docked-task', anyRailVisible);
+    if (anyRailVisible && !waveAnimFrame) {
+        waveAnimFrame = requestAnimationFrame(stepAllWavyBars);
     }
 
     syncFloatingTopBarOffset();
