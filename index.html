@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=6.2">
+    <link rel="stylesheet" href="./styles.css?v=6.4">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -83,6 +83,29 @@
             </button>
         </div>
 
+        <!-- Docked Live Background Tasks (Minimized Solver / PDF Extraction) -->
+        <div id="railTaskDock" class="hidden flex-col items-center gap-1.5 py-1.5 shrink-0 w-full">
+            <div class="w-8 h-px rounded-full opacity-25 mb-0.5" style="background: var(--md-sys-color-outline);"></div>
+            <button type="button" id="railUploadDockBtn" onclick="window.app.undockMinimizedBarFromRail('upload')" class="hidden m3-rail-dest m3-rail-task-btn" title="PDF Extraction running — Tap to show bar">
+                <span class="m3-rail-pill m3-rail-task-pill">
+                    <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
+                        <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                    </svg>
+                    <span id="railUploadDockBadge" class="m3-rail-badge">1/1</span>
+                </span>
+                <span class="m3-rail-label">PDF</span>
+            </button>
+            <button type="button" id="railSolverDockBtn" onclick="window.app.undockMinimizedBarFromRail('solver')" class="hidden m3-rail-dest m3-rail-task-btn" title="AI Solver running — Tap to show bar">
+                <span class="m3-rail-pill m3-rail-task-pill">
+                    <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
+                        <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                    </svg>
+                    <span id="railSolverDockBadge" class="m3-rail-badge">0/0</span>
+                </span>
+                <span class="m3-rail-label">Solver</span>
+            </button>
+        </div>
+
         <!-- Bottom Rail Studio Controls -->
         <div class="flex flex-col items-center gap-2 pt-2 shrink-0">
             <button type="button" id="railDarkPaperBtn" onclick="window.app.toggleDarkPaperQuick()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Toggle Soft Dark Paper (Night Study)">
@@ -103,7 +126,7 @@
     <div id="mainWorkspaceSheet" class="m3-workspace-sheet flex-1 min-w-0 h-full flex flex-col overflow-hidden m3-surface relative">
 
         <!-- TRANSLUCENT COLLAPSING TOP COMMAND BAR -->
-        <header id="mainTopAppBar" class="m3-top-app-bar w-full overflow-hidden">
+        <header id="mainTopAppBar" class="m3-top-app-bar w-full">
             <!-- Status Filter & Conditional Chapter Chip (Row 2 full-width on Mobile < md; Left on md+) -->
             <div class="order-3 md:order-1 w-full md:w-auto flex flex-wrap md:flex-nowrap items-center gap-1.5 md:gap-2 min-w-0 shrink-0">
                 <div id="activeChapterChipWrap" class="hidden h-8 md:h-9 pl-2.5 md:pl-3 pr-1.5 rounded-full m3-primary-pill text-xs items-center gap-1.5 shrink-0 max-w-full">
@@ -172,10 +195,6 @@
                     <i id="mobileThemeIcon" class="ph-bold ph-sun text-sm"></i>
                 </button>
 
-                <button type="button" onclick="window.app.toggleFullscreen()" class="w-9 h-9 md:w-[38px] md:h-[38px] rounded-full m3-surface-high m3-interactive hidden lg:inline-flex items-center justify-center shrink-0" title="Toggle Fullscreen (F)">
-                    <i id="fullscreenIcon" class="ph-bold ph-corners-out text-sm"></i>
-                </button>
-
                 <!-- M3E SPLIT BUTTON: [ Sync Cloud | ▾ ] -->
                 <div class="m3-split-btn shrink-0" role="group" aria-label="Cloud Sync Split Button">
                     <button type="button" id="syncHeaderBtn" onclick="window.app.handleCloudBadgeClick()" class="m3-split-lead" title="Sync with GitHub Cloud">
@@ -192,34 +211,44 @@
             </div>
         </header>
 
-        <!-- FLOATING MINIMIZED PROGRESS CAPSULES (#6 Android 17 Frosted Glass) -->
-        <div id="floatingMinBarsStack" class="m3-floating-min-stack">
+        <!-- NON-OVERLAYING MINIMIZED PROGRESS CAPSULES (Dockable to Vertical Sidebar) -->
+        <div id="floatingMinBarsStack" class="m3-floating-min-stack hidden">
             <div id="minimizedUploadBar" onclick="window.app.restoreUploadModal()" class="hidden m3-glass-capsule rounded-full px-4 py-2 items-center justify-between gap-3 cursor-pointer" title="Tap to expand PDF Extraction Studio">
                 <div class="flex items-center gap-2.5 shrink-0">
                     <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
                         <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
                     </svg>
-                    <span id="minBarStatusText" class="w-44 sm:w-64 text-xs font-bold font-mono truncate shrink-0">Scanning Page 1...</span>
+                    <span id="minBarStatusText" class="w-40 sm:w-60 text-xs font-bold font-mono truncate shrink-0">Scanning Page 1...</span>
                     <span id="minBarPageBadge" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold m3-primary-pill shrink-0">Page 1/1</span>
                 </div>
                 <div id="minBarWaveWrap" class="flex-1 max-w-md min-w-[80px]"></div>
-                <button type="button" onclick="event.stopPropagation(); window.app.restoreUploadModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand">
-                    <i class="ph-bold ph-arrows-out-simple text-xs"></i>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="event.stopPropagation(); window.app.dockMinimizedBarToRail('upload')" class="hidden md:flex w-8 h-8 rounded-full m3-btn-tonal items-center justify-center shrink-0" title="Minimize to Sidebar">
+                        <i class="ph-bold ph-arrow-line-left text-xs"></i>
+                    </button>
+                    <button type="button" onclick="event.stopPropagation(); window.app.restoreUploadModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand Studio">
+                        <i class="ph-bold ph-arrows-out-simple text-xs"></i>
+                    </button>
+                </div>
             </div>
 
             <div id="minimizedSolverBar" onclick="window.app.openSolverModal()" class="hidden m3-glass-capsule rounded-full px-4 py-2 items-center justify-between gap-3 cursor-pointer" title="Tap to view Live AI Solver Logs">
                 <div class="flex items-center gap-2.5 shrink-0">
-                    <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-warning);" viewBox="0 0 24 24">
+                    <svg class="w-6 h-6 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
                         <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
                     </svg>
-                    <span id="minSolverStatusText" class="w-44 sm:w-64 text-xs font-bold font-mono truncate shrink-0">Solving...</span>
+                    <span id="minSolverStatusText" class="w-40 sm:w-60 text-xs font-bold font-mono truncate shrink-0">Solving...</span>
                     <span id="minSolverCountBadge" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold m3-primary-pill shrink-0">Solved 0/0</span>
                 </div>
                 <div id="minSolverWaveWrap" class="flex-1 max-w-md min-w-[80px]"></div>
-                <button type="button" onclick="event.stopPropagation(); window.app.openSolverModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand">
-                    <i class="ph-bold ph-arrows-out-simple text-xs"></i>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="event.stopPropagation(); window.app.dockMinimizedBarToRail('solver')" class="hidden md:flex w-8 h-8 rounded-full m3-btn-tonal items-center justify-center shrink-0" title="Minimize to Sidebar">
+                        <i class="ph-bold ph-arrow-line-left text-xs"></i>
+                    </button>
+                    <button type="button" onclick="event.stopPropagation(); window.app.openSolverModal()" class="w-8 h-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Expand Console">
+                        <i class="ph-bold ph-arrows-out-simple text-xs"></i>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -335,7 +364,7 @@
             <button type="button" onclick="window.app.toggleDrawer(false); window.app.openSettingsModal();" class="h-9 px-3.5 m3-btn-tonal text-xs flex items-center gap-1.5">
                 <i class="ph-bold ph-gear"></i> Settings
             </button>
-            <button type="button" onclick="window.app.confirmClearVault()" class="h-9 px-3.5 m3-btn-error-tonal text-xs flex items-center gap-1.5">
+            <button type="button" onclick="window.app.confirmClearVault()" class="h-9 px-3.5 m3-btn-tonal text-xs flex items-center gap-1.5">
                 <i class="ph-bold ph-trash"></i> Clear All
             </button>
         </div>
@@ -808,7 +837,7 @@
                                         </div>
                                         <div class="flex items-center gap-1.5">
                                             <button type="button" onclick="window.app.clearPdfSyllabusSubject()" class="h-8 px-3 m3-btn-tonal text-[11px]">Clear Tab</button>
-                                            <button type="button" onclick="window.app.clearPdfSyllabusAll()" class="h-8 px-3 m3-btn-error-tonal text-[11px]">Clear All</button>
+                                            <button type="button" onclick="window.app.clearPdfSyllabusAll()" class="h-8 px-3 m3-btn-tonal text-[11px]">Clear All</button>
                                         </div>
                                     </div>
 
@@ -982,7 +1011,7 @@
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 m3-cookie-12 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
-                        <i class="ph-bold ph-lightbulb text-xl" style="color: var(--md-sys-color-warning);"></i>
+                        <i class="ph-bold ph-lightbulb text-xl"></i>
                     </div>
                     <div class="min-w-0">
                         <h3 class="m3-title-medium-emp truncate">Live AI Answer Key &amp; 1-Line Hint Solver</h3>
@@ -1003,7 +1032,7 @@
                 <div class="m3-surface-container rounded-[24px] p-4 space-y-3">
                     <div class="flex items-center justify-between gap-2 text-xs">
                         <span id="solverStepTitle" class="m3-label-large-emp flex items-center gap-2 truncate">
-                            <svg id="solverModalSpinner" class="hidden w-5 h-5 shrink-0" style="color: var(--md-sys-color-warning);" viewBox="0 0 24 24">
+                            <svg id="solverModalSpinner" class="hidden w-5 h-5 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
                                 <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
                             </svg>
                             <span id="solverStepTitleText">AI Solver Ready</span>
@@ -1441,7 +1470,6 @@
                     <button type="button" id="wbDarkCanvasBtn" onclick="window.app.toggleWhiteboardDarkCanvas()" class="m3-icon-group-btn" title="Dark Canvas"><i class="ph-bold ph-moon-stars"></i></button>
                     <button type="button" id="wbFormulaDrawerBtn" onclick="window.app.toggleFormulaDrawer()" class="m3-icon-group-btn" title="Constants &amp; Formulae Sheet"><i class="ph-bold ph-function" style="color: var(--md-sys-color-primary)"></i></button>
                     <button type="button" onclick="window.app.openWhiteboardMoreMenu(this)" class="m3-icon-group-btn" title="Grid, Export PNG &amp; Clear"><i class="ph-bold ph-dots-three-vertical"></i></button>
-                    <button type="button" onclick="window.app.toggleFullscreen()" class="m3-icon-group-btn" title="Toggle Fullscreen (F)"><i id="wbFullscreenIcon" class="ph-bold ph-corners-out"></i></button>
                 </div>
             </div>
         </div>
@@ -1639,6 +1667,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=6.2"></script>
+    <script src="./app.js?v=6.4"></script>
 </body>
 </html>
