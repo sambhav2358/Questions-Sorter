@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 6.5.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 6.6.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -3011,27 +3011,107 @@ html:not(.dark) {
     box-shadow: var(--m3-glass-rim), var(--md-sys-elevation-2);
 }
 
-/* Animated Rail Task Dock + Collapsing Theme/Soft-Paper Controls (M3E Spatial Spring) */
+/* Full-Height Vertical Rail Progress Bar + Animated Theme/Soft-Paper Collapse */
+.m3-rail-subjects {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+#androidNavRail.has-docked-task .m3-rail-subjects {
+    flex: 0 1 auto;
+}
+
 .m3-rail-task-dock {
-    display: grid;
-    grid-template-rows: 0fr;
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 0px;
+    min-height: 0;
+    max-height: 0;
     opacity: 0;
-    transform: translateY(8px) scale(0.84);
+    overflow: hidden;
+    transform: translateY(8px) scale(0.92);
     pointer-events: none;
     transition:
-        grid-template-rows var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        flex-grow var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        max-height var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
         opacity var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
         transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
 }
 .m3-rail-task-dock.is-visible {
-    grid-template-rows: 1fr;
+    flex: 1 1 0%;
+    min-height: 110px;
+    max-height: 100%;
     opacity: 1;
     transform: translateY(0) scale(1);
     pointer-events: auto;
 }
 .m3-rail-task-dock-inner {
-    overflow: hidden;
     min-height: 0;
+    overflow: hidden;
+}
+
+.m3-rail-vtask-card {
+    flex: 1 1 0%;
+    min-height: 0;
+    width: 100%;
+    padding: 8px 4px;
+    border-radius: 22px;
+    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 34%, var(--md-sys-color-surface-container-high));
+    color: var(--md-sys-color-on-surface);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    cursor: pointer;
+    transition:
+        background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-rail-vtask-card.hidden {
+    display: none;
+}
+.m3-rail-vtask-card:active {
+    transform: scale(0.96);
+}
+
+.m3-rail-vtrack-wrap {
+    flex: 1 1 0%;
+    min-height: 32px;
+    width: 100%;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    padding: 2px 0;
+}
+.m3-rail-vtrack {
+    position: relative;
+    width: 6px;
+    height: 100%;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: var(--md-sys-color-secondary-container);
+    overflow: hidden;
+}
+.m3-rail-vtrack::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 72%, transparent);
+}
+.m3-rail-vfill {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 0%;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: var(--md-sys-color-primary);
+    transition: height 420ms var(--md-sys-motion-spatial-fast);
 }
 
 .m3-rail-theme-collapse {
@@ -3055,21 +3135,6 @@ html:not(.dark) {
     opacity: 0;
     transform: translateY(10px) scale(0.72);
     pointer-events: none;
-}
-
-.m3-rail-task-pill {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 72%, transparent);
-    color: var(--md-sys-color-on-primary-container);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
-}
-.m3-rail-task-btn:hover .m3-rail-task-pill {
-    background-color: var(--md-sys-color-primary-container);
-}
-.m3-rail-mini-wave {
-    display: block;
-    width: 56px;
-    height: 11px;
-    margin-top: 2px;
 }
 
 /* (#2) Chapters & Syllabus Drawer — Stock Android 17 App Drawer Frosted Sheet */
