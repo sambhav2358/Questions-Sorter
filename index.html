@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=6.4">
+    <link rel="stylesheet" href="./styles.css?v=6.5">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -83,37 +83,45 @@
             </button>
         </div>
 
-        <!-- Docked Live Background Tasks (Minimized Solver / PDF Extraction) -->
-        <div id="railTaskDock" class="hidden flex-col items-center gap-1.5 py-1.5 shrink-0 w-full">
-            <div class="w-8 h-px rounded-full opacity-25 mb-0.5" style="background: var(--md-sys-color-outline);"></div>
-            <button type="button" id="railUploadDockBtn" onclick="window.app.undockMinimizedBarFromRail('upload')" class="hidden m3-rail-dest m3-rail-task-btn" title="PDF Extraction running — Tap to show bar">
-                <span class="m3-rail-pill m3-rail-task-pill">
-                    <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
-                        <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
-                    </svg>
-                    <span id="railUploadDockBadge" class="m3-rail-badge">1/1</span>
-                </span>
-                <span class="m3-rail-label">PDF</span>
-            </button>
-            <button type="button" id="railSolverDockBtn" onclick="window.app.undockMinimizedBarFromRail('solver')" class="hidden m3-rail-dest m3-rail-task-btn" title="AI Solver running — Tap to show bar">
-                <span class="m3-rail-pill m3-rail-task-pill">
-                    <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
-                        <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
-                    </svg>
-                    <span id="railSolverDockBadge" class="m3-rail-badge">0/0</span>
-                </span>
-                <span class="m3-rail-label">Solver</span>
-            </button>
+        <!-- Docked Live Background Tasks (Minimized Solver / PDF Extraction with Tiny Progress Bar) -->
+        <div id="railTaskDock" class="m3-rail-task-dock shrink-0 w-full">
+            <div class="m3-rail-task-dock-inner flex flex-col items-center gap-1.5">
+                <div class="w-8 h-px rounded-full opacity-25 my-0.5" style="background: var(--md-sys-color-outline);"></div>
+                <button type="button" id="railUploadDockBtn" onclick="window.app.undockMinimizedBarFromRail('upload')" class="hidden m3-rail-dest m3-rail-task-btn" title="PDF Extraction running — Tap to show bar">
+                    <span class="m3-rail-pill m3-rail-task-pill">
+                        <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
+                            <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                        </svg>
+                        <span id="railUploadDockBadge" class="m3-rail-badge">1/1</span>
+                    </span>
+                    <span class="m3-rail-label">PDF</span>
+                    <span id="railUploadWaveWrap" class="m3-rail-mini-wave"></span>
+                </button>
+                <button type="button" id="railSolverDockBtn" onclick="window.app.undockMinimizedBarFromRail('solver')" class="hidden m3-rail-dest m3-rail-task-btn" title="AI Solver running — Tap to show bar">
+                    <span class="m3-rail-pill m3-rail-task-pill">
+                        <svg class="w-4 h-4 shrink-0" style="color: var(--md-sys-color-primary);" viewBox="0 0 24 24">
+                            <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
+                        </svg>
+                        <span id="railSolverDockBadge" class="m3-rail-badge">0/0</span>
+                    </span>
+                    <span class="m3-rail-label">Solver</span>
+                    <span id="railSolverWaveWrap" class="m3-rail-mini-wave"></span>
+                </button>
+            </div>
         </div>
 
-        <!-- Bottom Rail Studio Controls -->
-        <div class="flex flex-col items-center gap-2 pt-2 shrink-0">
-            <button type="button" id="railDarkPaperBtn" onclick="window.app.toggleDarkPaperQuick()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Toggle Soft Dark Paper (Night Study)">
-                <i id="railDarkPaperIcon" class="ph-bold ph-moon-stars text-base"></i>
-            </button>
-            <button type="button" onclick="window.app.toggleQuickThemeMode()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Switch Light / Dark Theme">
-                <i id="railThemeIcon" class="ph-bold ph-sun text-base"></i>
-            </button>
+        <!-- Bottom Rail Studio Controls (Theme & Soft Paper smoothly collapse when a task docks to rail) -->
+        <div class="flex flex-col items-center pt-1.5 shrink-0">
+            <div id="railThemeControlsCollapse" class="m3-rail-theme-collapse">
+                <div class="m3-rail-theme-collapse-inner flex flex-col items-center gap-2 pb-2">
+                    <button type="button" id="railDarkPaperBtn" onclick="window.app.toggleDarkPaperQuick()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Toggle Soft Dark Paper (Night Study)">
+                        <i id="railDarkPaperIcon" class="ph-bold ph-moon-stars text-base"></i>
+                    </button>
+                    <button type="button" id="railThemeModeBtn" onclick="window.app.toggleQuickThemeMode()" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Switch Light / Dark Theme">
+                        <i id="railThemeIcon" class="ph-bold ph-sun text-base"></i>
+                    </button>
+                </div>
+            </div>
             <button type="button" onclick="window.app.openSettingsModal()" id="apiSettingsBtn" class="w-11 h-11 rounded-full m3-surface-high m3-interactive flex items-center justify-center shrink-0" title="Settings">
                 <i class="ph-bold ph-gear text-lg"></i>
             </button>
@@ -335,9 +343,7 @@
                     <span id="drawerProgressText" class="font-mono font-extrabold" style="color: var(--md-sys-color-primary);">Solved: 0 / 0</span>
                     <span id="drawerProgressPct" class="px-2 py-0.5 rounded-full m3-primary-pill font-mono text-[10.5px] font-extrabold">0%</span>
                 </div>
-                <div class="h-2.5 w-full rounded-full m3-surface-highest overflow-hidden">
-                    <div id="drawerProgressFill" class="h-full rounded-full transition-all duration-500" style="width: 0%; background: var(--md-sys-color-primary);"></div>
-                </div>
+                <div id="drawerProgressWaveWrap" class="w-full h-3.5 flex items-center"></div>
             </div>
         </div>
 
@@ -1667,6 +1673,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=6.4"></script>
+    <script src="./app.js?v=6.5"></script>
 </body>
 </html>
