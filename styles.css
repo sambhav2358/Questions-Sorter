@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 5.4.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 5.5.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -2286,7 +2286,7 @@ input[type="range"].split-slider::-moz-range-thumb {
 /* MANUAL CROPPER, REVIEW STUDIO & LIVE PDF EXTRACTION VISUALIZER             */
 /* ========================================================================== */
 .mc-stage-wrap { position: relative; display: inline-block; user-select: none; touch-action: pan-y; }
-.mc-pdf-scroller { scrollbar-width: auto; scrollbar-color: var(--md-sys-color-primary) var(--md-sys-color-surface-container-high); -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior-y: contain; }
+.mc-pdf-scroller, .m3-paper-stage { overflow-y: auto; scrollbar-width: auto; scrollbar-color: var(--md-sys-color-primary) var(--md-sys-color-surface-container-high); -webkit-overflow-scrolling: touch; touch-action: pan-y; overscroll-behavior-y: contain; }
 .mc-sep-line { position: absolute; height: 18px; margin-top: -9px; cursor: ns-resize; z-index: 20; display: flex; align-items: center; touch-action: none; pointer-events: auto; }
 .mc-sep-line::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2.5px; background: var(--md-sys-color-warning); }
 .mc-sep-line.mc-top-edge::before { background: var(--md-sys-color-success); }
@@ -2464,6 +2464,7 @@ input[type="range"].split-slider::-moz-range-thumb {
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 #mainFeedContainer {
+    overflow-y: auto;
     touch-action: pan-y;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
