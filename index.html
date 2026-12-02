@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=5.4">
+    <link rel="stylesheet" href="./styles.css?v=5.5">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -370,7 +370,7 @@
                 </button>
             </div>
 
-            <div class="p-4 overflow-y-auto overflow-x-hidden flex-1 settings-pages-stage m3-surface-low">
+            <div class="p-4 overflow-y-auto overflow-x-hidden flex-1 min-h-0 settings-pages-stage m3-surface-low">
                 <div id="apiKeyMissingAlert" class="hidden p-3.5 rounded-[20px] m3-primary-pill text-xs leading-relaxed">
                     <strong class="font-extrabold block mb-0.5">API Key Required for Gemini 3.8 Flash:</strong>
                     Enter your Google AI Studio API Key below to generate Answer Keys &amp; 1-Line Hints.
@@ -953,7 +953,7 @@
                 </div>
             </div>
 
-            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 m3-surface-low">
+            <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 min-h-0 m3-surface-low">
                 <div class="m3-surface-container rounded-[24px] p-4 space-y-3">
                     <div class="flex items-center justify-between gap-2 text-xs">
                         <span id="solverStepTitle" class="m3-label-large-emp flex items-center gap-2 truncate">
@@ -1064,7 +1064,7 @@
     <!-- 10. MANUAL SEPARATOR LINES & STITCHER DIALOG                        -->
     <!-- =================================================================== -->
     <div id="manualCropModal" class="fixed inset-0 m3-scrim backdrop-blur-sm z-[65] hidden flex items-center justify-center p-2 sm:p-4">
-        <div class="m3-dialog max-w-6xl w-full max-h-[94dvh] flex flex-col overflow-hidden">
+        <div class="m3-dialog max-w-6xl w-full h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 m3-cookie-12 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
@@ -1095,15 +1095,15 @@
                 </div>
             </div>
 
-            <div class="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 overflow-hidden">
-                <div class="h-[48%] lg:h-full lg:col-span-7 min-h-0 overflow-y-auto mc-pdf-scroller p-3 m3-surface-lowest flex justify-center items-start">
-                    <div id="mcStageWrap" class="mc-stage-wrap bg-white rounded-[20px] shadow-xl overflow-hidden max-w-full">
+            <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+                <div class="flex-1 lg:flex-[7] basis-0 min-h-0 min-w-0 overflow-y-auto mc-pdf-scroller p-3 m3-surface-lowest text-center">
+                    <div id="mcStageWrap" class="mc-stage-wrap bg-white rounded-[20px] shadow-xl overflow-hidden max-w-full mx-auto">
                         <canvas id="mcPageCanvas" class="block max-w-full h-auto"></canvas>
                         <div id="mcOverlayLayer" class="absolute inset-0 pointer-events-none"></div>
                     </div>
                 </div>
 
-                <div class="flex-1 lg:h-full lg:col-span-5 flex flex-col min-h-0 overflow-hidden m3-surface-low">
+                <div class="flex-1 lg:flex-[5] basis-0 min-h-0 min-w-0 flex flex-col overflow-hidden m3-surface-low">
                     <div class="p-3.5 m3-surface-container space-y-2 shrink-0">
                         <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted">Bulk Subject &amp; Chapter for Page</div>
                         <div class="grid grid-cols-2 gap-2">
@@ -1117,7 +1117,7 @@
                             </button>
                         </div>
                     </div>
-                    <div id="mcRegionsList" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
+                    <div id="mcRegionsList" class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2"></div>
                 </div>
             </div>
 
@@ -1141,7 +1141,7 @@
     <!-- 11. REVIEW STUDIO (Detached Floating Toolbar + Segmented Controls)  -->
     <!-- =================================================================== -->
     <div id="batchReviewModal" class="fixed inset-0 m3-scrim backdrop-blur-sm z-[66] hidden flex items-center justify-center p-2 sm:p-4">
-        <div class="m3-dialog max-w-6xl w-full max-h-[94dvh] flex flex-col overflow-hidden">
+        <div class="m3-dialog max-w-6xl w-full h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden">
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 m3-cookie-12 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
@@ -1165,9 +1165,9 @@
                 </div>
             </div>
 
-            <div class="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 overflow-hidden">
+            <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
                 <!-- Left: Crop Stage with Detached Bottom-Center Floating Toolbar -->
-                <div class="h-[48%] lg:h-full lg:col-span-7 min-h-0 flex flex-col relative m3-surface-lowest overflow-hidden">
+                <div class="flex-1 lg:flex-[7] basis-0 min-h-0 min-w-0 flex flex-col relative m3-surface-lowest overflow-hidden">
                     <!-- Contextual Tool Strip (Bounds / Split / Trim) -->
                     <div id="brBoundsToolbar" class="px-3.5 py-2 m3-surface-low flex flex-wrap items-center justify-between gap-2 shrink-0 text-[10.5px] font-bold">
                         <div class="flex items-center gap-1.5">
@@ -1218,8 +1218,8 @@
                         </button>
                     </div>
 
-                    <div class="flex-1 min-h-0 overflow-y-auto mc-pdf-scroller p-4 pb-20 flex items-start justify-center">
-                        <div class="bg-white rounded-[24px] p-3 shadow-xl w-full max-w-3xl">
+                    <div class="flex-1 min-h-0 overflow-y-auto mc-pdf-scroller p-4 pb-24">
+                        <div class="bg-white rounded-[24px] p-3 shadow-xl w-full max-w-3xl mx-auto">
                             <div id="brImgStage" class="relative w-full overflow-hidden rounded-2xl select-none">
                                 <img id="brQuestionImg" src="" draggable="false" alt="Question Preview" class="w-full h-auto block rounded-xl select-none">
                                 <div id="brSplitDividerLine" class="hidden absolute left-0 right-0 h-7 -mt-3.5 cursor-ns-resize flex items-center justify-between px-3 z-20" style="top: 50%; touch-action: none;">
@@ -1263,7 +1263,7 @@
                 </div>
 
                 <!-- Right: Chapter Metadata & Status -->
-                <div class="flex-1 lg:h-full lg:col-span-5 min-h-0 overflow-y-auto p-4 space-y-3 m3-surface-low">
+                <div class="flex-1 lg:flex-[5] basis-0 min-h-0 min-w-0 overflow-y-auto p-4 space-y-3 m3-surface-low">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                         <div class="flex items-center gap-1.5 flex-wrap">
                             <span id="brPagePill" class="px-2.5 py-1 rounded-full m3-surface-high font-mono text-[10.5px] font-extrabold">Page 1</span>
@@ -1538,7 +1538,7 @@
                 <button type="button" onclick="window.app.closeCustomColorPicker(false)" class="h-8 w-8 m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-xs"></i></button>
             </div>
 
-            <div class="p-4 space-y-3.5 overflow-y-auto m3-surface-low">
+            <div class="p-4 space-y-3.5 overflow-y-auto flex-1 min-h-0 m3-surface-low">
                 <div id="cpSvWrap" class="cp-sv-wrap">
                     <canvas id="cpSvCanvas" class="w-full h-full block"></canvas>
                     <div id="cpSvThumb" class="cp-sv-thumb" style="left: 75%; top: 20%;"></div>
@@ -1593,6 +1593,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=5.4"></script>
+    <script src="./app.js?v=5.5"></script>
 </body>
 </html>
