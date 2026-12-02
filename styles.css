@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 5.5.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 6.0.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -466,8 +466,9 @@ input[type="number"] {
 /* 5.1 ADAPTIVE ANDROID NAVIGATION: RAIL (80px) + BOTTOM BAR (80px) + DRAWER  */
 /* ========================================================================== */
 .m3-nav-rail {
-    width: 80px;
-    background-color: var(--md-sys-color-surface-container);
+    width: 84px;
+    background-color: var(--md-sys-color-surface-container-low);
+    border-radius: var(--md-sys-shape-corner-extra-large-increased);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -475,6 +476,38 @@ input[type="number"] {
     gap: 6px;
     flex-shrink: 0;
     z-index: 28;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 34%, transparent), var(--md-sys-elevation-1);
+}
+.m3-rail-fab-orb {
+    transition:
+        border-radius var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast);
+}
+.m3-rail-add-btn:hover .m3-rail-fab-orb {
+    border-radius: 26px;
+    transform: scale(1.05);
+}
+.m3-rail-add-btn:active .m3-rail-fab-orb {
+    border-radius: 14px;
+    transform: scale(0.94);
+}
+#railDarkPaperBtn.active-state {
+    background-color: var(--md-sys-color-primary) !important;
+    color: var(--md-sys-color-on-primary) !important;
+    border-radius: 14px;
+}
+
+/* Main Rounded Workspace Sheet (Android 17 Framed Canvas on md+) */
+.m3-workspace-sheet {
+    border-radius: 0;
+    transition: background-color var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default);
+}
+@media (min-width: 768px) {
+    .m3-workspace-sheet {
+        border-radius: var(--md-sys-shape-corner-extra-large-increased);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 32%, transparent), var(--md-sys-elevation-1);
+    }
 }
 
 .m3-rail-add-btn {
@@ -581,35 +614,76 @@ input[type="number"] {
     color: var(--md-sys-color-on-primary);
 }
 
-/* Mobile 80px-tall Android Navigation Bar */
-.m3-bottom-nav {
-    height: 80px;
-    background-color: var(--md-sys-color-surface-container);
-    padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px));
+/* Mobile Floating Capsule Navigation Dock (< 768px, Android 17 Expressive) */
+.m3-mobile-dock-shell {
+    position: fixed;
+    left: 50%;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 38;
     display: flex;
     align-items: center;
-    justify-content: space-around;
+    gap: 10px;
+    max-width: calc(100vw - 20px);
+    pointer-events: none;
+}
+.m3-floating-bottom-nav {
+    pointer-events: auto;
+    height: 64px;
+    padding: 6px 10px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 90%, transparent);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 42%, transparent), var(--md-sys-elevation-3);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.m3-mobile-dock-fab {
+    pointer-events: auto;
+    width: 58px;
+    height: 58px;
+    border-radius: 29px;
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+    box-shadow: var(--md-sys-elevation-3);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    z-index: 30;
-    box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.14);
+    cursor: pointer;
+    transition:
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        border-radius var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default);
+}
+.m3-mobile-dock-fab:active {
+    transform: scale(0.92);
+    border-radius: 20px;
+}
+.m3-mobile-dock-fab .m3-fab-icon {
+    transition: transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-mobile-dock-fab.is-open .m3-fab-icon {
+    transform: rotate(45deg);
 }
 
 .m3-bottom-dest {
-    flex: 1;
-    max-width: 96px;
+    min-width: 68px;
+    padding: 0 4px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 2px;
     color: var(--md-sys-color-on-surface-variant);
     background: transparent;
     cursor: pointer;
 }
 
 .m3-bottom-pill {
-    width: 64px;
-    height: 32px;
+    width: 54px;
+    height: 30px;
     border-radius: var(--md-sys-shape-corner-full);
     display: flex;
     align-items: center;
@@ -632,13 +706,32 @@ input[type="number"] {
     transform: scale(0.92);
 }
 
-/* Collapsible Navigation Drawer (340px, 28px right corners) */
+/* Floating Detached Android 17 Navigation Drawer */
 #chaptersDrawer {
-    width: min(344px, 88vw);
+    width: min(352px, 88vw);
     background-color: var(--md-sys-color-surface-container-low);
-    border-radius: 0 var(--md-sys-shape-corner-extra-large) var(--md-sys-shape-corner-extra-large) 0;
-    box-shadow: var(--md-sys-elevation-3);
+    border-radius: 0 var(--md-sys-shape-corner-extra-large-increased) var(--md-sys-shape-corner-extra-large-increased) 0;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent), var(--md-sys-elevation-3);
     transition: transform var(--md-sys-motion-dur-spatial-default) var(--md-sys-motion-spatial-default) !important;
+}
+@media (min-width: 768px) {
+    #chaptersDrawer {
+        border-radius: var(--md-sys-shape-corner-extra-large-increased);
+    }
+}
+.m3-chap-progress-track {
+    width: 100%;
+    height: 3px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 11%, transparent);
+    overflow: hidden;
+    margin-top: 5px;
+}
+.m3-chap-progress-fill {
+    height: 100%;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: var(--md-sys-color-primary);
+    transition: width var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
 }
 
 .m3-drawer-dest {
@@ -688,8 +781,10 @@ input[type="number"] {
 }
 
 .m3-top-app-bar.is-scrolled {
-    background-color: var(--md-sys-color-surface-container);
-    box-shadow: var(--md-sys-elevation-1);
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container) 88%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent), var(--md-sys-elevation-1);
 }
 
 /* ========================================================================== */
@@ -926,11 +1021,12 @@ input[type="number"] {
 /* ========================================================================== */
 .m3-card {
     background-color: var(--md-sys-color-surface-container);
-    border-radius: var(--md-sys-shape-corner-extra-large);
-    padding: 6px;
+    border-radius: 30px;
+    padding: 7px;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 26%, transparent);
     transition:
         background-color var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
         transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
@@ -939,7 +1035,57 @@ input[type="number"] {
 
 .m3-card:hover {
     background-color: var(--md-sys-color-surface-container-high);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent), var(--md-sys-elevation-2);
+}
+@media (hover: hover) and (pointer: fine) {
+    .m3-card:hover {
+        transform: translateY(-2px);
+    }
+}
+.m3-card-img-wrap {
+    position: relative;
+}
+.m3-card-quick-overlay {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    opacity: 0;
+    transform: translateY(6px) scale(0.95);
+    pointer-events: none;
+    transition:
+        opacity var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+@media (hover: hover) and (pointer: fine) {
+    .m3-card-quick-overlay {
+        display: inline-flex;
+    }
+    .m3-card:hover .m3-card-quick-overlay {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+.m3-card-quick-pill {
+    pointer-events: auto;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: color-mix(in srgb, var(--md-sys-color-inverse-surface) 92%, transparent);
+    color: var(--md-sys-color-inverse-on-surface);
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     box-shadow: var(--md-sys-elevation-2);
+    cursor: pointer;
+    transition: transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-card-quick-pill:active {
+    transform: scale(0.94);
 }
 
 .m3-card.is-starred {
@@ -2574,5 +2720,184 @@ input[type="range"].split-slider::-moz-range-thumb {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+}
+
+
+/* ========================================================================== */
+/* v6.0 EXPRESSIVE HERO BENTO STUDIO HEADER (Android 17 Editorial Layout)     */
+/* ========================================================================== */
+.m3-bento-section {
+    width: 100%;
+    margin-bottom: 16px;
+    flex-shrink: 0;
+}
+
+.m3-bento-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.m3-bento-hero {
+    grid-column: span 12 / span 12;
+    position: relative;
+    overflow: hidden;
+    border-radius: 32px;
+    padding: 20px 22px;
+    background:
+        radial-gradient(circle at 92% 16%, color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent) 0%, transparent 56%),
+        linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container) 78%, var(--md-sys-color-surface-container-high)) 0%, var(--md-sys-color-surface-container) 100%);
+    color: var(--md-sys-color-on-surface);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 146px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+}
+
+.m3-bento-watermark {
+    position: absolute;
+    right: -22px;
+    top: -22px;
+    width: 152px;
+    height: 152px;
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent);
+    pointer-events: none;
+    transition: transform 640ms var(--md-sys-motion-spatial-default);
+}
+.m3-bento-hero:hover .m3-bento-watermark {
+    transform: rotate(18deg) scale(1.06);
+}
+
+.m3-bento-display-title {
+    font-family: var(--md-sys-typescale-font-brand);
+    font-optical-sizing: auto;
+    font-variation-settings: 'wght' 820, 'wdth' 106;
+    font-weight: 800;
+    font-size: clamp(1.45rem, 2.5vw, 2.05rem);
+    line-height: 1.08;
+    letter-spacing: -0.032em;
+    color: var(--md-sys-color-on-surface);
+}
+
+.m3-bento-mastery {
+    grid-column: span 12 / span 12;
+    border-radius: 32px;
+    padding: 18px 20px;
+    background-color: var(--md-sys-color-surface-container-high);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
+}
+
+.m3-bento-actions {
+    grid-column: span 12 / span 12;
+    border-radius: 32px;
+    padding: 12px;
+    background-color: var(--md-sys-color-surface-container);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 28%, transparent);
+}
+
+@media (min-width: 768px) {
+    .m3-bento-hero    { grid-column: span 6 / span 6; }
+    .m3-bento-mastery { grid-column: span 6 / span 6; }
+    .m3-bento-actions { grid-column: span 12 / span 12; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1180px) {
+    .m3-bento-hero    { grid-column: span 6 / span 6; }
+    .m3-bento-mastery { grid-column: span 3 / span 3; }
+    .m3-bento-actions { grid-column: span 3 / span 3; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.m3-bento-action-btn {
+    border-radius: 22px;
+    padding: 10px 10px;
+    background-color: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 800;
+    text-align: center;
+    transition:
+        background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        border-radius var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-bento-action-btn:hover {
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+}
+.m3-bento-action-btn:active {
+    transform: scale(0.94);
+    border-radius: 14px;
+}
+.m3-bento-action-btn.is-active-tile {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+}
+.m3-bento-action-btn.is-active-tile .m3-bento-shape-badge {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-primary) 20%, transparent);
+    color: var(--md-sys-color-on-primary);
+}
+.m3-bento-shape-badge {
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+    font-size: 15px;
+    transition: transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-bento-action-btn:hover .m3-bento-shape-badge {
+    transform: rotate(-8deg) scale(1.08);
+}
+
+.m3-bento-collapsed {
+    border-radius: var(--md-sys-shape-corner-full);
+    padding: 8px 10px 8px 16px;
+    background-color: var(--md-sys-color-surface-container);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline-variant) 30%, transparent);
+}
+
+.m3-mastery-ring-track {
+    stroke: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+    fill: none;
+}
+.m3-mastery-ring-fill {
+    stroke: var(--md-sys-color-primary);
+    fill: none;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 650ms var(--md-sys-motion-spatial-default);
+}
+
+/* Mobile FAB Menu Popover positioning cleanly above the Floating Capsule Dock */
+@media (max-width: 767px) {
+    .m3-fab-host {
+        bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+        right: 16px;
+    }
+    .m3-android-toast-host {
+        bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+    }
+    .m3-snackbar-host {
+        bottom: calc(88px + env(safe-area-inset-bottom, 0px));
     }
 }
