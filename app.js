@@ -1590,7 +1590,7 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
         setRole('inverse-surface', `hsl(${h}, 14%, 17%)`);
         setRole('inverse-on-surface', `hsl(${h}, 14%, 95%)`);
         setRole('inverse-primary', `hsl(${h}, ${chroma}%, ${solvePerceptualLightness(h, chroma, 0.56)}%)`);
-        setRole('scrim', `rgba(10, 11, 20, 0.44)`);
+        setRole('scrim', `rgba(10, 11, 20, 0.28)`);
 
         root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.05)`);
         root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.07)`);
@@ -1652,7 +1652,7 @@ function applyMaterialThemeFromSeed(hexSeed, modeOverride = null, persist = true
         setRole('inverse-surface', `hsl(${h}, 10%, 91%)`);
         setRole('inverse-on-surface', `hsl(${h}, 12%, 12%)`);
         setRole('inverse-primary', `hsl(${h}, ${Math.min(82, chroma)}%, ${solvePerceptualLightness(h, Math.min(82, chroma), 0.15)}%)`);
-        setRole('scrim', `rgba(5, 6, 12, 0.72)`);
+        setRole('scrim', `rgba(5, 6, 12, 0.50)`);
 
         root.style.setProperty('--md-sys-elevation-1', `0 1px 3px rgba(0, 0, 0, 0.26), 0 1px 2px rgba(0, 0, 0, 0.18)`);
         root.style.setProperty('--md-sys-elevation-2', `0 4px 14px -2px rgba(0, 0, 0, 0.36), 0 2px 6px rgba(0, 0, 0, 0.22)`);
@@ -9779,10 +9779,30 @@ window.addEventListener('resize', () => {
             renderFeed();
         }
     }, 180);
+    syncFloatingTopBarOffset();
     updateAllSegmentedGliders();
 });
-        window.addEventListener('DOMContentLoaded', async () => {
+        function syncFloatingTopBarOffset() {
+    const bar = document.getElementById('mainTopAppBar');
+    const sheet = document.getElementById('mainWorkspaceSheet');
+    if (!bar || !sheet) return;
+    const h = Math.max(48, Math.ceil(bar.getBoundingClientRect().height));
+    sheet.style.setProperty('--m3-topbar-h', `${h}px`);
+}
+
+function initTopBarOffsetObserver() {
+    const bar = document.getElementById('mainTopAppBar');
+    if (!bar) return;
+    syncFloatingTopBarOffset();
+    if (typeof ResizeObserver !== 'undefined' && !bar._m3OffsetObs) {
+        bar._m3OffsetObs = new ResizeObserver(() => syncFloatingTopBarOffset());
+        bar._m3OffsetObs.observe(bar);
+    }
+}
+
+window.addEventListener('DOMContentLoaded', async () => {
     initM3ExpressiveShapes();
+    initTopBarOffsetObserver();
     initM3Ripples();
     initM3Tooltips();
     initM3Sliders();
