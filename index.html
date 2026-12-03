@@ -13,7 +13,8 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=6.8">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <link rel="stylesheet" href="./styles.css?v=7.0">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -200,8 +201,11 @@
 
                 <div class="m3-search-capsule relative flex items-center flex-1 min-w-0">
                     <i class="ph-bold ph-magnifying-glass absolute left-3 md:left-3.5 top-1/2 -translate-y-1/2 m3-text-muted text-sm pointer-events-none"></i>
-                    <input id="searchBox" oninput="window.app.setSearch(this.value)" type="text" placeholder="Search questions, chapters..." class="h-9 md:h-[38px] w-full m3-input pl-8 md:pl-9 pr-8 text-xs font-medium">
-                    <button id="clearSearchBtn" onclick="window.app.clearSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full m3-surface-high flex items-center justify-center m3-text-muted" title="Clear search">
+                    <input id="searchBox" oninput="window.app.setSearch(this.value)" type="text" placeholder="Search questions, chapters, notes..." class="h-9 md:h-[38px] w-full m3-input pl-8 md:pl-9 pr-14 text-xs font-medium">
+                    <button type="button" id="cmdPaletteTriggerBtn" onclick="window.app.openCommandPalette()" class="hidden sm:inline-flex absolute right-2 top-1/2 -translate-y-1/2 h-6 px-2 rounded-full m3-surface-high items-center gap-0.5 font-mono text-[10px] font-extrabold m3-text-muted m3-interactive" title="Quick Command Palette (Ctrl+K)">
+                        <span>⌘K</span>
+                    </button>
+                    <button id="clearSearchBtn" onclick="window.app.clearSearch()" class="hidden absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full m3-surface-high flex items-center justify-center m3-text-muted z-10" title="Clear search">
                         <i class="ph-bold ph-x text-xs"></i>
                     </button>
                 </div>
@@ -308,6 +312,14 @@
     <div id="fabMenuBackdrop" onclick="window.app.toggleFabMenu(false)" class="fixed inset-0 m3-scrim backdrop-blur-[2px] z-[35] hidden"></div>
     <div id="m3FabHost" class="m3-fab-host">
         <div class="m3-fab-menu-list" role="menu" aria-label="Quick Actions">
+            <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openCbtSetupModal();" class="m3-fab-menu-item">
+                <i class="ph-bold ph-exam text-lg"></i>
+                <span>JEE CBT Practice Test</span>
+            </button>
+            <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openPdfExportModal('FILTERED');" class="m3-fab-menu-item">
+                <i class="ph-bold ph-printer text-lg"></i>
+                <span>Export Revision PDF</span>
+            </button>
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.pickRandomQuestion();" class="m3-fab-menu-item">
                 <i class="ph-bold ph-shuffle text-lg"></i>
                 <span>Random Question</span>
@@ -316,13 +328,9 @@
                 <i class="ph-bold ph-lightbulb text-lg"></i>
                 <span>AI Answer &amp; Hints</span>
             </button>
-            <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openUploadModal();" class="m3-fab-menu-item">
-                <i class="ph-bold ph-image text-lg"></i>
-                <span>Import Photo / Paste</span>
-            </button>
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openUploadModal();" class="m3-fab-menu-item" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">
                 <i class="ph-bold ph-file-pdf text-lg"></i>
-                <span>Import Question Paper</span>
+                <span>Import PDF / Photo</span>
             </button>
         </div>
 
@@ -1489,6 +1497,8 @@
                 </div>
 
                 <div class="m3-icon-group m3-icon-group-wb shrink-0">
+                    <button type="button" id="wbPinQuestionBtn" onclick="window.app.toggleWbPinQuestion()" class="m3-icon-group-btn" title="Pin Question Strip on Top"><i class="ph-bold ph-push-pin"></i></button>
+                    <button type="button" id="wbMistakeNoteBtn" onclick="window.app.toggleWbMistakeNote()" class="m3-icon-group-btn" title="Personal Mistake Note (N)"><i class="ph-bold ph-note-pencil"></i></button>
                     <button type="button" id="wbDarkCanvasBtn" onclick="window.app.toggleWhiteboardDarkCanvas()" class="m3-icon-group-btn" title="Dark Canvas"><i class="ph-bold ph-moon-stars"></i></button>
                     <button type="button" id="wbFormulaDrawerBtn" onclick="window.app.toggleFormulaDrawer()" class="m3-icon-group-btn" title="Constants &amp; Formulae Sheet"><i class="ph-bold ph-function" style="color: var(--md-sys-color-primary)"></i></button>
                     <button type="button" onclick="window.app.openWhiteboardMoreMenu(this)" class="m3-icon-group-btn" title="Grid, Export PNG &amp; Clear"><i class="ph-bold ph-dots-three-vertical"></i></button>
@@ -1521,8 +1531,35 @@
             </button>
         </div>
 
+        <!-- Personal Mistake / Trick Reflection Note Bar -->
+        <div id="padMistakeNoteBar" class="hidden m3-surface-low px-4 py-2 items-center gap-2.5 shrink-0">
+            <i class="ph-bold ph-note-pencil text-base shrink-0" style="color: var(--md-sys-color-primary);"></i>
+            <input id="padMistakeNoteInput" type="text" oninput="window.app.updateActivePadMistakeNote(this.value)" placeholder="Jot down your mistake, trap, or key trick for this question (auto-syncs to Cloud)..." class="flex-1 h-8 m3-input px-3.5 text-xs font-medium">
+            <button type="button" onclick="window.app.toggleWbMistakeNote(false)" class="h-8 w-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0" title="Hide Note Bar">
+                <i class="ph-bold ph-x text-xs"></i>
+            </button>
+        </div>
+
         <!-- 100% FULLSCREEN WHITEBOARD CANVAS + DETACHED FLOATING TOOLBAR -->
         <div id="padCanvasWrap" class="flex-1 w-full bg-white relative overflow-hidden select-none min-h-0">
+            <!-- Pinned Question Strip (Collapsible Frosted Glass Reference Dock) -->
+            <div id="wbPinnedQuestionStrip" class="hidden m3-wb-pinned-strip">
+                <div class="flex items-center justify-between gap-2 px-3 py-1.5 shrink-0">
+                    <span class="text-[10.5px] font-extrabold uppercase tracking-wider flex items-center gap-1.5" style="color: var(--md-sys-color-primary);">
+                        <i class="ph-fill ph-push-pin text-xs"></i>
+                        <span id="wbPinnedTitle">Pinned Question</span>
+                    </span>
+                    <div class="flex items-center gap-1">
+                        <button type="button" onclick="window.app.toggleWbPinSize()" class="h-6 px-2 rounded-full m3-btn-tonal text-[10px] font-extrabold" id="wbPinSizeBtn" title="Toggle strip height">Expand</button>
+                        <button type="button" onclick="window.app.toggleWbPinQuestion(false)" class="h-6 w-6 rounded-full m3-btn-tonal flex items-center justify-center" title="Unpin Question"><i class="ph-bold ph-x text-[10px]"></i></button>
+                    </div>
+                </div>
+                <div class="wb-pinned-scroll px-3 pb-2.5 overflow-y-auto flex-1 min-h-0">
+                    <div class="bg-white rounded-2xl p-2 m3-paper-stage">
+                        <img id="wbPinnedImg" src="" alt="Pinned Question" class="w-full h-auto block mx-auto rounded-xl select-none" draggable="false">
+                    </div>
+                </div>
+            </div>
             <div id="wbLoadingBadge" class="hidden absolute top-3 left-3.5 z-20 px-4 py-2 rounded-full m3-primary-pill shadow-xl items-center gap-2 text-xs font-extrabold pointer-events-none">
                 <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24"><path class="m3-morph-loader-path" fill="currentColor" d=""></path></svg>
                 <span>Loading saved rough work...</span>
@@ -1589,6 +1626,7 @@
                 <button type="button" id="wbToolSelectBtn" onclick="window.app.setWhiteboardTool('SELECT')" class="wb-mod-btn m3-float-tool-btn" title="Select / Move / Resize / Rotate"><i class="ph-bold ph-cursor"></i></button>
                 <button type="button" id="wbToolCropDupBtn" onclick="window.app.setWhiteboardTool('CROP_DUP')" class="wb-mod-btn m3-float-tool-btn" title="Crop &amp; Duplicate Region"><i class="ph-bold ph-crop"></i></button>
                 <button type="button" id="wbToolPenBtn" onclick="window.app.setWhiteboardTool('PEN')" class="wb-mod-btn m3-float-tool-btn active-state" title="Pen Tool"><i class="ph-bold ph-pencil-simple"></i></button>
+                <button type="button" id="wbToolHighlighterBtn" onclick="window.app.setWhiteboardTool('HIGHLIGHTER')" class="wb-mod-btn m3-float-tool-btn" title="Translucent Highlighter Pen"><i class="ph-bold ph-highlighter-circle"></i></button>
                 <button type="button" id="wbToolLaserBtn" onclick="window.app.setWhiteboardTool('LASER')" class="wb-mod-btn m3-float-tool-btn" title="Laser Pointer"><i class="ph-bold ph-sparkle" style="color: var(--md-sys-color-error);"></i></button>
                 <button type="button" id="wbToolPanBtn" onclick="window.app.setWhiteboardTool('PAN')" class="m3-float-tool-btn" title="Pan Board"><i class="ph-bold ph-hand-grabbing"></i></button>
                 <button type="button" id="eraserBtn" onclick="window.app.setWhiteboardTool('ERASER')" class="wb-mod-btn m3-float-tool-btn" title="Stroke Eraser"><i class="ph-bold ph-eraser"></i></button>
@@ -1673,6 +1711,354 @@
         </div>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- 14. FLOATING MULTI-SELECT BULK ACTION BAR (v7.0)                    -->
+    <!-- =================================================================== -->
+    <div id="bulkActionBar" class="m3-bulk-action-bar hidden" role="toolbar" aria-label="Bulk Selection Actions">
+        <div class="flex items-center gap-1.5 pr-1 shrink-0">
+            <span id="bulkSelectedCountPill" class="h-8 px-3 rounded-full m3-primary-pill font-mono text-xs font-extrabold inline-flex items-center gap-1.5">
+                <i class="ph-fill ph-check-square text-sm"></i>
+                <span id="bulkSelectedCountText">0</span>
+            </span>
+            <button type="button" id="bulkSelectAllBtn" onclick="window.app.bulkToggleSelectAllVisible()" class="h-8 px-2.5 rounded-full m3-btn-tonal text-[11px] font-extrabold shrink-0" title="Select / Deselect All Visible">All</button>
+        </div>
+        <span class="m3-float-divider"></span>
+        <button type="button" onclick="window.app.openBulkMoveMenu(this)" class="m3-float-tool-btn text-xs" title="Move Selected to Chapter">
+            <i class="ph-bold ph-folder-simple-arrow-right text-base"></i>
+            <span class="hidden sm:inline">Move</span>
+        </button>
+        <button type="button" onclick="window.app.openBulkTagMenu(this)" class="m3-float-tool-btn text-xs" title="Tag Selected Questions">
+            <i class="ph-bold ph-tag text-base"></i>
+            <span class="hidden sm:inline">Tag</span>
+        </button>
+        <button type="button" onclick="window.app.bulkToggleSolved()" class="m3-float-tool-btn text-xs" title="Toggle Solved Status">
+            <i class="ph-bold ph-check-circle text-base"></i>
+            <span class="hidden sm:inline">Solved</span>
+        </button>
+        <button type="button" onclick="window.app.openPdfExportModal('SELECTED')" class="m3-float-tool-btn active-state text-xs" title="Export Selected Questions as PDF">
+            <i class="ph-bold ph-file-pdf text-base"></i>
+            <span>PDF</span>
+        </button>
+        <button type="button" onclick="window.app.bulkExportSelectedJson()" class="m3-float-tool-btn text-xs" title="Export Selected as JSON">
+            <i class="ph-bold ph-export text-base"></i>
+            <span class="hidden md:inline">JSON</span>
+        </button>
+        <button type="button" onclick="window.app.bulkDeleteSelected()" class="m3-float-tool-btn text-xs hover:!bg-[var(--md-sys-color-error)] hover:!text-[var(--md-sys-color-on-error)]" title="Delete Selected">
+            <i class="ph-bold ph-trash text-base"></i>
+        </button>
+        <span class="m3-float-divider"></span>
+        <button type="button" onclick="window.app.exitMultiSelectMode()" class="m3-float-tool-btn text-xs" title="Exit Multi-Select (Esc)">
+            <i class="ph-bold ph-x text-base"></i>
+        </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 15. INTERACTIVE MASTERY & MISTAKE ANALYTICS MODAL (v7.0)            -->
+    <!-- =================================================================== -->
+    <div id="analyticsModal" onclick="if(event.target === this) window.app.closeAnalyticsModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-sunny-16 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-chart-polar text-lg"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="m3-headline-small-emp truncate">Mastery &amp; Mistake Analytics</h3>
+                        <p id="analyticsSubtitle" class="text-[11px] m3-text-muted truncate">Live JEE preparation breakdown across subjects, tags &amp; speed</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.app.closeAnalyticsModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0" title="Close">
+                    <i class="ph-bold ph-x text-sm"></i>
+                </button>
+            </div>
+
+            <div id="analyticsModalBody" class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-4"></div>
+
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                <button type="button" id="analyticsDrillWeakestBtn" onclick="window.app.drillWeakestChapter()" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
+                    <i class="ph-bold ph-target text-sm"></i>
+                    <span>Drill Weakest Chapter</span>
+                </button>
+                <button type="button" onclick="window.app.closeAnalyticsModal()" class="h-10 px-5 m3-btn-tonal text-xs">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 16. QUICK COMMAND PALETTE (Ctrl+K) MODAL (v7.0)                     -->
+    <!-- =================================================================== -->
+    <div id="commandPaletteModal" onclick="if(event.target === this) window.app.closeCommandPalette()" class="fixed inset-0 m3-modal-overlay z-[75] hidden flex items-start justify-center p-3 sm:pt-16">
+        <div class="m3-dialog max-w-xl w-full max-h-[82dvh] flex flex-col overflow-hidden !mt-4 sm:!mt-8">
+            <div class="px-4 py-3 m3-surface-container flex items-center gap-2.5 shrink-0">
+                <i class="ph-bold ph-magnifying-glass text-lg shrink-0" style="color: var(--md-sys-color-primary);"></i>
+                <input id="cmdPaletteInput" type="text" oninput="window.app.renderCommandPaletteList()" placeholder="Jump to chapter, paper, tag, CBT test, PDF export..." class="flex-1 bg-transparent border-none outline-none text-sm font-semibold" autocomplete="off">
+                <span class="hidden sm:inline-flex px-2 py-0.5 rounded-full m3-surface-highest font-mono text-[10px] font-bold m3-text-muted">ESC</span>
+                <button type="button" onclick="window.app.closeCommandPalette()" class="h-8 w-8 rounded-full m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-xs"></i></button>
+            </div>
+            <div id="cmdPaletteList" class="p-2.5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-1 max-h-[60dvh]"></div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 17. REVISION SHEET / MULTI-SELECT PDF EXPORTER MODAL (v7.0)         -->
+    <!-- =================================================================== -->
+    <div id="pdfExportModal" onclick="if(event.target === this) window.app.closePdfExportModal()" class="fixed inset-0 m3-modal-overlay z-[72] hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-cookie-12 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-file-pdf text-xl"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="m3-headline-small-emp truncate">Export Revision PDF</h3>
+                        <p id="pdfExportScopeSubtitle" class="text-[11px] m3-text-muted truncate">0 questions ready • Clean separators &amp; Answer Key table</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.app.closePdfExportModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0">
+                    <i class="ph-bold ph-x text-sm"></i>
+                </button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-3.5">
+                <div class="p-3.5 rounded-[22px] m3-surface-container flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted">Export Batch</div>
+                        <div id="pdfExportStatsLine" class="text-xs font-extrabold mt-0.5">0 Questions • 0 Mapped Answers</div>
+                    </div>
+                    <span id="pdfExportScopeBadge" class="px-3 py-1 rounded-full m3-primary-pill font-mono text-[11px] font-extrabold shrink-0">Selected</span>
+                </div>
+
+                <div class="m3-group-list">
+                    <div class="p-4 m3-group-item space-y-1.5">
+                        <label class="block m3-label-large-emp">Document Title</label>
+                        <input id="pdfExportTitleInput" type="text" placeholder="JEE Revision Sheet" class="w-full h-10 m3-input px-4 text-xs font-semibold">
+                    </div>
+
+                    <label class="px-4 py-3.5 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                            <div class="m3-label-large-emp">Answer Key Table at End</div>
+                            <div id="pdfExportMappedHint" class="text-[11px] m3-text-muted">Includes only questions that have a mapped answer key</div>
+                        </div>
+                        <input id="pdfExportAnswerKeyChk" type="checkbox" checked class="m3-switch m3-switch-sm">
+                    </label>
+
+                    <label class="px-4 py-3.5 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                            <div class="m3-label-large-emp">Include 1-Line Hints Appendix</div>
+                            <div class="text-[11px] m3-text-muted">Appends AI hints cleanly after the answer key table</div>
+                        </div>
+                        <input id="pdfExportHintsChk" type="checkbox" class="m3-switch m3-switch-sm">
+                    </label>
+
+                    <label class="px-4 py-3.5 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                            <div class="m3-label-large-emp">Include Personal Mistake Notes</div>
+                            <div class="text-[11px] m3-text-muted">Prints your saved trick/mistake notes below each question</div>
+                        </div>
+                        <input id="pdfExportNotesChk" type="checkbox" checked class="m3-switch m3-switch-sm">
+                    </label>
+                </div>
+
+                <div id="pdfExportProgressWrap" class="hidden p-3.5 rounded-[22px] m3-surface-container space-y-2">
+                    <div class="flex items-center justify-between text-xs">
+                        <span id="pdfExportProgressText" class="font-mono font-bold" style="color: var(--md-sys-color-primary);">Building PDF...</span>
+                        <span id="pdfExportProgressPct" class="font-mono font-extrabold text-[11px]">0%</span>
+                    </div>
+                    <div id="pdfExportWavyBar"></div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                <button type="button" id="pdfExportPrintBtn" onclick="window.app.runPdfExport('PRINT')" class="h-10 px-4 m3-btn-tonal text-xs flex items-center gap-1.5">
+                    <i class="ph-bold ph-printer text-sm"></i>
+                    <span>Print View</span>
+                </button>
+                <button type="button" id="pdfExportDownloadBtn" onclick="window.app.runPdfExport('PDF')" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-1.5 ml-auto">
+                    <i class="ph-bold ph-download-simple text-sm"></i>
+                    <span>Download PDF</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 18. JEE CBT PRACTICE TEST SETUP & FULLSCREEN SIMULATOR (v7.0)       -->
+    <!-- =================================================================== -->
+    <div id="cbtSetupModal" onclick="if(event.target === this) window.app.closeCbtSetupModal()" class="fixed inset-0 m3-modal-overlay z-[70] hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-gem flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-exam text-xl"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="m3-headline-small-emp truncate">JEE CBT Practice Test</h3>
+                        <p class="text-[11px] m3-text-muted truncate">Timed simulator with JEE palette &amp; auto-grading</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.app.closeCbtSetupModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-sm"></i></button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-3.5">
+                <div class="m3-group-list">
+                    <div class="p-4 m3-group-item space-y-2">
+                        <label class="block m3-label-large-emp">Question Pool</label>
+                        <div class="flex flex-wrap gap-1.5" id="cbtSourceChips">
+                            <button type="button" data-cbt-src="CURRENT" onclick="window.app.setCbtConfig('source', 'CURRENT')" class="m3-filter-chip selected"><i class="chip-check ph-bold ph-check"></i><span>Current Filter</span></button>
+                            <button type="button" data-cbt-src="UNSOLVED" onclick="window.app.setCbtConfig('source', 'UNSOLVED')" class="m3-filter-chip"><i class="chip-check ph-bold ph-check"></i><span>All Unsolved</span></button>
+                            <button type="button" data-cbt-src="STARRED" onclick="window.app.setCbtConfig('source', 'STARRED')" class="m3-filter-chip"><i class="chip-check ph-bold ph-check"></i><span>Starred</span></button>
+                            <button type="button" data-cbt-src="MISTAKES" onclick="window.app.setCbtConfig('source', 'MISTAKES')" class="m3-filter-chip"><i class="chip-check ph-bold ph-check"></i><span>Trap &amp; Redo</span></button>
+                            <button type="button" data-cbt-src="ALL" onclick="window.app.setCbtConfig('source', 'ALL')" class="m3-filter-chip"><i class="chip-check ph-bold ph-check"></i><span>Entire Vault</span></button>
+                        </div>
+                    </div>
+
+                    <div class="p-4 m3-group-item flex items-center justify-between gap-3">
+                        <div>
+                            <div class="m3-label-large-emp">Number of Questions</div>
+                            <div id="cbtAvailablePoolHint" class="text-[11px] m3-text-muted font-mono">0 matching questions available</div>
+                        </div>
+                        <div class="m3-stepper">
+                            <button type="button" onclick="window.app.stepCbtNumber('count', -5)" class="m3-stepper-btn"><i class="ph-bold ph-minus"></i></button>
+                            <input id="cbtCountInput" type="number" min="1" max="90" value="10" onchange="window.app.syncCbtSetupUI()" class="m3-stepper-input">
+                            <button type="button" onclick="window.app.stepCbtNumber('count', 5)" class="m3-stepper-btn"><i class="ph-bold ph-plus"></i></button>
+                        </div>
+                    </div>
+
+                    <div class="p-4 m3-group-item flex items-center justify-between gap-3">
+                        <div>
+                            <div class="m3-label-large-emp">Test Duration (Minutes)</div>
+                            <div class="text-[11px] m3-text-muted">Auto-tracks time per question</div>
+                        </div>
+                        <div class="m3-stepper">
+                            <button type="button" onclick="window.app.stepCbtNumber('minutes', -5)" class="m3-stepper-btn"><i class="ph-bold ph-minus"></i></button>
+                            <input id="cbtMinutesInput" type="number" min="5" max="180" value="30" onchange="window.app.syncCbtSetupUI()" class="m3-stepper-input">
+                            <button type="button" onclick="window.app.stepCbtNumber('minutes', 5)" class="m3-stepper-btn"><i class="ph-bold ph-plus"></i></button>
+                        </div>
+                    </div>
+
+                    <label class="px-4 py-3.5 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                            <div class="m3-label-large-emp">Shuffle Questions Randomly</div>
+                            <div class="text-[11px] m3-text-muted">Randomizes pick order from the selected pool</div>
+                        </div>
+                        <input id="cbtShuffleChk" type="checkbox" checked class="m3-switch m3-switch-sm">
+                    </label>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-end gap-2 shrink-0">
+                <button type="button" onclick="window.app.closeCbtSetupModal()" class="h-10 px-4 m3-btn-tonal text-xs">Cancel</button>
+                <button type="button" id="cbtStartBtn" onclick="window.app.startCbtExam()" class="h-10 px-6 m3-btn-filled text-xs flex items-center gap-2">
+                    <i class="ph-fill ph-play text-sm"></i>
+                    <span>Start Practice Test</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="cbtExamModal" class="fixed inset-0 m3-surface z-[71] hidden flex flex-col overflow-hidden">
+        <!-- CBT Top Status Bar -->
+        <header class="h-14 m3-surface-container px-4 flex items-center justify-between gap-3 shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-9 h-9 m3-gem flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                    <i class="ph-bold ph-exam text-lg"></i>
+                </span>
+                <div class="min-w-0">
+                    <div id="cbtExamHeaderTitle" class="m3-label-large-emp truncate">JEE CBT Practice Test</div>
+                    <div id="cbtExamSubMeta" class="text-[11px] m3-text-muted font-mono truncate">Q.1 / 10</div>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <div id="cbtCountdownPill" class="h-9 px-3.5 rounded-full m3-primary-pill font-mono text-xs font-extrabold inline-flex items-center gap-1.5">
+                    <i class="ph-bold ph-timer text-sm"></i>
+                    <span id="cbtCountdownText">30:00</span>
+                </div>
+                <button type="button" id="cbtSubmitTopBtn" onclick="window.app.submitCbtExam()" class="h-9 px-4 m3-btn-filled text-xs flex items-center gap-1.5">
+                    <i class="ph-bold ph-paper-plane-tilt text-sm"></i>
+                    <span>Submit</span>
+                </button>
+                <button type="button" onclick="window.app.exitCbtExam()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center" title="Exit CBT Simulator">
+                    <i class="ph-bold ph-x text-sm"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Active Exam Stage -->
+        <div id="cbtExamStage" class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+            <!-- Left: Question Display + Response Input + Bottom Action Strip -->
+            <div class="flex-1 lg:flex-[8] min-h-0 min-w-0 flex flex-col overflow-hidden">
+                <div class="px-4 py-2 m3-surface-low flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="cbtCurrBadge" class="px-2.5 py-0.5 rounded-full m3-primary-pill font-mono font-extrabold text-[11px]">Q.1</span>
+                        <span id="cbtCurrSubjChap" class="font-bold truncate">Physics • Mechanics</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span id="cbtQTimerText" class="px-2.5 py-0.5 rounded-full m3-surface-high font-mono text-[11px] font-bold">00:00</span>
+                        <button type="button" onclick="window.app.openCbtRoughBoard()" class="h-7 px-3 rounded-full m3-btn-tonal text-[11px] font-extrabold hidden md:inline-flex items-center gap-1" title="Open Whiteboard for rough work">
+                            <i class="ph-bold ph-pencil-line text-xs"></i>
+                            <span>Rough Board</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 m3-surface-lowest">
+                    <div class="max-w-3xl mx-auto space-y-4">
+                        <div class="bg-white rounded-[24px] p-3 sm:p-4 m3-paper-stage shadow-md">
+                            <img id="cbtQuestionImg" src="" alt="Exam Question" class="w-full h-auto block mx-auto rounded-xl select-none" draggable="false">
+                        </div>
+
+                        <!-- Answer Response Card -->
+                        <div class="p-4 rounded-[24px] m3-surface-container space-y-3">
+                            <div class="flex items-center justify-between gap-2 flex-wrap">
+                                <span class="m3-label-large-emp">Your Response <span class="text-[11px] font-medium m3-text-muted">(Select MCQ options or type integer/numeric)</span></span>
+                                <button type="button" onclick="window.app.cbtClearResponse()" class="h-7 px-3 rounded-full m3-btn-tonal text-[11px]">Clear</button>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button" data-cbt-opt="A" onclick="window.app.cbtToggleOption('A')" class="cbt-opt-btn">A</button>
+                                <button type="button" data-cbt-opt="B" onclick="window.app.cbtToggleOption('B')" class="cbt-opt-btn">B</button>
+                                <button type="button" data-cbt-opt="C" onclick="window.app.cbtToggleOption('C')" class="cbt-opt-btn">C</button>
+                                <button type="button" data-cbt-opt="D" onclick="window.app.cbtToggleOption('D')" class="cbt-opt-btn">D</button>
+                                <input id="cbtNumericInput" type="text" oninput="window.app.cbtSetNumericResponse(this.value)" placeholder="Or type numeric answer (e.g. 4, 12.5)..." class="flex-1 min-w-[170px] h-10 m3-input px-4 text-xs font-mono font-bold">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="px-4 py-3 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                    <div class="flex items-center gap-2">
+                        <button type="button" id="cbtPrevBtn" onclick="window.app.cbtNavigate(-1)" class="h-9 px-3.5 m3-btn-tonal text-xs flex items-center gap-1"><i class="ph-bold ph-caret-left"></i><span>Prev</span></button>
+                        <button type="button" onclick="window.app.cbtMarkReviewAndNext()" class="h-9 px-4 m3-btn-tonal text-xs flex items-center gap-1.5" style="background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container);">
+                            <i class="ph-bold ph-bookmark-simple"></i>
+                            <span>Mark Review &amp; Next</span>
+                        </button>
+                    </div>
+                    <button type="button" id="cbtSaveNextBtn" onclick="window.app.cbtSaveAndNext()" class="h-9 px-5 m3-btn-filled text-xs flex items-center gap-1.5 ml-auto">
+                        <span>Save &amp; Next</span>
+                        <i class="ph-bold ph-caret-right"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right: Official JEE Question Palette -->
+            <aside class="lg:flex-[4] lg:max-w-[320px] m3-surface-low flex flex-col overflow-hidden shrink-0 max-h-[34dvh] lg:max-h-none">
+                <div class="p-3.5 m3-surface-container space-y-2 shrink-0">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">Question Palette</div>
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px] font-bold">
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full" style="background: var(--md-sys-color-success);"></span>Answered (<span id="cbtLegendAns" class="font-mono">0</span>)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full" style="background: var(--md-sys-color-error);"></span>Not Ans (<span id="cbtLegendNotAns" class="font-mono">0</span>)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full" style="background: var(--md-sys-color-primary);"></span>Review (<span id="cbtLegendRev" class="font-mono">0</span>)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full m3-surface-highest"></span>Unvisited (<span id="cbtLegendUnvis" class="font-mono">0</span>)</span>
+                    </div>
+                </div>
+                <div id="cbtPaletteGrid" class="p-3.5 overflow-y-auto flex-1 min-h-0 grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2 content-start"></div>
+            </aside>
+        </div>
+
+        <!-- Post-Test Summary Stage -->
+        <div id="cbtSummaryStage" class="hidden flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 m3-surface-low"></div>
+    </div>
+
     <!-- GLOBAL CUSTOM DROPDOWN -->
     <div id="customDropdownBackdrop" onclick="window.app.closeCustomDropdown()" class="fixed inset-0 z-[95] hidden"></div>
     <div id="customDropdownMenu" class="fixed z-[100] hidden m3-custom-menu max-h-80 overflow-y-auto min-w-[190px] max-w-[calc(100vw-20px)]"></div>
@@ -1689,6 +2075,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=6.8"></script>
+    <script src="./app.js?v=7.0"></script>
 </body>
 </html>
