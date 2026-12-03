@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 3.0.0 (Segregated Architecture)
+ * Version: 7.0.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -315,6 +315,14 @@ const WHITEBOARD_COLORS = [
     { value: '#d97706', label: 'Deep Amber' }
 ];
 
+const HIGHLIGHTER_COLORS = [
+    { value: '#facc15', label: 'Solar Yellow' },
+    { value: '#38bdf8', label: 'Sky Cyan' },
+    { value: '#4ade80', label: 'Mint Green' },
+    { value: '#fb7185', label: 'Rose Pink' },
+    { value: '#c084fc', label: 'Lilac Purple' }
+];
+
 const STROKE_WIDTHS = [
     { value: 2.2, short: 'Fine', label: 'Fine Pen (2.2px)' },
     { value: 3.5, short: 'Med', label: 'Medium Pen (3.5px)' },
@@ -416,7 +424,25 @@ const state = {
     solverAbortController: null,
     lastRenderedIsTwoCol: null,
     lastFeedFilterSig: '',
-    lastScrollTop: 0
+    lastScrollTop: 0,
+    // v7.0 Power Suite State
+    multiSelectMode: false,
+    selectedIds: new Set(),
+    feedRenderedCount: 0,
+    feedFilteredSnapshot: [],
+    feedColHeights: [0, 0],
+    highlighterColor: '#facc15',
+    wbPinQuestion: false,
+    wbPinExpanded: false,
+    wbShowMistakeNote: false,
+    popupRevealedHints: new Set(),
+    popupRevealedAnswers: new Set(),
+    pdfExportScope: 'FILTERED',
+    pdfExportIds: [],
+    cmdPaletteResults: [],
+    cmdPaletteActiveIdx: 0,
+    cbtConfig: { source: 'CURRENT', count: 10, minutes: 30, shuffle: true },
+    cbtSession: null
 };
 
 const generateUniqueId = () => Date.now() * 1000 + (state.nextId++ % 1000);
@@ -2668,6 +2694,7 @@ function sortAndRefreshQuestions(skipRender = false) {
         if (q.timeSpent === undefined) q.timeSpent = 0;
         if (q.reattemptTime === undefined) q.reattemptTime = 0;
         if (q.noteTag === undefined) q.noteTag = '';
+        if (q.mistakeNote === undefined) q.mistakeNote = '';
         if (!Array.isArray(q.eliminatedOptions)) q.eliminatedOptions = [];
         ensureQuestionAspectRatio(q);
     });
@@ -2932,6 +2959,7 @@ async function pullFromCloudGist(manualNotify = false) {
                 timeSpent: Number(r.timeSpent) || 0,
                 reattemptTime: Number(r.reattemptTime) || 0,
                 noteTag: r.noteTag || '',
+                mistakeNote: r.mistakeNote || '',
                 eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
             };
         });                
@@ -4092,7 +4120,7 @@ function getFiltered() {
         if (state.status === 'STARRED' && !q.starred) return false;
         if (queryTokens.length > 0) {
             const haystack = normalizeForSearch(
-                `q.${q.questionNumber} ${q.questionNumber} ${q.subject || ''} ${q.chapter || ''} ${q.paperName || ''} ${q.noteTag || ''} ${q.ocrText || ''} ${q.hint || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`
+                `q.${q.questionNumber} ${q.questionNumber} ${q.subject || ''} ${q.chapter || ''} ${q.paperName || ''} ${q.noteTag || ''} ${q.mistakeNote || ''} ${q.ocrText || ''} ${q.hint || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`
             );
             for (const token of queryTokens) if (!haystack.includes(token)) return false;
         }
@@ -4400,15 +4428,22 @@ function buildExpressiveBentoHtml(filteredList) {
                         ${state.paper !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[10.5px] font-bold truncate max-w-[160px]">${state.paper}</span>` : ''}
                         ${state.tagFilter !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-primary-pill text-[10.5px] font-extrabold">Tag: ${state.tagFilter}</span>` : ''}
                         ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="px-2 py-0.5 rounded-full m3-btn-tonal text-[10px] font-extrabold inline-flex items-center gap-1"><i class="ph-bold ph-arrow-counter-clockwise text-[9.5px]"></i> Reset</button>` : ''}
+                        <button type="button" onclick="window.app.toggleMultiSelectMode()" class="px-2.5 py-0.5 rounded-full ${state.multiSelectMode ? 'm3-btn-filled' : 'm3-btn-tonal'} text-[10px] font-extrabold inline-flex items-center gap-1" title="Select multiple questions for bulk edit or PDF export">
+                            <i class="ph-bold ${state.multiSelectMode ? 'ph-check-square' : 'ph-checks'} text-[10px]"></i>
+                            <span>${state.multiSelectMode ? `Selecting (${state.selectedIds.size})` : 'Select'}</span>
+                        </button>
                     </div>
                     <h1 class="m3-bento-display-title truncate" title="${scopeTitle}">${scopeTitle}</h1>
                 </div>
             </div>
 
-            <!-- Compact Live Mastery Tile -->
-            <div class="m3-bento-mastery">
+            <!-- Compact Live Mastery Tile (Tap to Open Mastery & Mistake Analytics) -->
+            <div onclick="window.app.openAnalyticsModal()" role="button" tabindex="0" class="m3-bento-mastery is-clickable" title="Open Mastery &amp; Mistake Analytics Dashboard">
                 <div class="min-w-0">
-                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Mastery</div>
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted flex items-center gap-1">
+                        <span>Mastery</span>
+                        <i class="ph-bold ph-arrow-up-right text-[10px] opacity-75"></i>
+                    </div>
                     <div class="flex items-baseline gap-2 mt-0.5">
                         <span class="font-mono font-extrabold text-xl leading-none" style="color: var(--md-sys-color-primary);">${pct}%</span>
                         <span class="text-[11px] font-mono m3-text-muted truncate">${solved} / ${total} solved</span>
@@ -4422,112 +4457,226 @@ function buildExpressiveBentoHtml(filteredList) {
 }
 
 function buildCardHtml(q) {
-    const stateCls = q.starred ? 'is-starred' : (q.solved ? 'is-solved' : '');
+    const isSelMode = Boolean(state.multiSelectMode);
+    const isSelected = isSelMode && state.selectedIds.has(q.id);
+    const stateCls = `${q.starred ? 'is-starred' : (q.solved ? 'is-solved' : '')} ${isSelMode ? 'is-selectable' : ''} ${isSelected ? 'is-selected' : ''}`;
     const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
     const subjShape = q.subject === 'Physics' ? 'm3-clover-8' : (q.subject === 'Mathematics' ? 'm3-gem' : 'm3-cookie-12');
     const hasTime = (Number(q.timeSpent) || 0) > 0;
     const hasRough = questionHasSavedWork(q);
-    const hasAiKey = Boolean(q.answerKey && q.answerKey !== 'Not solved yet');
+    const hasHint = Boolean(q.hint && String(q.hint).trim().length > 2);
+    const hasAiKey = Boolean(q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0);
+    const hasNote = Boolean(q.mistakeNote && String(q.mistakeNote).trim().length > 0);
+    const hasPeek = hasHint || hasAiKey || hasNote;
+
+    const cardClickAttr = isSelMode ? `onclick="window.app.toggleSelectQuestion(${q.id})"` : '';
+    const imgClickHandler = isSelMode
+        ? `event.stopPropagation(); window.app.toggleSelectQuestion(${q.id});`
+        : `event.stopPropagation(); window.app.openImagePopup(${q.id});`;
 
     return `
-    <article data-card-id="${q.id}" class="m3-card min-w-0 ${stateCls}">
-        <div class="px-2.5 py-2 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
-            <div class="flex items-center gap-1.5 min-w-0 flex-1 flex-nowrap overflow-hidden">
-                <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
+    <div class="m3-card-swipe-wrap" data-swipe-card-id="${q.id}">
+        <div class="m3-card-swipe-bg" aria-hidden="true">
+            <span class="inline-flex items-center gap-1.5"><i class="ph-bold ph-check-circle text-base"></i><span>${q.solved ? 'Unsolve' : 'Solved'}</span></span>
+            <span class="inline-flex items-center gap-1.5"><span>${q.starred ? 'Unstar' : 'Star'}</span><i class="ph-bold ph-star text-base"></i></span>
+        </div>
+        <article data-card-id="${q.id}" ${cardClickAttr} class="m3-card min-w-0 ${stateCls}">
+            <div class="px-2.5 py-2 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
+                <div class="flex items-center gap-1.5 min-w-0 flex-1 flex-nowrap overflow-hidden">
+                    ${isSelMode ? `<button type="button" onclick="event.stopPropagation(); window.app.toggleSelectQuestion(${q.id})" class="m3-select-check-pill" title="Select Question"><i class="ph-bold ph-check text-xs"></i></button>` : ''}
+                    <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
 
-                <div class="m3-card-dropdown-group min-w-0">
-                    <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn shrink-0">
-                        <span class="card-subj-label">${shortSubj}</span>
-                        <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
-                    </button>
-                    <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[175px]">
-                        <span class="card-chap-label truncate">${q.chapter}</span>
-                        <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
-                    </button>
+                    <div class="m3-card-dropdown-group min-w-0" onclick="if(${isSelMode}) event.stopPropagation();">
+                        <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn shrink-0">
+                            <span class="card-subj-label">${shortSubj}</span>
+                            <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
+                        </button>
+                        <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[175px]">
+                            <span class="card-chap-label truncate">${q.chapter}</span>
+                            <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
+                        </button>
+                    </div>
+
+                    ${q.noteTag ? `<button type="button" onclick="event.stopPropagation(); window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
+                    ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
+                    ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
                 </div>
 
-                ${q.noteTag ? `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
-                ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
-                ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
-                ${hasAiKey ? `<span class="hidden sm:inline-flex px-1.5 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-bold shrink-0" title="AI Answer Key &amp; Hint Ready"><i class="ph-fill ph-lightbulb"></i></span>` : ''}
+                <div class="m3-icon-group m3-icon-group-card shrink-0" onclick="event.stopPropagation()">
+                    <button type="button" onclick="window.app.toggleQBool(${q.id}, 'starred')" class="card-star-btn m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star">
+                        <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
+                    </button>
+
+                    <button type="button" onclick="window.app.toggleQBool(${q.id}, 'solved')" class="card-solved-btn m3-icon-group-btn ${q.solved ? 'active-state' : ''}" title="${q.solved ? 'Solved' : 'Unsolved'}">
+                        <i class="${q.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'}"></i>
+                    </button>
+
+                    <button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="m3-icon-group-btn" title="Tag">
+                        <i class="ph-bold ph-tag"></i>
+                    </button>
+
+                    <button type="button" onclick="window.app.openSplitModal(${q.id})" class="m3-icon-group-btn" title="Split or Trim">
+                        <i class="ph-bold ph-scissors"></i>
+                    </button>
+
+                    <button type="button" onclick="window.app.deleteQ(${q.id})" class="m3-icon-group-btn hover:!bg-[var(--md-sys-color-error)] hover:!text-[var(--md-sys-color-on-error)]" title="Delete">
+                        <i class="ph-bold ph-trash"></i>
+                    </button>
+                </div>
             </div>
 
-            <div class="m3-icon-group m3-icon-group-card shrink-0">
-                <button type="button" onclick="window.app.toggleQBool(${q.id}, 'starred')" class="card-star-btn m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star">
-                    <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
-                </button>
-
-                <button type="button" onclick="window.app.toggleQBool(${q.id}, 'solved')" class="card-solved-btn m3-icon-group-btn ${q.solved ? 'active-state' : ''}" title="${q.solved ? 'Solved' : 'Unsolved'}">
-                    <i class="${q.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'}"></i>
-                </button>
-
-                <button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="m3-icon-group-btn" title="Tag">
-                    <i class="ph-bold ph-tag"></i>
-                </button>
-
-                <button type="button" onclick="window.app.openSplitModal(${q.id})" class="m3-icon-group-btn" title="Split or Trim">
-                    <i class="ph-bold ph-scissors"></i>
-                </button>
-
-                <button type="button" onclick="window.app.deleteQ(${q.id})" class="m3-icon-group-btn hover:!bg-[var(--md-sys-color-error)] hover:!text-[var(--md-sys-color-on-error)]" title="Delete">
-                    <i class="ph-bold ph-trash"></i>
-                </button>
+            <div class="m3-card-img-wrap p-3 m3-card-img-segment flex items-center justify-center min-w-0">
+                <img src="${q.imageDataUrl}" draggable="false" onclick="${imgClickHandler}" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain ${isSelMode ? 'cursor-pointer' : 'cursor-zoom-in'}" decoding="async" loading="lazy">
+                ${!isSelMode ? `
+                <div class="m3-card-quick-overlay">
+                    <button type="button" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" class="m3-card-quick-pill" title="Inspect Question">
+                        <i class="ph-bold ph-magnifying-glass-plus text-xs"></i>
+                        <span>Inspect</span>
+                    </button>
+                    <button type="button" onclick="event.stopPropagation(); window.app.openScratchpad(${q.id})" class="m3-card-quick-pill" title="Solve on Whiteboard">
+                        <i class="ph-bold ph-pencil-line text-xs"></i>
+                        <span>Board</span>
+                    </button>
+                </div>` : ''}
             </div>
-        </div>
 
-        <div class="m3-card-img-wrap p-3 m3-card-img-segment flex items-center justify-center min-w-0">
-            <img src="${q.imageDataUrl}" draggable="false" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" alt="Q.${q.questionNumber}" class="question-slice-img rounded-2xl w-full h-auto object-contain cursor-zoom-in" decoding="async">
-            <div class="m3-card-quick-overlay">
-                <button type="button" onclick="event.stopPropagation(); window.app.openImagePopup(${q.id})" class="m3-card-quick-pill" title="Inspect Question">
-                    <i class="ph-bold ph-magnifying-glass-plus text-xs"></i>
-                    <span>Inspect</span>
-                </button>
-                <button type="button" onclick="event.stopPropagation(); window.app.openScratchpad(${q.id})" class="m3-card-quick-pill" title="Solve on Whiteboard">
-                    <i class="ph-bold ph-pencil-line text-xs"></i>
-                    <span>Board</span>
-                </button>
-            </div>
-        </div>
-    </article>
+            ${hasPeek ? `
+            <div class="m3-card-peek-footer" onclick="event.stopPropagation()">
+                <div class="m3-spoiler-trigger-row">
+                    ${hasHint ? `<button type="button" onclick="window.app.toggleCardSpoiler(${q.id}, 'hint', this)" class="m3-spoiler-chip"><i class="ph-fill ph-lightbulb text-xs" style="color: var(--md-sys-color-warning);"></i><span>Peek Hint</span></button>` : ''}
+                    ${hasAiKey ? `<button type="button" onclick="window.app.toggleCardSpoiler(${q.id}, 'ans', this)" class="m3-spoiler-chip"><i class="ph-fill ph-key text-xs" style="color: var(--md-sys-color-success);"></i><span>Peek Answer</span></button>` : ''}
+                    ${hasNote ? `<button type="button" onclick="window.app.toggleCardSpoiler(${q.id}, 'note', this)" class="m3-spoiler-chip"><i class="ph-fill ph-note-pencil text-xs" style="color: var(--md-sys-color-primary);"></i><span>Note</span></button>` : ''}
+                </div>
+                <div id="cardPeekSlot_${q.id}" class="hidden"></div>
+            </div>` : ''}
+        </article>
+    </div>
     `;
+}
+
+const FEED_BATCH_SIZE = 24;
+let feedLoadMoreObserver = null;
+
+function buildSkeletonGridHtml() {
+    const isTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
+    const skCard = (hPx) => `
+        <div class="m3-skeleton-card">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <div class="w-7 h-7 rounded-full m3-shimmer"></div>
+                    <div class="w-36 h-6 rounded-full m3-shimmer"></div>
+                </div>
+                <div class="w-24 h-6 rounded-full m3-shimmer"></div>
+            </div>
+            <div class="w-full rounded-2xl m3-shimmer" style="height: ${hPx}px;"></div>
+        </div>
+    `;
+    return `
+        <div class="w-full pb-20 space-y-4">
+            <div class="max-w-lg w-full mx-auto m3-dialog p-6 text-center space-y-3">
+                <div class="m3-loading-orb mx-auto">
+                    <svg class="w-8 h-8" viewBox="0 0 24 24"><path class="m3-morph-loader-path" fill="currentColor" d=""></path></svg>
+                </div>
+                <h2 class="m3-headline-small-emp">Syncing Vault from GitHub Cloud...</h2>
+                <div id="emptyStateWaveWrap" class="py-1"></div>
+                <p class="text-xs m3-text-muted">Pulling your questions, whiteboard notes, and synced chapter memory...</p>
+            </div>
+            <div class="grid ${isTwoCol ? 'grid-cols-2' : 'grid-cols-1 max-w-3xl mx-auto'} gap-4 opacity-75">
+                ${skCard(140)}${skCard(180)}${isTwoCol ? skCard(165) + skCard(135) : ''}
+            </div>
+        </div>
+    `;
+}
+
+function appendNextFeedBatch() {
+    const list = state.feedFilteredSnapshot || [];
+    const total = list.length;
+    if (state.feedRenderedCount >= total) return;
+
+    const nextSlice = list.slice(state.feedRenderedCount, state.feedRenderedCount + FEED_BATCH_SIZE);
+    state.feedRenderedCount += nextSlice.length;
+
+    const isTwoCol = Boolean(state.lastRenderedIsTwoCol);
+    if (!isTwoCol) {
+        const singleEl = document.getElementById('feedSingleCol');
+        if (singleEl) singleEl.insertAdjacentHTML('beforeend', nextSlice.map(buildCardHtml).join(''));
+    } else {
+        const leftEl = document.getElementById('feedColLeft');
+        const rightEl = document.getElementById('feedColRight');
+        if (leftEl && rightEl) {
+            let leftBuf = '', rightBuf = '';
+            for (const q of nextSlice) {
+                const estH = 0.11 + (typeof q.aspectRatio === 'number' ? q.aspectRatio : 0.42);
+                if (state.feedColHeights[0] <= state.feedColHeights[1]) {
+                    leftBuf += buildCardHtml(q);
+                    state.feedColHeights[0] += estH;
+                } else {
+                    rightBuf += buildCardHtml(q);
+                    state.feedColHeights[1] += estH;
+                }
+            }
+            if (leftBuf) leftEl.insertAdjacentHTML('beforeend', leftBuf);
+            if (rightBuf) rightEl.insertAdjacentHTML('beforeend', rightBuf);
+        }
+    }
+
+    const sentinelWrap = document.getElementById('feedLoadMoreWrap');
+    const rem = total - state.feedRenderedCount;
+    if (sentinelWrap) {
+        if (rem <= 0) {
+            sentinelWrap.classList.add('hidden');
+            if (feedLoadMoreObserver) feedLoadMoreObserver.disconnect();
+        } else {
+            const btn = sentinelWrap.querySelector('#feedLoadMoreBtn');
+            if (btn) btn.textContent = `Load more questions (${rem} remaining)`;
+        }
+    }
+}
+
+function initFeedLoadObserver() {
+    if (feedLoadMoreObserver) feedLoadMoreObserver.disconnect();
+    const sentinel = document.getElementById('feedLoadMoreWrap');
+    const scroller = document.getElementById('mainFeedContainer');
+    if (!sentinel || sentinel.classList.contains('hidden') || typeof IntersectionObserver === 'undefined') return;
+    feedLoadMoreObserver = new IntersectionObserver((entries) => {
+        if (entries.some(en => en.isIntersecting)) {
+            appendNextFeedBatch();
+        }
+    }, { root: scroller, rootMargin: '420px 0px' });
+    feedLoadMoreObserver.observe(sentinel);
 }
 
 function renderFeed() {
     const container = document.getElementById('mainFeedContainer');
     if (!container) return;
     const list = getFiltered();
-    const filterSig = `${state.subject}|${state.chapter}|${state.status}|${state.paper}|${state.tagFilter}|${state.search}|${state.sortBy}`;
+    const filterSig = `${state.subject}|${state.chapter}|${state.status}|${state.paper}|${state.tagFilter}|${state.search}|${state.sortBy}|${state.multiSelectMode}`;
     const shouldPreserveScroll = filterSig === state.lastFeedFilterSig && container.scrollTop > 0;
     const savedScrollTop = shouldPreserveScroll ? container.scrollTop : 0;
     state.lastFeedFilterSig = filterSig;
 
     if (list.length === 0) {
-        const bentoHtml = state.questions.length > 0 && !state.isSyncingCloud ? buildExpressiveBentoHtml(list) : '';
+        if (state.isSyncingCloud) {
+            container.innerHTML = buildSkeletonGridHtml();
+            renderM3WavyProgress('emptyStateWaveWrap', 72);
+            ensureM3MorphLoopRunning();
+            return;
+        }
+        const bentoHtml = state.questions.length > 0 ? buildExpressiveBentoHtml(list) : '';
         container.innerHTML = `
             ${bentoHtml}
             <div class="max-w-lg w-full m-auto m3-dialog p-8 text-center space-y-4">
                 <div class="m3-loading-orb mx-auto">
-                    ${state.isSyncingCloud
-                        ? `<svg class="w-8 h-8" viewBox="0 0 24 24"><path class="m3-morph-loader-path" fill="currentColor" d=""></path></svg>`
-                        : `<i class="ph-bold ph-cards text-3xl"></i>`
-                    }
+                    <i class="ph-bold ph-cards text-3xl"></i>
                 </div>
                 <h2 class="m3-headline-small-emp">
-                    ${state.isSyncingCloud
-                        ? 'Syncing Vault from GitHub Cloud...'
-                        : state.questions.length === 0
-                        ? 'JEE Questions Vault Ready'
-                        : 'No Questions Match Current Filter'}
+                    ${state.questions.length === 0 ? 'JEE Questions Vault Ready' : 'No Questions Match Current Filter'}
                 </h2>
-                <div id="emptyStateWaveWrap" class="${state.isSyncingCloud ? 'py-1' : 'hidden'}"></div>
                 <p class="text-xs sm:text-sm m3-text-muted leading-relaxed">
-                    ${state.isSyncingCloud
-                        ? 'Pulling your questions, whiteboard notes, and synced chapter memory...'
-                        : state.questions.length === 0
+                    ${state.questions.length === 0
                         ? 'Tap "Add Questions" to extract any JEE PDF or photo with chapter sorting, rough-work whiteboard, and AI Answer Keys.'
                         : 'Try clearing the search pill, switching Status to "All", or selecting "All Subjects & Chapters" from the Navigation Rail.'}
                 </p>
-                ${!state.isSyncingCloud ? `
                 <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                     ${state.search || state.tagFilter !== 'ALL' || state.status !== 'ALL' || state.chapter !== 'ALL' ? `
                         <button type="button" onclick="window.app.resetAllFilters()" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
@@ -4541,44 +4690,51 @@ function renderFeed() {
                         <i class="ph-bold ph-cloud-arrow-down"></i> Pull Cloud
                     </button>
                 </div>
-                ` : ''}
             </div>
         `;
-        if (state.isSyncingCloud) {
-            renderM3WavyProgress('emptyStateWaveWrap', 72);
-            ensureM3MorphLoopRunning();
-        }
         return;
     }
 
     const bentoHtml = buildExpressiveBentoHtml(list);
     const isTwoCol = window.innerWidth >= 1080 && !isVerticalScreen();
     state.lastRenderedIsTwoCol = isTwoCol;
+    state.feedFilteredSnapshot = list;
+    state.feedRenderedCount = 0;
+    state.feedColHeights = [0, 0];
+
+    const remAfterFirst = Math.max(0, list.length - FEED_BATCH_SIZE);
+    const loadMoreHtml = `
+        <div id="feedLoadMoreWrap" class="${remAfterFirst > 0 ? 'flex' : 'hidden'} justify-center pt-6 pb-4">
+            <button type="button" id="feedLoadMoreBtn" onclick="window.app.loadMoreFeedQuestions()" class="h-10 px-6 m3-btn-tonal text-xs font-extrabold">
+                Load more questions (${remAfterFirst} remaining)
+            </button>
+        </div>
+    `;
+
     if (!isTwoCol) {
         container.innerHTML = `
             <div class="shrink-0 w-full max-w-4xl mx-auto pb-28">
                 ${bentoHtml}
-                <div class="flex flex-col gap-3.5 max-w-3xl mx-auto w-full">${list.map(buildCardHtml).join('')}</div>
+                <div id="feedSingleCol" class="flex flex-col gap-3.5 max-w-3xl mx-auto w-full"></div>
+                ${loadMoreHtml}
             </div>
         `;
     } else {
-        const colLeft = [], colRight = [];
-        let leftHeight = 0, rightHeight = 0;
-        list.forEach(q => {
-            const estH = 0.11 + (typeof q.aspectRatio === 'number' ? q.aspectRatio : 0.42);
-            if (leftHeight <= rightHeight) { colLeft.push(buildCardHtml(q)); leftHeight += estH; }
-            else { colRight.push(buildCardHtml(q)); rightHeight += estH; }
-        });
         container.innerHTML = `
             <div class="shrink-0 w-full pb-28">
                 ${bentoHtml}
                 <div class="grid grid-cols-2 gap-4 items-start w-full">
-                    <div class="flex flex-col gap-4 min-w-0">${colLeft.join('')}</div>
-                    <div class="flex flex-col gap-4 min-w-0">${colRight.join('')}</div>
+                    <div id="feedColLeft" class="flex flex-col gap-4 min-w-0"></div>
+                    <div id="feedColRight" class="flex flex-col gap-4 min-w-0"></div>
                 </div>
+                ${loadMoreHtml}
             </div>
         `;
     }
+
+    appendNextFeedBatch();
+    initFeedLoadObserver();
+
     if (shouldPreserveScroll) {
         container.scrollTop = savedScrollTop;
     }
@@ -4672,6 +4828,34 @@ function buildPopupCardHtml(q, idx, total) {
 
         <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
             <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="w-full max-w-full h-auto block mx-auto rounded-xl select-none">
+        </div>
+
+        <div class="m3-popup-spoiler-bar shrink-0">
+            ${q.hint && String(q.hint).trim().length > 2 ? `
+                <div onclick="window.app.togglePopupSpoiler(${q.id}, 'hint', this)" class="m3-spoiler-glass-pill ${state.popupRevealedHints.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal / blur 1-line hint">
+                    <i class="ph-fill ph-lightbulb text-sm shrink-0" style="color: var(--md-sys-color-warning);"></i>
+                    <div class="m3-spoiler-glass-content font-medium">${renderMarkdownAndLatex(q.hint)}</div>
+                    <span class="m3-spoiler-tap-hint">Tap to reveal 1-line hint</span>
+                </div>
+            ` : ''}
+            ${q.answerKey && q.answerKey !== 'Not solved yet' ? `
+                <div onclick="window.app.togglePopupSpoiler(${q.id}, 'ans', this)" class="m3-spoiler-glass-pill ${state.popupRevealedAnswers.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal / blur answer key">
+                    <i class="ph-fill ph-key text-sm shrink-0" style="color: var(--md-sys-color-success);"></i>
+                    <div class="m3-spoiler-glass-content font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey)}</div>
+                    <span class="m3-spoiler-tap-hint">Tap to reveal answer</span>
+                </div>
+            ` : `
+                <button type="button" onclick="window.app.solvePopupQuestionNow(${q.id}, this)" class="h-8 px-3.5 m3-btn-tonal text-[11px] font-extrabold inline-flex items-center gap-1.5">
+                    <i class="ph-bold ph-sparkle text-xs"></i>
+                    <span>Generate Hint &amp; Answer</span>
+                </button>
+            `}
+            ${q.mistakeNote && String(q.mistakeNote).trim() ? `
+                <div class="px-3 py-1.5 rounded-2xl m3-primary-pill text-[11.5px] font-semibold inline-flex items-center gap-1.5 max-w-full">
+                    <i class="ph-fill ph-note-pencil text-xs shrink-0"></i>
+                    <span class="truncate">${renderMarkdownAndLatex(q.mistakeNote)}</span>
+                </div>
+            ` : ''}
         </div>
     </div>
     `;
@@ -4916,6 +5100,7 @@ function serializeBoardItemsList(items) {
         return {
             id: it.id,
             type: 'STROKE',
+            highlighter: Boolean(it.highlighter),
             groupId: it.groupId || null,
             color: it.color,
             width: it.width,
@@ -5025,6 +5210,7 @@ async function hydrateSerializedItems(rawItems, q, baseQImg, defaultQItem, token
             hydrated.push({
                 id: rawIt.id || generateUniqueId(),
                 type: 'STROKE',
+                highlighter: Boolean(rawIt.highlighter),
                 groupId: rawIt.groupId || null,
                 color: rawIt.color || '#0f172a',
                 width: Number(rawIt.width) || 3.5,
@@ -5407,6 +5593,31 @@ function refreshScratchpadTopBarAndHints() {
     }
 
     if (solveBtn) solveBtn.classList.toggle('hidden', Boolean(q.hint && q.answerKey));
+
+    // Sync Whiteboard Pinned Question Strip & Mistake Note
+    const pinBtn = document.getElementById('wbPinQuestionBtn');
+    const pinStrip = document.getElementById('wbPinnedQuestionStrip');
+    const pinImg = document.getElementById('wbPinnedImg');
+    const pinTitle = document.getElementById('wbPinnedTitle');
+    if (pinBtn) pinBtn.classList.toggle('active-state', Boolean(state.wbPinQuestion));
+    if (pinStrip) {
+        pinStrip.classList.toggle('hidden', !state.wbPinQuestion);
+        pinStrip.classList.toggle('is-expanded', Boolean(state.wbPinExpanded));
+    }
+    if (pinImg && q.imageDataUrl) pinImg.src = q.imageDataUrl;
+    if (pinTitle) pinTitle.textContent = `Pinned: Q.${q.questionNumber} • ${q.chapter}`;
+
+    const noteBtn = document.getElementById('wbMistakeNoteBtn');
+    const noteBar = document.getElementById('padMistakeNoteBar');
+    const noteInp = document.getElementById('padMistakeNoteInput');
+    if (noteBtn) noteBtn.classList.toggle('active-state', Boolean(state.wbShowMistakeNote || (q.mistakeNote && q.mistakeNote.trim())));
+    if (noteBar) {
+        noteBar.classList.toggle('hidden', !state.wbShowMistakeNote);
+        noteBar.classList.toggle('flex', Boolean(state.wbShowMistakeNote));
+    }
+    if (noteInp && document.activeElement !== noteInp) {
+        noteInp.value = q.mistakeNote || '';
+    }
 }
 
 
@@ -5887,14 +6098,22 @@ function drawBoardItemsToContext(ctx, items) {
             ctx.drawImage(item.imgEl, -item.w / 2, -item.h / 2, item.w, item.h);
             ctx.restore();
         } else if (item.type === 'STROKE' && item.points && item.points.length > 0) {
+            ctx.save();
             ctx.beginPath();
-            ctx.strokeStyle = item.color === '#f8fafc' ? '#0f172a' : item.color;
+            if (item.highlighter) {
+                ctx.globalAlpha = 0.34;
+                ctx.globalCompositeOperation = 'multiply';
+                ctx.strokeStyle = item.color || '#facc15';
+            } else {
+                ctx.strokeStyle = item.color === '#f8fafc' ? '#0f172a' : item.color;
+            }
             ctx.lineWidth = item.width;
             ctx.moveTo(item.points[0].x, item.points[0].y);
             for (let i = 1; i < item.points.length; i++) {
                 ctx.lineTo(item.points[i].x, item.points[i].y);
             }
             ctx.stroke();
+            ctx.restore();
         }
     }
 }
@@ -6284,12 +6503,14 @@ function initStylusCanvas() {
         strokeHoldAnchor = { x: sx, y: sy };
         strokeLastMoveTime = performance.now();
         strokeSnappedLive = false;
+        const isHighlighter = state.wbTool === 'HIGHLIGHTER';
         currentStroke = {
             id: generateUniqueId(),
             type: 'STROKE',
+            highlighter: isHighlighter,
             groupId: null,
-            color: state.inkColor,
-            width: state.strokeWidth,
+            color: isHighlighter ? state.highlighterColor : state.inkColor,
+            width: isHighlighter ? 20 : state.strokeWidth,
             rotation: 0,
             points: [wPt]
         };
@@ -6463,7 +6684,7 @@ function initStylusCanvas() {
                 strokeHoldAnchor = { x: sx, y: sy };
                 strokeLastMoveTime = performance.now();
                 clearTimeout(strokeHoldTimer);
-                if (state.wbAutoShape && currentStroke.points.length >= 10) {
+                if (state.wbAutoShape && !currentStroke.highlighter && currentStroke.points.length >= 10) {
                     const targetStroke = currentStroke;
                     strokeHoldTimer = setTimeout(() => {
                         if (currentStroke !== targetStroke || strokeSnappedLive || !state.wbAutoShape) return;
@@ -6567,7 +6788,7 @@ function initStylusCanvas() {
         clearTimeout(strokeHoldTimer);
         strokeHoldTimer = null;
         if (currentStroke) {
-            if (!strokeSnappedLive) {
+            if (!strokeSnappedLive && !currentStroke.highlighter) {
                 const holdDuration = performance.now() - strokeLastMoveTime;
                 const snapped = recognizeAndConvertStrokeToShape(currentStroke.points, { isHeld: holdDuration >= 280 });
                 if (snapped && snapped.points) {
@@ -8534,6 +8755,15 @@ window.app = {
     },
     openInkStyleMenu(anchorEl) {
         if (state.wbIsLoading) return;
+        if (state.wbTool === 'HIGHLIGHTER') {
+            const opts = HIGHLIGHTER_COLORS.map(c => ({ value: c.value, label: `Highlight: ${c.label}`, colorDot: c.value }));
+            openCustomDropdown(anchorEl, opts, state.highlighterColor, (col) => {
+                state.highlighterColor = col;
+                const dot = document.getElementById('activeInkColorDot');
+                if (dot) dot.style.background = col;
+            });
+            return;
+        }
         const opts = [
             ...WHITEBOARD_COLORS.map(c => ({ value: `COLOR:${c.value}`, label: c.label, colorDot: c.value })),
             ...STROKE_WIDTHS.map(w => ({ value: `WIDTH:${w.value}`, label: `Thickness: ${w.label}` }))
@@ -8674,6 +8904,9 @@ window.app = {
         const opts = [
             { value: 'PUSH', label: 'Push Vault & Learning to Cloud' },
             { value: 'PULL', label: 'Pull Latest from Cloud' },
+            { value: 'PDF', label: 'Export Filtered Questions as PDF' },
+            { value: 'CBT', label: 'Start JEE CBT Practice Test' },
+            { value: 'ANALYTICS', label: 'Mastery & Mistake Analytics' },
             { value: 'EXPORT', label: 'Export JSON Backup' },
             { value: 'DEDUP', label: 'Remove Duplicate Questions' },
             { value: 'OCR', label: 'Re-Index Question OCR Text' }
@@ -8681,6 +8914,9 @@ window.app = {
         openCustomDropdown(anchorEl, opts, '', (act) => {
             if (act === 'PUSH') this.pushToCloudGist(true);
             else if (act === 'PULL') this.pullFromCloudGist(true);
+            else if (act === 'PDF') this.openPdfExportModal('FILTERED');
+            else if (act === 'CBT') this.openCbtSetupModal();
+            else if (act === 'ANALYTICS') this.openAnalyticsModal();
             else if (act === 'EXPORT') this.exportBackupJson();
             else if (act === 'DEDUP') this.runDeduplication(true);
             else if (act === 'OCR') this.runBackgroundLocalOcrForExistingQuestions(true);
@@ -9447,7 +9683,10 @@ window.app = {
         document.getElementById('wbToolSelectBtn')?.classList.toggle('active-state', tool === 'SELECT');
         document.getElementById('wbToolCropDupBtn')?.classList.toggle('active-state', tool === 'CROP_DUP');
         document.getElementById('wbToolPenBtn')?.classList.toggle('active-state', tool === 'PEN');
+        document.getElementById('wbToolHighlighterBtn')?.classList.toggle('active-state', tool === 'HIGHLIGHTER');
         document.getElementById('wbToolLaserBtn')?.classList.toggle('active-state', tool === 'LASER');
+        const dot = document.getElementById('activeInkColorDot');
+        if (dot) dot.style.background = tool === 'HIGHLIGHTER' ? state.highlighterColor : state.inkColor;
         document.getElementById('wbToolPanBtn')?.classList.toggle('active-state', tool === 'PAN');
         document.getElementById('eraserBtn')?.classList.toggle('active-state', tool === 'ERASER');
         const canvas = document.getElementById('stylusCanvas');
@@ -9725,6 +9964,1352 @@ window.app = {
         state.wbPanX = 0;
         state.wbPanY = 0;
         renderWhiteboardCanvas();
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #6: PROGRESSIVE FEED BATCHING
+    // =========================================================================
+    loadMoreFeedQuestions() {
+        appendNextFeedBatch();
+        initFeedLoadObserver();
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #2: MULTI-SELECT MODE & FLOATING BULK ACTION BAR
+    // =========================================================================
+    syncBulkBarUI() {
+        const bar = document.getElementById('bulkActionBar');
+        const cntEl = document.getElementById('bulkSelectedCountText');
+        const allBtn = document.getElementById('bulkSelectAllBtn');
+        const active = Boolean(state.multiSelectMode);
+        if (bar) bar.classList.toggle('hidden', !active);
+        if (cntEl) cntEl.textContent = String(state.selectedIds.size);
+        if (allBtn) {
+            const visible = getFiltered();
+            const allSel = visible.length > 0 && visible.every(q => state.selectedIds.has(q.id));
+            allBtn.textContent = allSel ? 'None' : 'All';
+        }
+    },
+    toggleMultiSelectMode(force = null) {
+        closeCustomDropdown();
+        const next = typeof force === 'boolean' ? force : !state.multiSelectMode;
+        state.multiSelectMode = next;
+        if (!next) state.selectedIds.clear();
+        this.syncBulkBarUI();
+        renderFeed();
+    },
+    exitMultiSelectMode() {
+        if (!state.multiSelectMode) return;
+        this.toggleMultiSelectMode(false);
+    },
+    toggleSelectQuestion(id) {
+        const numId = Number(id);
+        if (!state.multiSelectMode) {
+            state.multiSelectMode = true;
+            state.selectedIds.clear();
+            state.selectedIds.add(numId);
+            this.syncBulkBarUI();
+            renderFeed();
+            return;
+        }
+        if (state.selectedIds.has(numId)) state.selectedIds.delete(numId);
+        else state.selectedIds.add(numId);
+
+        const cardEl = document.querySelector(`article[data-card-id="${numId}"]`);
+        if (cardEl) cardEl.classList.toggle('is-selected', state.selectedIds.has(numId));
+        this.syncBulkBarUI();
+        const heroBtn = document.querySelector('#m3HeroBento button[onclick*="toggleMultiSelectMode"] span');
+        if (heroBtn) heroBtn.textContent = `Selecting (${state.selectedIds.size})`;
+    },
+    bulkToggleSelectAllVisible() {
+        const visible = getFiltered();
+        if (visible.length === 0) return;
+        const allSel = visible.every(q => state.selectedIds.has(q.id));
+        if (allSel) {
+            visible.forEach(q => state.selectedIds.delete(q.id));
+        } else {
+            visible.forEach(q => state.selectedIds.add(q.id));
+        }
+        this.syncBulkBarUI();
+        renderFeed();
+    },
+    openBulkMoveMenu(anchorEl) {
+        if (state.selectedIds.size === 0) return toast('Select at least 1 question first.', 'warn');
+        const subjOpts = ['Physics', 'Chemistry', 'Mathematics'].map(s => ({ value: s, label: `Move to ${s} →` }));
+        openCustomDropdown(anchorEl, subjOpts, '', (pickedSubj) => {
+            const chaps = JEE_CHAPTERS[pickedSubj] || [];
+            const chapOpts = chaps.map(c => ({ value: c, label: c }));
+            setTimeout(() => {
+                openCustomDropdown(anchorEl, chapOpts, '', (pickedChap) => {
+                    let count = 0;
+                    state.questions.forEach(q => {
+                        if (!state.selectedIds.has(q.id)) return;
+                        const prevS = q.subject, prevC = q.chapter;
+                        q.subject = pickedSubj;
+                        q.chapter = pickedChap;
+                        if (window.JEELocalVisionEngine?.learnCorrection) {
+                            const txt = `${q.ocrText || ''} ${q.firstLineSnippet || ''}`.trim();
+                            if (txt && (prevS !== pickedSubj || prevC !== pickedChap)) {
+                                window.JEELocalVisionEngine.learnCorrection(txt, pickedSubj, pickedChap, prevS, prevC);
+                            }
+                        }
+                        count++;
+                    });
+                    scheduleCloudAutoSync();
+                    toast(`Moved ${count} questions to ${pickedSubj} • ${pickedChap}`, 'success');
+                    this.exitMultiSelectMode();
+                });
+            }, 30);
+        });
+    },
+    openBulkTagMenu(anchorEl) {
+        if (state.selectedIds.size === 0) return toast('Select at least 1 question first.', 'warn');
+        openCustomDropdown(anchorEl, QUESTION_TAGS, '', (tagVal) => {
+            let count = 0;
+            state.questions.forEach(q => {
+                if (state.selectedIds.has(q.id)) {
+                    q.noteTag = tagVal || '';
+                    count++;
+                }
+            });
+            scheduleCloudAutoSync();
+            toast(tagVal ? `Tagged ${count} questions as "${tagVal}"` : `Cleared tags on ${count} questions`, 'success');
+            this.exitMultiSelectMode();
+        });
+    },
+    bulkToggleSolved() {
+        if (state.selectedIds.size === 0) return toast('Select at least 1 question first.', 'warn');
+        const targets = state.questions.filter(q => state.selectedIds.has(q.id));
+        const markSolved = targets.some(q => !q.solved);
+        targets.forEach(q => { q.solved = markSolved; });
+        scheduleCloudAutoSync();
+        toast(`Marked ${targets.length} questions as ${markSolved ? 'Solved ✓' : 'Unsolved'}`, 'success');
+        this.exitMultiSelectMode();
+    },
+    bulkExportSelectedJson() {
+        const picked = state.questions.filter(q => state.selectedIds.has(q.id));
+        if (picked.length === 0) return toast('Select at least 1 question first.', 'warn');
+        const blob = new Blob([JSON.stringify({
+            app: 'Material 3 Question Vault (Selection)',
+            exportedAt: new Date().toISOString(),
+            count: picked.length,
+            questions: picked
+        }, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `jee-selection-${picked.length}q-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast(`Exported ${picked.length} selected questions to JSON!`, 'success');
+    },
+    bulkDeleteSelected() {
+        const ids = Array.from(state.selectedIds);
+        if (ids.length === 0) return toast('Select at least 1 question first.', 'warn');
+        const idSet = new Set(ids);
+        const removedItems = [];
+        const removedBoards = {};
+        state.questions.forEach((q, idx) => {
+            if (idSet.has(q.id)) {
+                removedItems.push({ q, idx });
+                if (state.wbBoards[q.id]) {
+                    removedBoards[q.id] = state.wbBoards[q.id];
+                    delete state.wbBoards[q.id];
+                }
+            }
+        });
+        state.questions = state.questions.filter(q => !idSet.has(q.id));
+        state.padContextIds = (state.padContextIds || []).filter(cid => !idSet.has(cid));
+        this.exitMultiSelectMode();
+        scheduleCloudAutoSync(false, state.questions.length === 0);
+
+        showUndoSnackbar(`Deleted ${removedItems.length} questions`, 'Undo', () => {
+            removedItems.sort((a, b) => a.idx - b.idx).forEach(entry => {
+                const pos = Math.min(entry.idx, state.questions.length);
+                state.questions.splice(pos, 0, entry.q);
+                if (removedBoards[entry.q.id]) state.wbBoards[entry.q.id] = removedBoards[entry.q.id];
+            });
+            scheduleCloudAutoSync();
+            toast(`Restored ${removedItems.length} questions ✓`, 'success');
+        }, 6500);
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #3: INLINE SPOILER-GLASS HINT, ANSWER & NOTE PEEK
+    // =========================================================================
+    toggleCardSpoiler(id, kind, btnEl) {
+        const q = state.questions.find(i => i.id === Number(id));
+        const slot = document.getElementById(`cardPeekSlot_${id}`);
+        if (!q || !slot) return;
+
+        const currentKind = slot.getAttribute('data-open-kind');
+        const footer = btnEl?.closest('.m3-card-peek-footer');
+        footer?.querySelectorAll('.m3-spoiler-chip').forEach(c => c.classList.remove('is-open'));
+
+        if (currentKind === kind && !slot.classList.contains('hidden')) {
+            slot.classList.add('hidden');
+            slot.setAttribute('data-open-kind', '');
+            return;
+        }
+
+        let iconHtml = '', label = '', contentHtml = '';
+        if (kind === 'hint') {
+            iconHtml = '<i class="ph-fill ph-lightbulb text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-warning);"></i>';
+            label = 'Hint';
+            contentHtml = renderMarkdownAndLatex(q.hint || '');
+        } else if (kind === 'ans') {
+            iconHtml = '<i class="ph-fill ph-key text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-success);"></i>';
+            label = 'Answer';
+            contentHtml = `<span class="font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey || '')}</span>`;
+        } else {
+            iconHtml = '<i class="ph-fill ph-note-pencil text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-primary);"></i>';
+            label = 'Personal Note';
+            contentHtml = renderMarkdownAndLatex(q.mistakeNote || '');
+        }
+
+        slot.innerHTML = `<div class="m3-spoiler-reveal-box">${iconHtml}<div class="min-w-0"><strong class="font-extrabold mr-1.5">${label}:</strong>${contentHtml}</div></div>`;
+        slot.classList.remove('hidden');
+        slot.setAttribute('data-open-kind', kind);
+        btnEl?.classList.add('is-open');
+    },
+    togglePopupSpoiler(id, kind, el) {
+        const numId = Number(id);
+        const setRef = kind === 'hint' ? state.popupRevealedHints : state.popupRevealedAnswers;
+        if (setRef.has(numId)) {
+            setRef.delete(numId);
+            el?.classList.remove('is-revealed');
+        } else {
+            setRef.add(numId);
+            el?.classList.add('is-revealed');
+        }
+    },
+    async solvePopupQuestionNow(id, btnEl) {
+        const q = state.questions.find(i => i.id === Number(id));
+        if (!q) return;
+        if (!getApiKey()) {
+            this.openSettingsModal(true, 'KEYS');
+            return toast('Save your Gemini API Key first!', 'warn');
+        }
+        if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xs"></i><span>Solving...</span>';
+        }
+        try {
+            const res = await fetchSingleQuestionAnswerAndHint(q);
+            if (res && res.answerKey) {
+                q.answerKey = res.answerKey;
+                q.hint = res.hint || '';
+                state.popupRevealedHints.add(q.id);
+                state.popupRevealedAnswers.add(q.id);
+                renderPopupCarouselSlots();
+                scheduleCloudAutoSync(true);
+                toast(`Generated Hint & Answer (${q.answerKey}) ✓`, 'success');
+            }
+        } catch (err) {
+            toast(`Solver error: ${err.message}`, 'warn');
+            if (btnEl) {
+                btnEl.disabled = false;
+                btnEl.innerHTML = '<i class="ph-bold ph-sparkle text-xs"></i><span>Generate Hint &amp; Answer</span>';
+            }
+        }
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #4: INTERACTIVE MASTERY & MISTAKE ANALYTICS MODAL
+    // =========================================================================
+    openAnalyticsModal() {
+        closeCustomDropdown();
+        const body = document.getElementById('analyticsModalBody');
+        const sub = document.getElementById('analyticsSubtitle');
+        if (!body) return;
+
+        const all = state.questions;
+        const totalSolved = all.filter(q => q.solved).length;
+        const totalTime = all.reduce((acc, q) => acc + (Number(q.timeSpent) || 0), 0);
+        const timedCount = all.filter(q => (Number(q.timeSpent) || 0) > 0).length;
+        const avgTimeSec = timedCount > 0 ? Math.round(totalTime / timedCount) : 0;
+
+        if (sub) {
+            sub.textContent = `${totalSolved}/${all.length} solved • Total Study Time: ${formatTimeSeconds(totalTime)} • Avg/Timed Q: ${formatTimeSeconds(avgTimeSec)}`;
+        }
+
+        const subjects = ['Physics', 'Chemistry', 'Mathematics'];
+        const subjCardsHtml = subjects.map(subj => {
+            const list = all.filter(q => q.subject === subj);
+            const sol = list.filter(q => q.solved).length;
+            const pct = list.length ? Math.round((sol / list.length) * 100) : 0;
+            const tSum = list.reduce((a, q) => a + (Number(q.timeSpent) || 0), 0);
+            const tCnt = list.filter(q => (Number(q.timeSpent) || 0) > 0).length;
+            const avg = tCnt ? formatTimeSeconds(Math.round(tSum / tCnt)) : '—';
+            return `
+                <button type="button" onclick="window.app.jumpToAnalyticsFilter('SUBJECT', '${subj}')" class="p-4 rounded-[24px] m3-surface-container m3-interactive flex items-center justify-between gap-3 text-left cursor-pointer">
+                    <div class="min-w-0">
+                        <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted">${subj}</div>
+                        <div class="font-mono font-extrabold text-xl mt-0.5" style="color: var(--md-sys-color-primary);">${pct}%</div>
+                        <div class="text-[11px] font-mono m3-text-muted">${sol}/${list.length} • Avg ${avg}</div>
+                    </div>
+                    ${buildM3WavyCircularProgressSvg(pct)}
+                </button>
+            `;
+        }).join('');
+
+        // Mistake Tag Breakdown
+        const tags = ['Trap', 'Concept', 'Formula', 'Calc', 'Redo'];
+        const maxTagCount = Math.max(1, ...tags.map(t => all.filter(q => q.noteTag === t).length));
+        const tagRowsHtml = tags.map(t => {
+            const cnt = all.filter(q => q.noteTag === t).length;
+            const wPct = Math.round((cnt / maxTagCount) * 100);
+            return `
+                <button type="button" onclick="window.app.jumpToAnalyticsFilter('TAG', '${t}')" class="w-full p-3 m3-group-item flex flex-col gap-1.5 text-left cursor-pointer">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-extrabold">${t}</span>
+                        <span class="font-mono text-[11px] font-bold m3-text-muted">${cnt} question${cnt === 1 ? '' : 's'}</span>
+                    </div>
+                    <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${wPct}%;"></div></div>
+                </button>
+            `;
+        }).join('');
+
+        // Weakest Chapters (lowest solve ratio among chapters with >= 2 questions, or any unsolved)
+        const chapStats = new Map();
+        all.forEach(q => {
+            const key = `${q.subject}|||${q.chapter || 'General'}`;
+            if (!chapStats.has(key)) chapStats.set(key, { subject: q.subject, chapter: q.chapter || 'General', total: 0, solved: 0, unsolved: 0, traps: 0, timeSum: 0, timed: 0 });
+            const st = chapStats.get(key);
+            st.total++;
+            if (q.solved) st.solved++;
+            else st.unsolved++;
+            if (q.noteTag === 'Trap' || q.noteTag === 'Redo' || q.starred) st.traps++;
+            if ((Number(q.timeSpent) || 0) > 0) { st.timeSum += Number(q.timeSpent); st.timed++; }
+        });
+
+        const weakest = Array.from(chapStats.values())
+            .filter(c => c.unsolved > 0)
+            .sort((a, b) => {
+                const rA = a.solved / a.total, rB = b.solved / b.total;
+                if (rA !== rB) return rA - rB;
+                return b.unsolved - a.unsolved;
+            })
+            .slice(0, 6);
+
+        this._weakestChapterTarget = weakest[0] || null;
+        const drillBtn = document.getElementById('analyticsDrillWeakestBtn');
+        if (drillBtn) {
+            drillBtn.disabled = !this._weakestChapterTarget;
+            drillBtn.querySelector('span').textContent = this._weakestChapterTarget
+                ? `Drill: ${this._weakestChapterTarget.chapter}`
+                : 'All Chapters Mastered!';
+        }
+
+        const weakHtml = weakest.length === 0
+            ? `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center">Every chapter is 100% solved! Incredible work.</div>`
+            : `<div class="m3-group-list">${weakest.map(c => {
+                const pct = Math.round((c.solved / c.total) * 100);
+                const avg = c.timed ? formatTimeSeconds(Math.round(c.timeSum / c.timed)) : '—';
+                const safeChap = c.chapter.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                return `
+                    <button type="button" onclick="window.app.jumpToAnalyticsFilter('CHAPTER', '${c.subject}', '${safeChap}')" class="w-full p-3.5 m3-group-item flex items-center justify-between gap-3 text-left cursor-pointer">
+                        <div class="min-w-0 flex-1 space-y-1">
+                            <div class="flex items-center gap-2">
+                                <span class="px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${c.subject === 'Mathematics' ? 'Maths' : c.subject}</span>
+                                <span class="text-xs font-extrabold truncate">${c.chapter}</span>
+                            </div>
+                            <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${pct}%;"></div></div>
+                        </div>
+                        <div class="text-right shrink-0 font-mono text-[10.5px]">
+                            <div class="font-extrabold" style="color: var(--md-sys-color-primary);">${c.unsolved} left</div>
+                            <div class="m3-text-muted">${pct}% • ${avg}</div>
+                        </div>
+                    </button>
+                `;
+            }).join('')}</div>`;
+
+        body.innerHTML = `
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${subjCardsHtml}</div>
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div class="md:col-span-5 space-y-2">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Mistake Tag Breakdown</div>
+                    <div class="m3-group-list">${tagRowsHtml}</div>
+                </div>
+                <div class="md:col-span-7 space-y-2">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Focus Areas (Weakest Chapters)</div>
+                    ${weakHtml}
+                </div>
+            </div>
+        `;
+
+        animateModalOpen('analyticsModal');
+    },
+    closeAnalyticsModal() {
+        animateModalClose('analyticsModal');
+    },
+    jumpToAnalyticsFilter(mode, arg1, arg2 = 'ALL') {
+        this.closeAnalyticsModal();
+        if (mode === 'SUBJECT') {
+            this.selectSubjectChapter(arg1, 'ALL');
+        } else if (mode === 'CHAPTER') {
+            state.status = 'UNSOLVED';
+            this.selectSubjectChapter(arg1, arg2);
+        } else if (mode === 'TAG') {
+            this.setTagFilter(arg1);
+        }
+    },
+    drillWeakestChapter() {
+        if (!this._weakestChapterTarget) return;
+        this.jumpToAnalyticsFilter('CHAPTER', this._weakestChapterTarget.subject, this._weakestChapterTarget.chapter);
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #5: QUICK COMMAND PALETTE (Ctrl+K)
+    // =========================================================================
+    openCommandPalette() {
+        closeCustomDropdown();
+        const inp = document.getElementById('cmdPaletteInput');
+        if (inp) inp.value = '';
+        state.cmdPaletteActiveIdx = 0;
+        this.renderCommandPaletteList();
+        animateModalOpen('commandPaletteModal');
+        setTimeout(() => inp?.focus(), 60);
+    },
+    closeCommandPalette() {
+        animateModalClose('commandPaletteModal');
+    },
+    buildCommandPaletteItems() {
+        const items = [
+            { id: 'cbt', icon: 'ph-exam', group: 'Actions', title: 'Start JEE CBT Practice Test', subtitle: 'Timed exam simulator with palette & grading', run: () => this.openCbtSetupModal() },
+            { id: 'pdf', icon: 'ph-file-pdf', group: 'Actions', title: 'Export Revision PDF', subtitle: 'Printable sheet with separators & mapped Answer Key table', run: () => this.openPdfExportModal(state.multiSelectMode && state.selectedIds.size > 0 ? 'SELECTED' : 'FILTERED') },
+            { id: 'analytics', icon: 'ph-chart-polar', group: 'Actions', title: 'Open Mastery & Mistake Analytics', subtitle: 'Subject wavy rings, tags & weakest chapters', run: () => this.openAnalyticsModal() },
+            { id: 'select', icon: 'ph-checks', group: 'Actions', title: state.multiSelectMode ? 'Exit Multi-Select Mode' : 'Enter Multi-Select Mode', subtitle: 'Bulk move, tag, delete or export selected questions as PDF', run: () => this.toggleMultiSelectMode() },
+            { id: 'rand', icon: 'ph-shuffle', group: 'Actions', title: 'Pick Random Question', subtitle: 'Jump straight into a random problem from current filter', run: () => this.pickRandomQuestion() },
+            { id: 'solver', icon: 'ph-lightbulb', group: 'Actions', title: 'Open AI Answer & Hint Solver', subtitle: 'Run Gemini 3.8 Flash batch solver', run: () => this.openSolverModal() },
+            { id: 'upload', icon: 'ph-file-plus', group: 'Actions', title: 'Import PDF Test Paper / Photo', subtitle: 'Extract questions locally with auto-stitching', run: () => this.openUploadModal() },
+            { id: 'theme', icon: 'ph-sun', group: 'Appearance', title: 'Switch Light / Dark Mode', subtitle: 'Toggle between Dark & Ceramic Light Mode', run: () => this.toggleQuickThemeMode() },
+            { id: 'darkpaper', icon: 'ph-moon-stars', group: 'Appearance', title: 'Toggle Soft Dark Paper', subtitle: 'Night-study low-glare sheet inversion', run: () => this.toggleDarkPaperQuick() },
+            { id: 'sync', icon: 'ph-cloud-arrow-up', group: 'Cloud', title: 'Sync Vault with GitHub Cloud', subtitle: 'Push or pull questions & chapter memory', run: () => this.handleCloudBadgeClick() },
+            { id: 'reset', icon: 'ph-arrow-counter-clockwise', group: 'Filters', title: 'Reset All Filters', subtitle: 'Show all subjects, chapters, papers & tags', run: () => this.resetAllFilters() }
+        ];
+
+        // Add populated chapters
+        const chapMap = new Map();
+        state.questions.forEach(q => {
+            const k = `${q.subject}|||${q.chapter || 'General'}`;
+            if (!chapMap.has(k)) chapMap.set(k, { subj: q.subject, chap: q.chapter || 'General', total: 0, unsolved: 0 });
+            const o = chapMap.get(k);
+            o.total++;
+            if (!q.solved) o.unsolved++;
+        });
+        chapMap.forEach(o => {
+            items.push({
+                id: `ch_${o.subj}_${o.chap}`,
+                icon: o.subj === 'Physics' ? 'ph-atom' : (o.subj === 'Chemistry' ? 'ph-flask' : 'ph-function'),
+                group: 'Chapters',
+                title: o.chap,
+                subtitle: `${o.subj} • ${o.unsolved} unsolved / ${o.total} total`,
+                run: () => this.selectSubjectChapter(o.subj, o.chap)
+            });
+        });
+
+        // Add papers
+        const papers = Array.from(new Set(state.questions.map(q => q.paperName).filter(Boolean)));
+        papers.forEach(p => {
+            items.push({
+                id: `paper_${p}`,
+                icon: 'ph-files',
+                group: 'Papers',
+                title: p,
+                subtitle: 'Filter by test paper',
+                run: () => this.setPaper(p)
+            });
+        });
+
+        return items;
+    },
+    renderCommandPaletteList() {
+        const listEl = document.getElementById('cmdPaletteList');
+        const q = (document.getElementById('cmdPaletteInput')?.value || '').trim().toLowerCase();
+        if (!listEl) return;
+
+        const allItems = this.buildCommandPaletteItems();
+        const tokens = q.split(/\s+/).filter(Boolean);
+        const filtered = tokens.length === 0
+            ? allItems.slice(0, 18)
+            : allItems.filter(it => {
+                const hay = `${it.title} ${it.subtitle} ${it.group}`.toLowerCase();
+                return tokens.every(tk => hay.includes(tk));
+            }).slice(0, 24);
+
+        state.cmdPaletteResults = filtered;
+        state.cmdPaletteActiveIdx = Math.min(state.cmdPaletteActiveIdx, Math.max(0, filtered.length - 1));
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = `<div class="p-6 text-center text-xs m3-text-muted">No matching commands, chapters, or papers.</div>`;
+            return;
+        }
+
+        listEl.innerHTML = filtered.map((it, idx) => `
+            <button type="button" data-cmd-idx="${idx}" onclick="window.app.executeCommandItem(${idx})" class="m3-cmd-item ${idx === state.cmdPaletteActiveIdx ? 'is-active' : ''}">
+                <span class="flex items-center gap-3 min-w-0">
+                    <span class="w-8 h-8 rounded-full m3-surface-high flex items-center justify-center shrink-0">
+                        <i class="ph-bold ${it.icon} text-sm" style="color: var(--md-sys-color-primary);"></i>
+                    </span>
+                    <span class="min-w-0">
+                        <span class="block text-xs font-extrabold truncate">${it.title}</span>
+                        <span class="block text-[10.5px] m3-text-muted truncate">${it.subtitle}</span>
+                    </span>
+                </span>
+                <span class="px-2 py-0.5 rounded-full m3-surface-high text-[9.5px] font-extrabold m3-text-muted shrink-0">${it.group}</span>
+            </button>
+        `).join('');
+    },
+    executeCommandItem(idx) {
+        const picked = state.cmdPaletteResults[idx];
+        this.closeCommandPalette();
+        if (picked && typeof picked.run === 'function') {
+            setTimeout(() => picked.run(), 40);
+        }
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #10: WHITEBOARD PRO (PIN STRIP & MISTAKE NOTE)
+    // =========================================================================
+    toggleWbPinQuestion(force) {
+        state.wbPinQuestion = typeof force === 'boolean' ? force : !state.wbPinQuestion;
+        refreshScratchpadTopBarAndHints();
+    },
+    toggleWbPinSize() {
+        state.wbPinExpanded = !state.wbPinExpanded;
+        const btn = document.getElementById('wbPinSizeBtn');
+        if (btn) btn.textContent = state.wbPinExpanded ? 'Compact' : 'Expand';
+        refreshScratchpadTopBarAndHints();
+    },
+    toggleWbMistakeNote(force) {
+        state.wbShowMistakeNote = typeof force === 'boolean' ? force : !state.wbShowMistakeNote;
+        refreshScratchpadTopBarAndHints();
+        if (state.wbShowMistakeNote) {
+            setTimeout(() => document.getElementById('padMistakeNoteInput')?.focus(), 50);
+        }
+    },
+    updateActivePadMistakeNote(val) {
+        const q = state.questions.find(i => i.id === Number(state.activePadId));
+        if (!q) return;
+        q.mistakeNote = String(val || '');
+        clearTimeout(wbSaveTimer);
+        wbSaveTimer = setTimeout(() => scheduleCloudAutoSync(true), 700);
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #11 + MULTI-SELECT PDF EXPORTER (Clean Separators + Mapped Answer Key Table)
+    // =========================================================================
+    openPdfExportModal(scope = 'FILTERED') {
+        closeCustomDropdown();
+        const list = scope === 'SELECTED'
+            ? state.questions.filter(q => state.selectedIds.has(q.id))
+            : getFiltered();
+
+        if (list.length === 0) {
+            return toast(scope === 'SELECTED' ? 'Select at least 1 question first.' : 'No questions in current filter to export.', 'warn');
+        }
+
+        state.pdfExportScope = scope;
+        state.pdfExportIds = list.map(q => q.id);
+
+        const mappedCount = list.filter(q => q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0).length;
+        const notesCount = list.filter(q => q.mistakeNote && String(q.mistakeNote).trim().length > 0).length;
+
+        const defaultTitle = scope === 'SELECTED'
+            ? `JEE Selected Revision Sheet (${list.length} Qs)`
+            : (state.chapter !== 'ALL'
+                ? `${state.chapter} — Revision Sheet`
+                : (state.paper !== 'ALL' ? `${state.paper} — Questions` : (state.subject !== 'ALL' ? `${state.subject} — Revision Sheet` : 'JEE Questions Vault — Revision Sheet')));
+
+        document.getElementById('pdfExportTitleInput').value = defaultTitle;
+        document.getElementById('pdfExportScopeBadge').textContent = scope === 'SELECTED' ? 'Selected' : 'Filtered';
+        document.getElementById('pdfExportStatsLine').textContent = `${list.length} Question${list.length === 1 ? '' : 's'} • ${mappedCount} Mapped Answer${mappedCount === 1 ? '' : 's'}`;
+        document.getElementById('pdfExportScopeSubtitle').textContent = `${list.length} questions queued • Clean horizontal separators & mapped Answer Key table`;
+        document.getElementById('pdfExportMappedHint').textContent = mappedCount > 0
+            ? `Appends a clean table for the ${mappedCount} question${mappedCount === 1 ? '' : 's'} with mapped answers`
+            : 'No mapped answer keys in this batch (table will be skipped automatically)';
+
+        const ansChk = document.getElementById('pdfExportAnswerKeyChk');
+        if (ansChk) ansChk.checked = mappedCount > 0;
+        const notesChk = document.getElementById('pdfExportNotesChk');
+        if (notesChk) notesChk.checked = notesCount > 0;
+
+        document.getElementById('pdfExportProgressWrap')?.classList.add('hidden');
+        animateModalOpen('pdfExportModal');
+    },
+    closePdfExportModal() {
+        animateModalClose('pdfExportModal');
+    },
+    async runPdfExport(outputMode = 'PDF') {
+        const idSet = new Set(state.pdfExportIds || []);
+        const questions = state.questions.filter(q => idSet.has(q.id));
+        if (questions.length === 0) return toast('No questions to export.', 'warn');
+
+        const docTitle = (document.getElementById('pdfExportTitleInput')?.value || '').trim() || 'JEE Revision Sheet';
+        const includeAnsKey = Boolean(document.getElementById('pdfExportAnswerKeyChk')?.checked);
+        const includeHints = Boolean(document.getElementById('pdfExportHintsChk')?.checked);
+        const includeNotes = Boolean(document.getElementById('pdfExportNotesChk')?.checked);
+
+        const cleanPdfText = (s) => String(s || '')
+            .replace(/\$\$/g, '')
+            .replace(/\$/g, '')
+            .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '($1)/($2)')
+            .replace(/\\sqrt\{([^}]+)\}/g, 'sqrt($1)')
+            .replace(/\\times/g, 'x')
+            .replace(/\\cdot/g, '*')
+            .replace(/\\pi/g, 'pi')
+            .replace(/\\theta/g, 'theta')
+            .replace(/\\alpha/g, 'alpha')
+            .replace(/\\beta/g, 'beta')
+            .replace(/\\omega/g, 'omega')
+            .replace(/\\Delta/g, 'Delta')
+            .replace(/\\mu/g, 'mu')
+            .replace(/\\lambda/g, 'lambda')
+            .replace(/\\[a-zA-Z]+/g, '')
+            .replace(/[{}]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const mappedEntries = [];
+        questions.forEach((q, idx) => {
+            const ans = String(q.answerKey || '').trim();
+            if (ans && ans !== 'Not solved yet') {
+                mappedEntries.push({
+                    seq: idx + 1,
+                    origNum: q.questionNumber,
+                    ans: cleanPdfText(ans),
+                    rawAns: ans
+                });
+            }
+        });
+
+        // Print Preview / Browser Native Print-to-PDF (supports crisp KaTeX math in Answer Key too!)
+        if (outputMode === 'PRINT' || !window.jspdf?.jsPDF) {
+            const win = window.open('', '_blank');
+            if (!win) {
+                return toast('Popup blocked! Use "Download PDF" button instead.', 'warn');
+            }
+            const dateStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+            const qBlocksHtml = questions.map((q, idx) => `
+                <div class="q-item">
+                    <div class="q-head">
+                        <span class="q-num">Q.${idx + 1}</span>
+                        <span class="q-meta">${q.subject} • ${q.chapter}${q.paperName ? ` • ${q.paperName} (#${q.questionNumber})` : ''}</span>
+                        ${q.noteTag ? `<span class="q-tag">${q.noteTag}</span>` : ''}
+                    </div>
+                    <img src="${q.imageDataUrl}" class="q-img" alt="Q.${idx + 1}">
+                    ${includeNotes && q.mistakeNote ? `<div class="q-note"><strong>Note:</strong> ${q.mistakeNote.replace(/</g, '&lt;')}</div>` : ''}
+                </div>
+                ${idx < questions.length - 1 ? '<hr class="q-sep">' : ''}
+            `).join('');
+
+            const ansTableHtml = includeAnsKey && mappedEntries.length > 0 ? `
+                <div class="ans-section">
+                    <h2>Answer Key <span class="ans-sub">(${mappedEntries.length} mapped of ${questions.length})</span></h2>
+                    <table class="ans-table">
+                        <thead><tr>${'<th>Q.#</th><th>Answer</th>'.repeat(Math.min(4, mappedEntries.length))}</tr></thead>
+                        <tbody>
+                            ${(() => {
+                                const cols = Math.min(4, mappedEntries.length);
+                                const rows = Math.ceil(mappedEntries.length / cols);
+                                let trs = '';
+                                for (let r = 0; r < rows; r++) {
+                                    trs += '<tr>';
+                                    for (let c = 0; c < cols; c++) {
+                                        const item = mappedEntries[r + c * rows];
+                                        trs += item
+                                            ? `<td class="td-q">Q.${item.seq}</td><td class="td-a">${item.ans.replace(/</g, '&lt;')}</td>`
+                                            : '<td></td><td></td>';
+                                    }
+                                    trs += '</tr>';
+                                }
+                                return trs;
+                            })()}
+                        </tbody>
+                    </table>
+                </div>
+            ` : '';
+
+            const hintsList = includeHints ? questions.map((q, idx) => q.hint ? { seq: idx + 1, hint: cleanPdfText(q.hint) } : null).filter(Boolean) : [];
+            const hintsHtml = hintsList.length > 0 ? `
+                <div class="hints-section">
+                    <h3>1-Line Hints</h3>
+                    ${hintsList.map(h => `<div class="hint-row"><strong>Q.${h.seq}:</strong> ${h.hint.replace(/</g, '&lt;')}</div>`).join('')}
+                </div>
+            ` : '';
+
+            win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${docTitle.replace(/</g, '&lt;')}</title>
+            <style>
+                @page { size: A4; margin: 14mm 14mm 16mm; }
+                body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; }
+                .doc-hdr { border-bottom: 2px solid #4f46e5; padding-bottom: 10px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+                .doc-hdr h1 { margin: 0; font-size: 18px; font-weight: 800; color: #0f172a; }
+                .doc-hdr .sub { font-size: 11px; color: #475569; font-weight: 600; }
+                .q-item { break-inside: avoid; page-break-inside: avoid; padding: 6px 0 8px; }
+                .q-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 11px; }
+                .q-num { background: #4f46e5; color: #fff; font-weight: 800; padding: 2px 9px; border-radius: 99px; font-family: monospace; }
+                .q-meta { color: #334155; font-weight: 700; }
+                .q-tag { margin-left: auto; background: #eef2ff; color: #3730a3; padding: 2px 8px; border-radius: 99px; font-weight: 800; font-size: 10px; }
+                .q-img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+                .q-note { margin-top: 8px; padding: 6px 10px; background: #f8fafc; border-left: 3px solid #4f46e5; font-size: 11px; color: #334155; border-radius: 4px; }
+                .q-sep { border: none; border-top: 1px solid #cbd5e1; margin: 12px 0; }
+                .ans-section { break-before: page; page-break-before: always; margin-top: 16px; }
+                .ans-section h2 { font-size: 15px; font-weight: 800; margin: 0 0 10px; color: #0f172a; border-bottom: 2px solid #4f46e5; padding-bottom: 6px; }
+                .ans-sub { font-size: 11px; color: #64748b; font-weight: 600; }
+                .ans-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+                .ans-table th { background: #eef2ff; color: #1e1b4b; padding: 6px 8px; border: 1px solid #cbd5e1; text-align: left; font-weight: 800; }
+                .ans-table td { padding: 5px 8px; border: 1px solid #cbd5e1; }
+                .ans-table tr:nth-child(even) td { background: #f8fafc; }
+                .td-q { font-weight: 800; font-family: monospace; color: #3730a3; width: 42px; }
+                .td-a { font-family: monospace; font-weight: 700; }
+                .hints-section { margin-top: 20px; }
+                .hints-section h3 { font-size: 13px; font-weight: 800; margin: 0 0 8px; }
+                .hint-row { font-size: 11px; margin-bottom: 5px; line-height: 1.45; }
+            </style></head><body>
+                <div class="doc-hdr">
+                    <div><h1>${docTitle.replace(/</g, '&lt;')}</h1><div class="sub">${questions.length} Questions • Exported from JEE Questions Vault</div></div>
+                    <div class="sub">${dateStr}</div>
+                </div>
+                ${qBlocksHtml}
+                ${ansTableHtml}
+                ${hintsHtml}
+                <script>window.onload = () => setTimeout(() => window.print(), 350);<\/script>
+            </body></html>`);
+            win.document.close();
+            this.closePdfExportModal();
+            return;
+        }
+
+        // Direct Crisp A4 PDF Download via jsPDF
+        const progWrap = document.getElementById('pdfExportProgressWrap');
+        const progTxt = document.getElementById('pdfExportProgressText');
+        const progPct = document.getElementById('pdfExportProgressPct');
+        const dlBtn = document.getElementById('pdfExportDownloadBtn');
+        const prBtn = document.getElementById('pdfExportPrintBtn');
+
+        if (progWrap) progWrap.classList.remove('hidden');
+        if (dlBtn) dlBtn.disabled = true;
+        if (prBtn) prBtn.disabled = true;
+
+        try {
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+            const pageW = pdf.internal.pageSize.getWidth();
+            const pageH = pdf.internal.pageSize.getHeight();
+            const marginX = 13;
+            const marginTop = 14;
+            const marginBot = 15;
+            const usableW = pageW - marginX * 2;
+            const dateStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+            // Top Editorial Banner on Page 1
+            pdf.setFillColor(241, 245, 255);
+            pdf.roundedRect(marginX, marginTop, usableW, 17, 3, 3, 'F');
+            pdf.setDrawColor(99, 102, 241);
+            pdf.setLineWidth(0.5);
+            pdf.line(marginX, marginTop + 17, pageW - marginX, marginTop + 17);
+
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(13.5);
+            pdf.setTextColor(15, 23, 42);
+            pdf.text(docTitle.slice(0, 68), marginX + 4, marginTop + 7.5);
+
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(8.5);
+            pdf.setTextColor(71, 85, 105);
+            pdf.text(`${questions.length} Questions  |  ${mappedEntries.length} Mapped Answers  |  ${dateStr}`, marginX + 4, marginTop + 13.5);
+
+            let cursorY = marginTop + 23;
+
+            for (let i = 0; i < questions.length; i++) {
+                const q = questions[i];
+                const pct = Math.max(8, Math.round(((i + 1) / questions.length) * 90));
+                if (progTxt) progTxt.textContent = `Rendering Question ${i + 1} / ${questions.length}...`;
+                if (progPct) progPct.textContent = `${pct}%`;
+                renderM3WavyProgress('pdfExportWavyBar', pct);
+
+                const imgEl = await loadImageElementAsync(q.imageDataUrl);
+                if (!imgEl) continue;
+
+                const natW = imgEl.naturalWidth || imgEl.width || 800;
+                const natH = imgEl.naturalHeight || imgEl.height || 300;
+                const ratio = natH / natW;
+
+                const headerH = 7.5;
+                const noteText = includeNotes && q.mistakeNote ? cleanPdfText(q.mistakeNote) : '';
+                const noteLines = noteText ? pdf.splitTextToSize(`Note: ${noteText}`, usableW - 6) : [];
+                const noteH = noteLines.length > 0 ? (noteLines.length * 4 + 4.5) : 0;
+
+                // Keep image width crisp (at most usableW, or natural scale capped for short narrow crops)
+                let drawW = usableW;
+                let drawH = drawW * ratio;
+                const maxSingleImgH = pageH - marginTop - marginBot - headerH - noteH - 8;
+                if (drawH > maxSingleImgH) {
+                    const shrink = maxSingleImgH / drawH;
+                    drawH = maxSingleImgH;
+                    drawW = drawW * shrink;
+                }
+
+                const totalBlockH = headerH + drawH + noteH + 6;
+                if (cursorY + totalBlockH > pageH - marginBot && cursorY > marginTop + 12) {
+                    pdf.addPage();
+                    cursorY = marginTop;
+                }
+
+                // Question Metadata Header Pill
+                pdf.setFillColor(79, 70, 229);
+                pdf.roundedRect(marginX, cursorY, 13.5, 5.4, 2, 2, 'F');
+                pdf.setFont('helvetica', 'bold');
+                pdf.setFontSize(8.2);
+                pdf.setTextColor(255, 255, 255);
+                pdf.text(`Q.${i + 1}`, marginX + 6.75, cursorY + 3.8, { align: 'center' });
+
+                pdf.setTextColor(30, 41, 59);
+                pdf.setFont('helvetica', 'bold');
+                pdf.setFontSize(8.5);
+                const metaLine = `${q.subject}  •  ${q.chapter}${q.paperName ? `  (${q.paperName} #${q.questionNumber})` : ''}`;
+                pdf.text(metaLine.slice(0, 88), marginX + 16, cursorY + 3.9);
+
+                if (q.noteTag) {
+                    const tagW = Math.min(26, pdf.getTextWidth(q.noteTag) + 5);
+                    pdf.setFillColor(238, 242, 255);
+                    pdf.roundedRect(pageW - marginX - tagW, cursorY, tagW, 5.2, 2, 2, 'F');
+                    pdf.setTextColor(55, 48, 163);
+                    pdf.setFontSize(7.5);
+                    pdf.text(q.noteTag, pageW - marginX - tagW / 2, cursorY + 3.6, { align: 'center' });
+                }
+
+                cursorY += headerH;
+
+                // Question Image centered horizontally
+                const imgX = marginX + (usableW - drawW) / 2;
+                const fmt = String(q.imageDataUrl).startsWith('data:image/png') ? 'PNG' : 'JPEG';
+                pdf.addImage(q.imageDataUrl, fmt, imgX, cursorY, drawW, drawH, undefined, 'FAST');
+                cursorY += drawH + 2;
+
+                // Optional Personal Mistake Note box
+                if (noteLines.length > 0) {
+                    pdf.setFillColor(248, 250, 252);
+                    pdf.roundedRect(marginX, cursorY, usableW, noteH, 1.5, 1.5, 'F');
+                    pdf.setFillColor(79, 70, 229);
+                    pdf.rect(marginX, cursorY, 1.2, noteH, 'F');
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(8);
+                    pdf.setTextColor(51, 65, 85);
+                    pdf.text(noteLines, marginX + 3.5, cursorY + 4.2);
+                    cursorY += noteH + 2;
+                }
+
+                // Clean Horizontal Separating Line between consecutive questions
+                if (i < questions.length - 1) {
+                    const sepY = cursorY + 2;
+                    if (sepY < pageH - marginBot - 4) {
+                        pdf.setDrawColor(203, 213, 225);
+                        pdf.setLineWidth(0.32);
+                        pdf.line(marginX, sepY, pageW - marginX, sepY);
+                    }
+                    cursorY += 6;
+                }
+            }
+
+            // Dedicated Answer Key Table at End (STRICTLY Mapped Questions Only!)
+            if (includeAnsKey && mappedEntries.length > 0) {
+                if (progTxt) progTxt.textContent = `Building Answer Key Table (${mappedEntries.length} mapped)...`;
+                if (progPct) progPct.textContent = '95%';
+                renderM3WavyProgress('pdfExportWavyBar', 95);
+
+                if (cursorY > pageH - 68) {
+                    pdf.addPage();
+                    cursorY = marginTop;
+                } else {
+                    cursorY += 8;
+                }
+
+                pdf.setFont('helvetica', 'bold');
+                pdf.setFontSize(12);
+                pdf.setTextColor(15, 23, 42);
+                pdf.text(`Answer Key  (${mappedEntries.length} Mapped Questions)`, marginX, cursorY + 4);
+                pdf.setDrawColor(79, 70, 229);
+                pdf.setLineWidth(0.5);
+                pdf.line(marginX, cursorY + 6.5, pageW - marginX, cursorY + 6.5);
+                cursorY += 10;
+
+                const numCols = mappedEntries.length >= 12 ? 4 : (mappedEntries.length >= 6 ? 3 : Math.max(1, Math.min(2, mappedEntries.length)));
+                const colW = usableW / numCols;
+                const qCellW = 14;
+                const aCellW = colW - qCellW;
+                const rowH = 7;
+
+                const drawTableHeader = (yPos) => {
+                    pdf.setFillColor(238, 242, 255);
+                    pdf.setDrawColor(199, 210, 254);
+                    pdf.setLineWidth(0.25);
+                    pdf.rect(marginX, yPos, usableW, rowH, 'FD');
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(8.2);
+                    pdf.setTextColor(30, 27, 75);
+                    for (let c = 0; c < numCols; c++) {
+                        const x0 = marginX + c * colW;
+                        pdf.text('Q.#', x0 + 2.5, yPos + 4.7);
+                        pdf.text('Answer', x0 + qCellW + 2.5, yPos + 4.7);
+                        if (c > 0) pdf.line(x0, yPos, x0, yPos + rowH);
+                    }
+                };
+
+                drawTableHeader(cursorY);
+                cursorY += rowH;
+
+                const numRows = Math.ceil(mappedEntries.length / numCols);
+                for (let r = 0; r < numRows; r++) {
+                    if (cursorY + rowH > pageH - marginBot) {
+                        pdf.addPage();
+                        cursorY = marginTop;
+                        drawTableHeader(cursorY);
+                        cursorY += rowH;
+                    }
+                    if (r % 2 === 1) {
+                        pdf.setFillColor(248, 250, 252);
+                        pdf.rect(marginX, cursorY, usableW, rowH, 'F');
+                    }
+                    pdf.setDrawColor(203, 213, 225);
+                    pdf.setLineWidth(0.22);
+                    pdf.rect(marginX, cursorY, usableW, rowH, 'S');
+
+                    for (let c = 0; c < numCols; c++) {
+                        const x0 = marginX + c * colW;
+                        const entry = mappedEntries[r + c * numRows];
+                        if (c > 0) pdf.line(x0, cursorY, x0, cursorY + rowH);
+                        pdf.line(x0 + qCellW, cursorY, x0 + qCellW, cursorY + rowH);
+                        if (entry) {
+                            pdf.setFont('helvetica', 'bold');
+                            pdf.setFontSize(8.2);
+                            pdf.setTextColor(55, 48, 163);
+                            pdf.text(`Q.${entry.seq}`, x0 + 2.2, cursorY + 4.7);
+
+                            pdf.setFont('helvetica', 'normal');
+                            pdf.setFontSize(8.2);
+                            pdf.setTextColor(15, 23, 42);
+                            const maxAnsChars = Math.max(8, Math.floor(aCellW / 1.9));
+                            const ansTxt = entry.ans.length > maxAnsChars ? `${entry.ans.slice(0, maxAnsChars - 1)}…` : entry.ans;
+                            pdf.text(ansTxt, x0 + qCellW + 2.2, cursorY + 4.7);
+                        }
+                    }
+                    cursorY += rowH;
+                }
+            }
+
+            // Optional 1-Line Hints Appendix
+            if (includeHints) {
+                const hintsList = questions
+                    .map((q, idx) => (q.hint && String(q.hint).trim().length > 2) ? { seq: idx + 1, text: cleanPdfText(q.hint) } : null)
+                    .filter(Boolean);
+                if (hintsList.length > 0) {
+                    if (cursorY > pageH - 42) {
+                        pdf.addPage();
+                        cursorY = marginTop;
+                    } else {
+                        cursorY += 10;
+                    }
+                    pdf.setFont('helvetica', 'bold');
+                    pdf.setFontSize(11);
+                    pdf.setTextColor(15, 23, 42);
+                    pdf.text('1-Line Hints Appendix', marginX, cursorY + 3.5);
+                    cursorY += 8;
+
+                    pdf.setFont('helvetica', 'normal');
+                    pdf.setFontSize(8.3);
+                    pdf.setTextColor(51, 65, 85);
+                    for (const hItem of hintsList) {
+                        const wrapped = pdf.splitTextToSize(`Q.${hItem.seq}: ${hItem.text}`, usableW);
+                        const hBlock = wrapped.length * 4 + 2;
+                        if (cursorY + hBlock > pageH - marginBot) {
+                            pdf.addPage();
+                            cursorY = marginTop;
+                        }
+                        pdf.text(wrapped, marginX, cursorY + 3);
+                        cursorY += hBlock;
+                    }
+                }
+            }
+
+            // Page Numbers Footer on Every Page
+            const totalPages = pdf.getNumberOfPages();
+            for (let p = 1; p <= totalPages; p++) {
+                pdf.setPage(p);
+                pdf.setDrawColor(226, 232, 240);
+                pdf.setLineWidth(0.25);
+                pdf.line(marginX, pageH - 10.5, pageW - marginX, pageH - 10.5);
+                pdf.setFont('helvetica', 'normal');
+                pdf.setFontSize(7.5);
+                pdf.setTextColor(100, 116, 139);
+                pdf.text('JEE Questions Vault • Revision Sheet', marginX, pageH - 6.5);
+                pdf.text(`Page ${p} of ${totalPages}`, pageW - marginX, pageH - 6.5, { align: 'right' });
+            }
+
+            const safeName = docTitle.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 55) || 'JEE_Revision_Sheet';
+            pdf.save(`${safeName}.pdf`);
+            toast(`Downloaded "${safeName}.pdf" (${questions.length} questions)!`, 'success');
+            this.closePdfExportModal();
+            if (state.pdfExportScope === 'SELECTED') this.exitMultiSelectMode();
+        } catch (err) {
+            console.error('PDF export error:', err);
+            toast(`PDF export failed: ${err.message}`, 'warn');
+        } finally {
+            if (dlBtn) dlBtn.disabled = false;
+            if (prBtn) prBtn.disabled = false;
+            if (progWrap) progWrap.classList.add('hidden');
+        }
+    },
+
+    // =========================================================================
+    // v7.0 FEATURE #8: TIMED PRACTICE TEST / JEE CBT SIMULATOR
+    // =========================================================================
+    getCbtPoolList() {
+        const src = state.cbtConfig?.source || 'CURRENT';
+        if (src === 'CURRENT') return getFiltered();
+        if (src === 'UNSOLVED') return state.questions.filter(q => !q.solved);
+        if (src === 'STARRED') return state.questions.filter(q => q.starred);
+        if (src === 'MISTAKES') return state.questions.filter(q => q.noteTag === 'Trap' || q.noteTag === 'Redo');
+        return [...state.questions];
+    },
+    openCbtSetupModal() {
+        closeCustomDropdown();
+        if (state.questions.length === 0) return toast('Add some questions to your vault first!', 'warn');
+        this.syncCbtSetupUI();
+        animateModalOpen('cbtSetupModal');
+    },
+    closeCbtSetupModal() {
+        animateModalClose('cbtSetupModal');
+    },
+    setCbtConfig(key, val) {
+        state.cbtConfig[key] = val;
+        this.syncCbtSetupUI();
+    },
+    stepCbtNumber(field, delta) {
+        const inp = document.getElementById(field === 'count' ? 'cbtCountInput' : 'cbtMinutesInput');
+        if (!inp) return;
+        const min = Number(inp.min) || 1, max = Number(inp.max) || 180;
+        const next = Math.max(min, Math.min(max, (Number(inp.value) || 10) + delta));
+        inp.value = String(next);
+        state.cbtConfig[field] = next;
+        this.syncCbtSetupUI();
+    },
+    syncCbtSetupUI() {
+        document.querySelectorAll('#cbtSourceChips [data-cbt-src]').forEach(btn => {
+            btn.classList.toggle('selected', btn.getAttribute('data-cbt-src') === state.cbtConfig.source);
+        });
+        const pool = this.getCbtPoolList();
+        const cntInp = document.getElementById('cbtCountInput');
+        const minInp = document.getElementById('cbtMinutesInput');
+        if (cntInp) state.cbtConfig.count = Math.max(1, Math.min(Math.max(1, pool.length), Number(cntInp.value) || 10));
+        if (minInp) state.cbtConfig.minutes = Math.max(5, Math.min(180, Number(minInp.value) || 30));
+
+        const hint = document.getElementById('cbtAvailablePoolHint');
+        if (hint) hint.textContent = `${pool.length} matching question${pool.length === 1 ? '' : 's'} available`;
+        const startBtn = document.getElementById('cbtStartBtn');
+        if (startBtn) startBtn.disabled = pool.length === 0;
+    },
+    startCbtExam() {
+        const pool = [...this.getCbtPoolList()];
+        if (pool.length === 0) return toast('No matching questions for CBT test.', 'warn');
+        const shuffle = Boolean(document.getElementById('cbtShuffleChk')?.checked);
+        if (shuffle) {
+            for (let i = pool.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+        }
+        const count = Math.min(pool.length, Math.max(1, Number(document.getElementById('cbtCountInput')?.value) || 10));
+        const minutes = Math.max(5, Number(document.getElementById('cbtMinutesInput')?.value) || 30);
+        const picked = pool.slice(0, count);
+
+        state.cbtSession = {
+            questions: picked,
+            currentIdx: 0,
+            remainingSec: minutes * 60,
+            totalSec: minutes * 60,
+            submitted: false,
+            timerId: null,
+            // Per-index state: { visited, options: [], numeric: '', markedReview: false, elapsedSec: 0 }
+            responses: picked.map(() => ({ visited: false, options: [], numeric: '', markedReview: false, elapsedSec: 0 }))
+        };
+        state.cbtSession.responses[0].visited = true;
+
+        this.closeCbtSetupModal();
+        document.getElementById('cbtExamStage')?.classList.remove('hidden');
+        document.getElementById('cbtSummaryStage')?.classList.add('hidden');
+        document.getElementById('cbtSubmitTopBtn')?.classList.remove('hidden');
+        const modal = document.getElementById('cbtExamModal');
+        modal?.classList.remove('hidden');
+        modal?.classList.add('flex');
+
+        this.cbtRenderCurrent();
+        clearInterval(state.cbtSession.timerId);
+        state.cbtSession.timerId = setInterval(() => {
+            const s = state.cbtSession;
+            if (!s || s.submitted) return;
+            s.remainingSec = Math.max(0, s.remainingSec - 1);
+            s.responses[s.currentIdx].elapsedSec += 1;
+            const cdEl = document.getElementById('cbtCountdownText');
+            const qtEl = document.getElementById('cbtQTimerText');
+            const cdPill = document.getElementById('cbtCountdownPill');
+            if (cdEl) cdEl.textContent = formatTimeSeconds(s.remainingSec);
+            if (qtEl) qtEl.textContent = formatTimeSeconds(s.responses[s.currentIdx].elapsedSec);
+            if (cdPill) {
+                cdPill.className = `h-9 px-3.5 rounded-full font-mono text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                    s.remainingSec <= 60 ? 'm3-badge-error' : (s.remainingSec <= 300 ? 'm3-badge-warn' : 'm3-primary-pill')
+                }`;
+            }
+            if (s.remainingSec <= 0) {
+                toast('Time is up! Auto-submitting your CBT Test...', 'warn');
+                this.submitCbtExam();
+            }
+        }, 1000);
+    },
+    cbtGetResponseStr(resp) {
+        if (!resp) return '';
+        if (resp.numeric && resp.numeric.trim()) return resp.numeric.trim();
+        if (resp.options && resp.options.length > 0) return [...resp.options].sort().join(', ');
+        return '';
+    },
+    cbtRenderCurrent() {
+        const s = state.cbtSession;
+        if (!s) return;
+        const q = s.questions[s.currentIdx];
+        const resp = s.responses[s.currentIdx];
+        resp.visited = true;
+
+        document.getElementById('cbtExamSubMeta').textContent = `Question ${s.currentIdx + 1} of ${s.questions.length}`;
+        document.getElementById('cbtCurrBadge').textContent = `Q.${s.currentIdx + 1} (Vault #${q.questionNumber})`;
+        document.getElementById('cbtCurrSubjChap').textContent = `${q.subject} • ${q.chapter}`;
+        document.getElementById('cbtQTimerText').textContent = formatTimeSeconds(resp.elapsedSec);
+        document.getElementById('cbtCountdownText').textContent = formatTimeSeconds(s.remainingSec);
+        document.getElementById('cbtQuestionImg').src = q.imageDataUrl;
+
+        document.querySelectorAll('.cbt-opt-btn').forEach(btn => {
+            const opt = btn.getAttribute('data-cbt-opt');
+            btn.classList.toggle('is-selected', resp.options.includes(opt));
+        });
+        const numInp = document.getElementById('cbtNumericInput');
+        if (numInp) numInp.value = resp.numeric || '';
+
+        const prevBtn = document.getElementById('cbtPrevBtn');
+        const nextBtn = document.getElementById('cbtSaveNextBtn');
+        if (prevBtn) prevBtn.disabled = s.currentIdx <= 0;
+        if (nextBtn) nextBtn.querySelector('span').textContent = s.currentIdx >= s.questions.length - 1 ? 'Save' : 'Save & Next';
+
+        // Update JEE Palette & Legends
+        let cntAns = 0, cntNotAns = 0, cntRev = 0, cntUnvis = 0;
+        const palGrid = document.getElementById('cbtPaletteGrid');
+        if (palGrid) {
+            palGrid.innerHTML = s.responses.map((r, idx) => {
+                const hasAns = Boolean(this.cbtGetResponseStr(r));
+                let cls = '';
+                if (!r.visited) { cntUnvis++; }
+                else if (hasAns && r.markedReview) { cls = 'st-ans-review'; cntRev++; cntAns++; }
+                else if (r.markedReview) { cls = 'st-review'; cntRev++; }
+                else if (hasAns) { cls = 'st-answered'; cntAns++; }
+                else { cls = 'st-not-answered'; cntNotAns++; }
+                return `<button type="button" onclick="window.app.cbtJumpTo(${idx})" class="cbt-pal-btn ${cls} ${idx === s.currentIdx ? 'is-curr' : ''}">${idx + 1}</button>`;
+            }).join('');
+        }
+        document.getElementById('cbtLegendAns').textContent = cntAns;
+        document.getElementById('cbtLegendNotAns').textContent = cntNotAns;
+        document.getElementById('cbtLegendRev').textContent = cntRev;
+        document.getElementById('cbtLegendUnvis').textContent = cntUnvis;
+    },
+    cbtToggleOption(opt) {
+        const s = state.cbtSession;
+        if (!s || s.submitted) return;
+        const r = s.responses[s.currentIdx];
+        r.numeric = '';
+        if (r.options.includes(opt)) r.options = r.options.filter(o => o !== opt);
+        else r.options.push(opt);
+        this.cbtRenderCurrent();
+    },
+    cbtSetNumericResponse(val) {
+        const s = state.cbtSession;
+        if (!s || s.submitted) return;
+        const r = s.responses[s.currentIdx];
+        r.numeric = String(val || '');
+        if (r.numeric.trim()) r.options = [];
+        // Update option buttons & palette softly without stealing input focus
+        document.querySelectorAll('.cbt-opt-btn').forEach(b => b.classList.remove('is-selected'));
+    },
+    cbtClearResponse() {
+        const s = state.cbtSession;
+        if (!s || s.submitted) return;
+        const r = s.responses[s.currentIdx];
+        r.options = [];
+        r.numeric = '';
+        r.markedReview = false;
+        this.cbtRenderCurrent();
+    },
+    cbtNavigate(dir) {
+        const s = state.cbtSession;
+        if (!s) return;
+        const next = s.currentIdx + dir;
+        if (next >= 0 && next < s.questions.length) {
+            s.currentIdx = next;
+            this.cbtRenderCurrent();
+        }
+    },
+    cbtJumpTo(idx) {
+        const s = state.cbtSession;
+        if (!s || idx < 0 || idx >= s.questions.length) return;
+        s.currentIdx = idx;
+        this.cbtRenderCurrent();
+    },
+    cbtSaveAndNext() {
+        const s = state.cbtSession;
+        if (!s) return;
+        s.responses[s.currentIdx].markedReview = false;
+        if (s.currentIdx < s.questions.length - 1) {
+            s.currentIdx++;
+        }
+        this.cbtRenderCurrent();
+    },
+    cbtMarkReviewAndNext() {
+        const s = state.cbtSession;
+        if (!s) return;
+        s.responses[s.currentIdx].markedReview = true;
+        if (s.currentIdx < s.questions.length - 1) {
+            s.currentIdx++;
+        }
+        this.cbtRenderCurrent();
+    },
+    openCbtRoughBoard() {
+        const s = state.cbtSession;
+        if (!s) return;
+        const q = s.questions[s.currentIdx];
+        if (!q) return;
+        this.openScratchpad(q.id, false);
+    },
+    normalizeAnswerForCompare(raw) {
+        const s = String(raw || '').trim().toUpperCase();
+        if (!s || s === 'NOT SOLVED YET') return '';
+        // Extract letter choices like "(A, C)" or "(B)" -> "AC" or "B"
+        const optOnly = s.replace(/[\(\)\[\]\s,;]/g, '');
+        if (/^[A-D]+$/.test(optOnly)) return optOnly.split('').sort().join('');
+        // Numeric comparison
+        const num = Number(s);
+        if (!Number.isNaN(num) && /^-?\d+(\.\d+)?$/.test(s)) return String(num);
+        return s.replace(/\s+/g, '');
+    },
+    submitCbtExam() {
+        const s = state.cbtSession;
+        if (!s || s.submitted) return;
+        s.submitted = true;
+        clearInterval(s.timerId);
+
+        let correct = 0, wrong = 0, unattempted = 0, unmapped = 0;
+        const correctIds = [], wrongIds = [];
+        const rows = s.questions.map((q, idx) => {
+            const resp = s.responses[idx];
+            // Persist elapsed solve time back into the question vault!
+            const liveQ = state.questions.find(item => item.id === q.id);
+            if (liveQ && resp.elapsedSec > 0) {
+                liveQ.timeSpent = (Number(liveQ.timeSpent) || 0) + resp.elapsedSec;
+            }
+            const userAns = this.cbtGetResponseStr(resp);
+            const normUser = this.normalizeAnswerForCompare(userAns);
+            const normKey = this.normalizeAnswerForCompare(q.answerKey);
+
+            let verdict = 'UNATTEMPTED';
+            if (!normUser) {
+                unattempted++;
+            } else if (!normKey) {
+                verdict = 'UNMAPPED';
+                unmapped++;
+            } else if (normUser === normKey) {
+                verdict = 'CORRECT';
+                correct++;
+                correctIds.push(q.id);
+            } else {
+                verdict = 'WRONG';
+                wrong++;
+                wrongIds.push(q.id);
+            }
+            return { idx: idx + 1, q, userAns: userAns || '—', actualAns: (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : 'Unmapped', verdict, sec: resp.elapsedSec };
+        });
+
+        s.correctIds = correctIds;
+        s.wrongIds = wrongIds;
+        const score = correct * 4 - wrong;
+        const maxScore = (correct + wrong + unattempted) * 4;
+        const gradedTotal = correct + wrong;
+        const accuracy = gradedTotal > 0 ? Math.round((correct / gradedTotal) * 100) : 0;
+        const timeUsed = s.totalSec - s.remainingSec;
+
+        document.getElementById('cbtExamStage')?.classList.add('hidden');
+        document.getElementById('cbtSubmitTopBtn')?.classList.add('hidden');
+        const sumEl = document.getElementById('cbtSummaryStage');
+        if (sumEl) {
+            sumEl.classList.remove('hidden');
+            sumEl.innerHTML = `
+                <div class="max-w-4xl mx-auto space-y-5">
+                    <div class="p-5 rounded-[28px] m3-surface-container flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                            <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">CBT Exam Complete</div>
+                            <h2 class="m3-display-small-emp mt-0.5" style="color: var(--md-sys-color-primary);">Score: ${score} <span class="text-base font-mono m3-text-muted">/ ${maxScore}</span></h2>
+                            <p class="text-xs m3-text-muted font-mono mt-1">Accuracy: ${accuracy}% • Time Used: ${formatTimeSeconds(timeUsed)} • Correct: ${correct} • Wrong: ${wrong} • Unattempted: ${unattempted}${unmapped ? ` • Unmapped: ${unmapped}` : ''}</p>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            ${correctIds.length > 0 ? `<button type="button" onclick="window.app.cbtApplyCorrectAsSolved()" class="h-10 px-4 m3-btn-filled text-xs flex items-center gap-1.5"><i class="ph-bold ph-check-circle"></i><span>Mark ${correctIds.length} Correct Solved</span></button>` : ''}
+                            ${wrongIds.length > 0 ? `<button type="button" onclick="window.app.cbtTagWrongQuestions()" class="h-10 px-4 m3-btn-error-tonal text-xs flex items-center gap-1.5"><i class="ph-bold ph-tag"></i><span>Tag ${wrongIds.length} Wrong as Redo</span></button>` : ''}
+                            <button type="button" onclick="window.app.exitCbtExam()" class="h-10 px-5 m3-btn-tonal text-xs">Back to Vault</button>
+                        </div>
+                    </div>
+
+                    <div class="m3-group-list">
+                        ${rows.map(r => {
+                            const pillCls = r.verdict === 'CORRECT' ? 'm3-badge-success' : (r.verdict === 'WRONG' ? 'm3-badge-error' : (r.verdict === 'UNMAPPED' ? 'm3-badge-warn' : 'm3-surface-highest'));
+                            return `
+                                <div class="p-3.5 m3-group-item flex flex-wrap items-center justify-between gap-3 text-xs">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <span class="px-2.5 py-0.5 rounded-full font-mono font-extrabold text-[11px] ${pillCls}">Q.${r.idx} • ${r.verdict}</span>
+                                        <span class="font-bold truncate">${r.q.subject} • ${r.q.chapter}</span>
+                                    </div>
+                                    <div class="flex items-center gap-3 font-mono text-[11px] shrink-0">
+                                        <span>You: <strong>${r.userAns}</strong></span>
+                                        <span>Key: <strong style="color: var(--md-sys-color-primary);">${r.actualAns}</strong></span>
+                                        <span class="m3-text-muted">${formatTimeSeconds(r.sec)}</span>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
+        }
+        scheduleCloudAutoSync(true);
+    },
+    cbtApplyCorrectAsSolved() {
+        const ids = state.cbtSession?.correctIds || [];
+        if (ids.length === 0) return;
+        const set = new Set(ids);
+        state.questions.forEach(q => { if (set.has(q.id)) q.solved = true; });
+        scheduleCloudAutoSync();
+        toast(`Marked ${ids.length} correct questions as Solved ✓`, 'success');
+    },
+    cbtTagWrongQuestions() {
+        const ids = state.cbtSession?.wrongIds || [];
+        if (ids.length === 0) return;
+        const set = new Set(ids);
+        state.questions.forEach(q => { if (set.has(q.id)) { q.noteTag = 'Redo'; q.starred = true; } });
+        scheduleCloudAutoSync();
+        toast(`Tagged & starred ${ids.length} wrong questions as "Redo" ✓`, 'success');
+    },
+    exitCbtExam() {
+        if (state.cbtSession?.timerId) clearInterval(state.cbtSession.timerId);
+        state.cbtSession = null;
+        const modal = document.getElementById('cbtExamModal');
+        modal?.classList.add('hidden');
+        modal?.classList.remove('flex');
+        renderAll();
     }
 };
 window.addEventListener('paste', (e) => {
@@ -9792,10 +11377,52 @@ window.addEventListener('keydown', (e) => {
     const tag = (e.target?.tagName || '').toUpperCase();
     const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable;
 
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const isCmdOpen = !document.getElementById('commandPaletteModal')?.classList.contains('hidden');
+        if (isCmdOpen) window.app.closeCommandPalette();
+        else window.app.openCommandPalette();
+        return;
+    }
+
+    const isCmdPaletteOpen = !document.getElementById('commandPaletteModal')?.classList.contains('hidden');
+    if (isCmdPaletteOpen) {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            window.app.closeCommandPalette();
+            return;
+        }
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (state.cmdPaletteResults.length > 0) {
+                state.cmdPaletteActiveIdx = (state.cmdPaletteActiveIdx + 1) % state.cmdPaletteResults.length;
+                window.app.renderCommandPaletteList();
+            }
+            return;
+        }
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (state.cmdPaletteResults.length > 0) {
+                state.cmdPaletteActiveIdx = (state.cmdPaletteActiveIdx - 1 + state.cmdPaletteResults.length) % state.cmdPaletteResults.length;
+                window.app.renderCommandPaletteList();
+            }
+            return;
+        }
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            window.app.executeCommandItem(state.cmdPaletteActiveIdx);
+            return;
+        }
+        return;
+    }
+
     if (e.key === 'Escape') {
         window.app.closeCustomDropdown();
         window.app.closeCustomColorPicker(false);
         window.app.closeClearConfirmModal();
+        window.app.closeAnalyticsModal();
+        window.app.closePdfExportModal();
+        window.app.closeCbtSetupModal();
         window.app.toggleFabMenu(false);
         window.app.closeSolverModal();
         window.app.toggleFormulaDrawer(false);
@@ -9803,6 +11430,7 @@ window.addEventListener('keydown', (e) => {
         window.app.closeSettingsModal();
         if (!state.isExtracting) window.app.closeUploadModal();
         window.app.closeSplitModal();
+        if (state.multiSelectMode) window.app.exitMultiSelectMode();
         return;
     }
 
@@ -9869,6 +11497,16 @@ window.addEventListener('keydown', (e) => {
         if (isScratchpadOpen && k === 'a') {
             e.preventDefault();
             window.app.togglePadAnswer();
+            return;
+        }
+        if (isScratchpadOpen && k === 'n') {
+            e.preventDefault();
+            window.app.toggleWbMistakeNote();
+            return;
+        }
+        if (isScratchpadOpen && k === 'p') {
+            e.preventDefault();
+            window.app.toggleWbPinQuestion();
             return;
         }
     }
@@ -9976,6 +11614,120 @@ function initTopBarOffsetObserver() {
     }
 }
 
+
+function initFeedCardSwipeAndLongPress() {
+    const feed = document.getElementById('mainFeedContainer');
+    if (!feed || feed._v7GesturesBound) return;
+    feed._v7GesturesBound = true;
+
+    let longPressTimer = null;
+    let activeWrap = null;
+    let activeCard = null;
+    let cardId = null;
+    let startX = 0, startY = 0, curDX = 0;
+    let swipeLocked = null;
+
+    const resetSwipe = () => {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+        if (activeCard) {
+            activeCard.style.transition = 'transform 260ms var(--md-sys-motion-spatial-fast)';
+            activeCard.style.transform = '';
+            const cRef = activeCard;
+            setTimeout(() => { cRef.style.transition = ''; }, 270);
+        }
+        if (activeWrap) {
+            activeWrap.classList.remove('swiping-right', 'swiping-left');
+        }
+        activeWrap = null;
+        activeCard = null;
+        cardId = null;
+        curDX = 0;
+        swipeLocked = null;
+    };
+
+    feed.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button, input, a')) return;
+        const wrap = e.target.closest('.m3-card-swipe-wrap');
+        if (!wrap) return;
+        const id = Number(wrap.getAttribute('data-swipe-card-id'));
+        if (!id) return;
+
+        // Long-press (480ms) enters Multi-Select Mode on that card
+        if (!state.multiSelectMode) {
+            clearTimeout(longPressTimer);
+            longPressTimer = setTimeout(() => {
+                longPressTimer = null;
+                if (Math.abs(curDX) < 10) {
+                    if (navigator.vibrate) try { navigator.vibrate(18); } catch (_) {}
+                    window.app.toggleSelectQuestion(id);
+                }
+            }, 480);
+        }
+
+        if (e.pointerType !== 'touch' || state.multiSelectMode) return;
+        activeWrap = wrap;
+        activeCard = wrap.querySelector('.m3-card');
+        cardId = id;
+        startX = e.clientX;
+        startY = e.clientY;
+        curDX = 0;
+        swipeLocked = null;
+    }, { passive: true });
+
+    feed.addEventListener('pointermove', (e) => {
+        if (!activeCard) {
+            if (longPressTimer && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
+                clearTimeout(longPressTimer);
+                longPressTimer = null;
+            }
+            return;
+        }
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.hypot(dx, dy) > 10) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+        }
+        if (!swipeLocked) {
+            if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+                swipeLocked = 'Y';
+                resetSwipe();
+                return;
+            }
+            if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+                swipeLocked = 'X';
+                activeCard.style.transition = 'none';
+            }
+        }
+        if (swipeLocked === 'X') {
+            curDX = Math.max(-110, Math.min(110, dx * 0.72));
+            activeCard.style.transform = `translate3d(${curDX.toFixed(1)}px, 0, 0)`;
+            activeWrap.classList.toggle('swiping-right', curDX > 22);
+            activeWrap.classList.toggle('swiping-left', curDX < -22);
+        }
+    }, { passive: true });
+
+    const onUp = () => {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+        if (!activeCard) return;
+        const triggeredId = cardId;
+        const finalDX = curDX;
+        resetSwipe();
+        if (finalDX >= 64 && triggeredId) {
+            window.app.toggleQBool(triggeredId, 'solved');
+            toast('Toggled Solved ✓', 'success');
+        } else if (finalDX <= -64 && triggeredId) {
+            window.app.toggleQBool(triggeredId, 'starred');
+            toast('Toggled Star ★', 'info');
+        }
+    };
+
+    feed.addEventListener('pointerup', onUp, { passive: true });
+    feed.addEventListener('pointercancel', resetSwipe, { passive: true });
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
     initM3ExpressiveShapes();
     initTopBarOffsetObserver();
@@ -9985,6 +11737,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     initSwipeableStatusSegmentedBar();
     initPopupSwipeNavigation();
     initWhiteboardThreeFingerSwipe();
+    initFeedCardSwipeAndLongPress();
     applyDarkPaperMode(localStorage.getItem('jee_dark_paper_mode') === 'true', false);
     applyMaterialThemeFromSeed(
         localStorage.getItem('jee_m3_seed_color') || '#4f46e5',
