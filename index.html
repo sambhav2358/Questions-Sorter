@@ -14,7 +14,8 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=7.2">
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+    <link rel="stylesheet" href="./styles.css?v=8.0">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -312,6 +313,10 @@
     <div id="fabMenuBackdrop" onclick="window.app.toggleFabMenu(false)" class="fixed inset-0 m3-scrim backdrop-blur-[2px] z-[35] hidden"></div>
     <div id="m3FabHost" class="m3-fab-host">
         <div class="m3-fab-menu-list" role="menu" aria-label="Quick Actions">
+            <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openBulkAnswerKeyModal();" class="m3-fab-menu-item">
+                <i class="ph-bold ph-key text-lg"></i>
+                <span>Bulk Answer Key</span>
+            </button>
             <button type="button" onclick="window.app.toggleFabMenu(false); window.app.openCbtSetupModal();" class="m3-fab-menu-item">
                 <i class="ph-bold ph-exam text-lg"></i>
                 <span>JEE CBT Practice Test</span>
@@ -455,9 +460,14 @@
                     </div>
                     <h3 id="settingsHeaderTitle" class="m3-headline-small-emp truncate">Settings</h3>
                 </div>
-                <button type="button" onclick="window.app.closeSettingsModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0" title="Close Settings">
-                    <i class="ph-bold ph-x text-sm"></i>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="window.app.closeSettingsModal(); window.app.openShortcutsModal();" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0" title="Keyboard Shortcuts (?)">
+                        <i class="ph-bold ph-keyboard text-sm"></i>
+                    </button>
+                    <button type="button" onclick="window.app.closeSettingsModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0" title="Close Settings">
+                        <i class="ph-bold ph-x text-sm"></i>
+                    </button>
+                </div>
             </div>
 
             <div class="p-4 overflow-y-auto overflow-x-hidden flex-1 min-h-0 settings-pages-stage m3-surface-low">
@@ -680,6 +690,21 @@
                                     <input type="file" accept=".json,application/json" class="hidden" onchange="window.app.importBackupJson(event)">
                                 </label>
                             </div>
+                        </div>
+
+                        <div class="p-4 m3-group-item space-y-2.5">
+                            <span class="block m3-label-medium-emp uppercase m3-text-muted">Papers &amp; Offline Answer Keys</span>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button type="button" onclick="window.app.closeSettingsModal(); window.app.openPaperManagerModal();" class="h-10 px-3 m3-btn-tonal text-xs flex items-center justify-center gap-1.5">
+                                    <i class="ph-bold ph-files text-sm"></i>
+                                    <span>Manage Papers</span>
+                                </button>
+                                <button type="button" onclick="window.app.closeSettingsModal(); window.app.openBulkAnswerKeyModal();" class="h-10 px-3 m3-btn-filled text-xs flex items-center justify-center gap-1.5">
+                                    <i class="ph-bold ph-key text-sm"></i>
+                                    <span>Bulk Answer Key</span>
+                                </button>
+                            </div>
+                            <p id="idbCacheStatusInfo" class="text-[10.5px] m3-text-muted font-mono">Offline IndexedDB Cache: Ready</p>
                         </div>
 
                         <div class="p-4 m3-group-item space-y-2">
@@ -908,6 +933,10 @@
                                 <label class="px-4 py-3 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
                                     <span class="m3-label-large-emp" style="color: var(--md-sys-color-success)">Review Borders &amp; Chapters Before Saving</span>
                                     <input type="checkbox" id="pdfReviewAfterExtractChk" checked class="m3-switch m3-switch-sm">
+                                </label>
+                                <label class="px-4 py-3 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
+                                    <span class="text-xs font-bold" style="color: var(--md-sys-color-primary)">Auto-Parse Answer Key Pages from PDF (Offline)</span>
+                                    <input type="checkbox" id="pdfAutoParseAnswerKeyChk" checked class="m3-switch m3-switch-sm">
                                 </label>
                                 <label class="px-4 py-3 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
                                     <span class="text-xs font-bold">Manual Crop Per Page (Interactive Separator Lines)</span>
@@ -1525,10 +1554,16 @@
                     <span id="padAnsText" class="font-extrabold font-mono">Not generated yet.</span>
                 </div>
             </div>
-            <button type="button" id="padSolveNowBtn" onclick="window.app.solveActivePadQuestionNow()" class="h-8 px-3.5 m3-btn-filled text-[11px] flex items-center gap-1.5 shrink-0">
-                <i class="ph-bold ph-sparkle"></i>
-                <span id="padSolveNowBtnLabel">Generate with Gemini 3.8</span>
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="window.app.openQuickEditQuestionModal(window.app.getActivePadId())" class="h-8 px-3 m3-btn-tonal text-[11px] font-extrabold flex items-center gap-1 shrink-0" title="Manually Edit Answer Key, Hint &amp; Q.#">
+                    <i class="ph-bold ph-pencil-simple text-xs"></i>
+                    <span>Edit</span>
+                </button>
+                <button type="button" id="padSolveNowBtn" onclick="window.app.solveActivePadQuestionNow()" class="h-8 px-3.5 m3-btn-filled text-[11px] flex items-center gap-1.5 shrink-0">
+                    <i class="ph-bold ph-sparkle"></i>
+                    <span id="padSolveNowBtnLabel">Generate with Gemini 3.8</span>
+                </button>
+            </div>
         </div>
 
         <!-- Personal Mistake / Trick Reflection Note Bar -->
@@ -1942,6 +1977,26 @@
                         </div>
                     </div>
 
+                    <div class="p-4 m3-group-item space-y-2">
+                        <label class="block m3-label-large-emp">Marking Scheme</label>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" id="cbtSchemeCards">
+                            <button type="button" data-cbt-scheme="JEE_MAIN" onclick="window.app.setCbtConfig('scheme', 'JEE_MAIN')" class="p-3 rounded-[18px] m3-surface-container text-left cursor-pointer m3-interactive border-2 border-transparent transition-all">
+                                <div class="text-xs font-extrabold flex items-center justify-between">
+                                    <span>JEE Main</span>
+                                    <i class="cbt-scheme-chk ph-fill ph-check-circle text-sm" style="color: var(--md-sys-color-primary);"></i>
+                                </div>
+                                <div class="text-[10.5px] m3-text-muted font-mono mt-0.5">+4/-1 MCQ • +4/0 Num</div>
+                            </button>
+                            <button type="button" data-cbt-scheme="JEE_ADV" onclick="window.app.setCbtConfig('scheme', 'JEE_ADV')" class="p-3 rounded-[18px] m3-surface-container text-left cursor-pointer m3-interactive border-2 border-transparent transition-all">
+                                <div class="text-xs font-extrabold flex items-center justify-between">
+                                    <span>JEE Advanced</span>
+                                    <i class="cbt-scheme-chk ph-fill ph-check-circle text-sm opacity-0" style="color: var(--md-sys-color-primary);"></i>
+                                </div>
+                                <div class="text-[10.5px] m3-text-muted font-mono mt-0.5">+4/+1/-2 Multi • +3/-1 Single</div>
+                            </button>
+                        </div>
+                    </div>
+
                     <label class="px-4 py-3.5 m3-group-item flex items-center justify-between gap-3 cursor-pointer">
                         <div>
                             <div class="m3-label-large-emp">Shuffle Questions Randomly</div>
@@ -2065,6 +2120,263 @@
         <div id="cbtSummaryStage" class="hidden flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 m3-surface-low"></div>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- 19. MULTI-DEVICE CLOUD SYNC CONFLICT GUARD MODAL (v8.0 #2)          -->
+    <!-- =================================================================== -->
+    <div id="cloudConflictModal" onclick="if(event.target === this) window.app.resolveCloudConflict('CANCEL')" class="fixed inset-0 m3-modal-overlay z-[82] hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-md w-full max-h-[92dvh] overflow-y-auto p-6 space-y-4">
+            <div class="flex flex-col items-center text-center gap-2.5">
+                <div class="w-14 h-14 m3-cookie-12 m3-badge-warn flex items-center justify-center">
+                    <i class="ph-bold ph-cloud-warning text-2xl"></i>
+                </div>
+                <h3 class="m3-headline-small-emp">Newer Cloud Changes Detected</h3>
+                <p id="cloudConflictDesc" class="text-xs m3-text-muted leading-relaxed">Another device pushed updates to your GitHub Cloud Vault since your last pull.</p>
+            </div>
+            <div id="cloudConflictMeta" class="p-3.5 rounded-[20px] m3-surface-container text-[11px] font-mono space-y-1.5"></div>
+            <div class="flex flex-col gap-2">
+                <button type="button" onclick="window.app.resolveCloudConflict('MERGE')" class="w-full h-10 px-4 m3-btn-filled text-xs flex items-center justify-center gap-2">
+                    <i class="ph-bold ph-git-merge text-sm"></i>
+                    <span>Pull &amp; Smart-Merge Newer Changes (Recommended)</span>
+                </button>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" onclick="window.app.resolveCloudConflict('OVERWRITE')" class="h-10 px-3 m3-btn-error-tonal text-xs">Overwrite Cloud</button>
+                    <button type="button" onclick="window.app.resolveCloudConflict('CANCEL')" class="h-10 px-3 m3-btn-tonal text-xs">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 20. PAPER MANAGER MODAL (v8.0 #8)                                   -->
+    <!-- =================================================================== -->
+    <div id="paperManagerModal" onclick="if(event.target === this) window.app.closePaperManagerModal()" class="fixed inset-0 m3-modal-overlay z-[74] hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-clover-8 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-files text-lg"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="m3-headline-small-emp truncate">Paper Manager</h3>
+                        <p id="paperManagerSubtitle" class="text-[11px] m3-text-muted truncate">Rename, import answer keys, export PDF, or remove papers</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.app.closePaperManagerModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-sm"></i></button>
+            </div>
+            <div id="paperManagerList" class="p-4 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-2.5"></div>
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <button type="button" onclick="window.app.closePaperManagerModal(); window.app.openBulkAnswerKeyModal();" class="h-9 px-4 m3-btn-tonal text-xs flex items-center gap-1.5">
+                    <i class="ph-bold ph-key text-xs"></i>
+                    <span>Bulk Answer Key</span>
+                </button>
+                <button type="button" onclick="window.app.closePaperManagerModal()" class="h-9 px-5 m3-btn-filled text-xs">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 21. INLINE MANUAL ANSWER KEY, HINT & Q.# EDITOR MODAL (v8.0 #9)     -->
+    <!-- =================================================================== -->
+    <div id="quickEditQuestionModal" onclick="if(event.target === this) window.app.closeQuickEditQuestionModal()" class="fixed inset-0 m3-modal-overlay z-[78] hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-lg w-full max-h-[92dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-cookie-12 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-pencil-simple text-lg"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 id="quickEditTitle" class="m3-headline-small-emp truncate">Edit Question Details</h3>
+                        <p id="quickEditSub" class="text-[11px] m3-text-muted truncate">Instant offline edits — zero API quota used</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.app.closeQuickEditQuestionModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-sm"></i></button>
+            </div>
+
+            <div class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-3">
+                <div class="m3-group-list">
+                    <div class="p-4 m3-group-item grid grid-cols-2 gap-3">
+                        <div class="space-y-1.5">
+                            <label class="block text-[11px] font-bold m3-text-muted">Question #</label>
+                            <input id="qeQNumInput" type="text" placeholder="e.g. 12" class="w-full h-10 m3-input px-3.5 text-xs font-mono font-extrabold">
+                        </div>
+                        <div class="space-y-1.5">
+                            <label class="block text-[11px] font-bold m3-text-muted">Section (Optional)</label>
+                            <input id="qeSectionInput" type="text" placeholder="e.g. SECTION-I (i)" class="w-full h-10 m3-input px-3.5 text-xs font-mono">
+                        </div>
+                    </div>
+                    <div class="p-4 m3-group-item space-y-1.5">
+                        <label class="block m3-label-large-emp">Answer Key</label>
+                        <input id="qeAnswerInput" type="text" placeholder="e.g. (B), (A, C), 12.50" class="w-full h-10 m3-input px-4 text-xs font-mono font-extrabold">
+                    </div>
+                    <div class="p-4 m3-group-item space-y-1.5">
+                        <label class="block m3-label-large-emp">1-Line Hint (Supports $LaTeX$)</label>
+                        <textarea id="qeHintInput" rows="2" placeholder="Core formula or setup hint..." class="w-full rounded-[18px] m3-surface-highest px-3.5 py-2.5 text-xs font-medium outline-none focus:ring-2 focus:ring-[var(--md-sys-color-primary)]"></textarea>
+                    </div>
+                    <div class="p-4 m3-group-item space-y-1.5">
+                        <label class="block m3-label-large-emp">Personal Mistake / Trick Note</label>
+                        <textarea id="qeNoteInput" rows="2" placeholder="Silly mistake, trap, or shortcut to remember..." class="w-full rounded-[18px] m3-surface-highest px-3.5 py-2.5 text-xs font-medium outline-none focus:ring-2 focus:ring-[var(--md-sys-color-primary)]"></textarea>
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-end gap-2 shrink-0">
+                <button type="button" onclick="window.app.closeQuickEditQuestionModal()" class="h-10 px-4 m3-btn-tonal text-xs">Cancel</button>
+                <button type="button" onclick="window.app.saveQuickEditQuestion()" class="h-10 px-6 m3-btn-filled text-xs flex items-center gap-1.5">
+                    <i class="ph-bold ph-check text-sm"></i>
+                    <span>Save Changes</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 22. SMART BULK ANSWER KEY IMPORTER & QUICK-TYPE SHEET (v8.0 #10)    -->
+    <!-- =================================================================== -->
+    <div id="bulkAnswerKeyModal" onclick="if(event.target === this) window.app.closeBulkAnswerKeyModal()" class="fixed inset-0 m3-modal-overlay z-[76] hidden flex items-center justify-center p-2 sm:p-4">
+        <div class="m3-dialog max-w-5xl w-full h-[92dvh] max-h-[92dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-gem flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-key text-xl"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="m3-title-medium-emp truncate">Bulk Answer Key Importer &amp; Quick Sheet</h3>
+                        <p class="text-[11px] m3-text-muted truncate">Section-aware alignment • Handles repeating Q.1–Q.8 &amp; continuous keys • Zero API quota</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <div class="m3-segmented-group">
+                        <button type="button" id="akTabImportBtn" onclick="window.app.setBulkAkTab('IMPORT')" class="m3-seg-btn active">Smart Import</button>
+                        <button type="button" id="akTabSheetBtn" onclick="window.app.setBulkAkTab('SHEET')" class="m3-seg-btn">Quick-Type Sheet</button>
+                    </div>
+                    <button type="button" onclick="window.app.closeBulkAnswerKeyModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-sm"></i></button>
+                </div>
+            </div>
+
+            <!-- Paper & Scope Selector Strip -->
+            <div class="px-4 py-2.5 m3-surface-low flex flex-wrap items-center gap-2 shrink-0 border-b border-[var(--m3-dialog-divider)]">
+                <button type="button" id="akPaperSelectBtn" onclick="window.app.openAkPaperMenu(this)" class="h-9 px-3.5 m3-dropdown-field text-xs max-w-[230px]">
+                    <span id="akPaperSelectLabel" class="truncate">Select Paper</span>
+                    <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
+                </button>
+                <button type="button" id="akScopeSelectBtn" onclick="window.app.openAkScopeMenu(this)" class="h-9 px-3.5 m3-dropdown-field text-xs max-w-[260px]">
+                    <span id="akScopeSelectLabel" class="truncate">Whole Paper (Reading Order)</span>
+                    <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
+                </button>
+                <div id="akModeWrap" class="flex items-center gap-1.5 ml-auto flex-wrap">
+                    <button type="button" id="akModeSelectBtn" onclick="window.app.openAkModeMenu(this)" class="h-9 px-3 m3-dropdown-field text-[11px]">
+                        <span id="akModeSelectLabel" class="truncate">Mode: Auto-Detect</span>
+                        <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
+                    </button>
+                    <label class="flex items-center gap-1.5 px-2.5 h-9 rounded-full m3-surface-container text-[11px] font-bold cursor-pointer">
+                        <span>Overwrite</span>
+                        <input type="checkbox" id="akOverwriteChk" checked onchange="window.app.recomputeBulkAkPreview()" class="m3-switch m3-switch-sm">
+                    </label>
+                </div>
+            </div>
+
+            <!-- TAB 1: SMART IMPORT (PASTE / PDF / SCREENSHOT OCR + PREVIEW TABLE) -->
+            <div id="akTabImportView" class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden m3-surface-low">
+                <div class="lg:col-span-5 flex flex-col min-h-0 p-3.5 gap-2.5 border-b lg:border-b-0 lg:border-r border-[var(--m3-dialog-divider)]">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <span class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">Paste Key Text or Load File</span>
+                        <div class="flex items-center gap-1.5">
+                            <label class="h-8 px-3 m3-btn-tonal text-[11px] inline-flex items-center gap-1.5 cursor-pointer" title="Extract Answer Key table directly from a PDF">
+                                <i class="ph-bold ph-file-pdf text-xs"></i>
+                                <span>From PDF</span>
+                                <input type="file" accept="application/pdf,.pdf" class="hidden" onchange="window.app.loadAnswerKeyFromPdfFile(event)">
+                            </label>
+                            <label class="h-8 px-3 m3-btn-tonal text-[11px] inline-flex items-center gap-1.5 cursor-pointer" title="OCR an Answer Key photo or screenshot locally">
+                                <i class="ph-bold ph-image text-xs"></i>
+                                <span>OCR Photo</span>
+                                <input type="file" accept="image/*" class="hidden" onchange="window.app.loadAnswerKeyFromImageFile(event)">
+                            </label>
+                        </div>
+                    </div>
+                    <textarea id="akRawTextInput" oninput="window.app.recomputeBulkAkPreview()" placeholder="Paste coaching answer key here (supports PART/SECTION headers, Allen Q./A. tables, 1.(B) 2.(A,C), or plain ordered answers)...&#10;&#10;Example:&#10;PART 1: PHYSICS&#10;SECTION-II&#10;1. 12.50  2. 5.00  3. 20.00&#10;SECTION-I (i)&#10;9. B,D  10. A,B,C,D" class="flex-1 min-h-[140px] rounded-[20px] m3-surface-lowest p-3.5 text-xs font-mono outline-none resize-none focus:ring-2 focus:ring-[var(--md-sys-color-primary)]"></textarea>
+                    <div id="akParseSummaryLine" class="px-3 py-2 rounded-[14px] m3-surface-container text-[11px] font-mono m3-text-muted flex items-center justify-between gap-2">
+                        <span>Paste answer key or load a PDF/photo above</span>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-7 flex flex-col min-h-0 p-3.5 gap-2 overflow-hidden">
+                    <div class="flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                        <span class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">Live Mapping Preview &amp; Type Sanity Check</span>
+                        <button type="button" id="akResetSkipsBtn" onclick="window.app.resetBulkAkSkips()" class="hidden h-7 px-3 rounded-full m3-btn-tonal text-[10.5px] font-extrabold">Reset Shifts</button>
+                    </div>
+                    <div id="akPreviewList" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1"></div>
+                </div>
+            </div>
+
+            <!-- TAB 2: QUICK-TYPE ANSWER SHEET -->
+            <div id="akTabSheetView" class="hidden flex-1 min-h-0 overflow-y-auto p-4 m3-surface-low space-y-2"></div>
+
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                <span id="akFooterHint" class="text-[11px] m3-text-muted font-mono">Tip: Use "Skip Key ↓" on any row if 1 question was skipped during import</span>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" onclick="window.app.closeBulkAnswerKeyModal()" class="h-10 px-4 m3-btn-tonal text-xs">Cancel</button>
+                    <button type="button" id="akApplyBtn" onclick="window.app.applyBulkAnswerKey()" class="h-10 px-6 m3-btn-filled text-xs flex items-center gap-1.5">
+                        <i class="ph-bold ph-check-circle text-sm"></i>
+                        <span id="akApplyBtnLabel">Apply Answers</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- 23. KEYBOARD SHORTCUT CHEAT-SHEET MODAL (v8.0 #15)                  -->
+    <!-- =================================================================== -->
+    <div id="shortcutsModal" onclick="if(event.target === this) window.app.closeShortcutsModal()" class="fixed inset-0 m3-modal-overlay z-[79] hidden flex items-center justify-center p-3 sm:p-5">
+        <div class="m3-dialog max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-10 h-10 m3-flower-4 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
+                        <i class="ph-bold ph-keyboard text-lg"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <h3 class="m3-headline-small-emp truncate">Keyboard Shortcuts</h3>
+                        <p class="text-[11px] m3-text-muted truncate">Press <span class="font-mono font-bold">?</span> anytime to toggle this reference</p>
+                    </div>
+                </div>
+                <button type="button" onclick="window.app.closeShortcutsModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0"><i class="ph-bold ph-x text-sm"></i></button>
+            </div>
+            <div class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                <div class="space-y-2">
+                    <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Workspace &amp; Navigation</div>
+                    <div class="m3-group-list">
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Command Palette</span><kbd class="m3-kbd">Ctrl + K</kbd></div>
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Paste Question Screenshot</span><kbd class="m3-kbd">Ctrl + V</kbd></div>
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Keyboard Shortcuts</span><kbd class="m3-kbd">?</kbd></div>
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Close Active Dialog / Select</span><kbd class="m3-kbd">Esc</kbd></div>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Lightbox &amp; Question Flow</div>
+                    <div class="m3-group-list">
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Previous / Next Question</span><span class="flex gap-1"><kbd class="m3-kbd">←</kbd><kbd class="m3-kbd">→</kbd></span></div>
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Toggle Solved / Star</span><span class="flex gap-1"><kbd class="m3-kbd">S</kbd><kbd class="m3-kbd">B</kbd></span></div>
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Start / Pause Timer</span><kbd class="m3-kbd">T</kbd></div>
+                        <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Zoom Diagram (Lightbox)</span><kbd class="m3-kbd">Double-Tap</kbd></div>
+                    </div>
+                </div>
+                <div class="sm:col-span-2 space-y-2">
+                    <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Smart Whiteboard Studio</div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div class="m3-group-list">
+                            <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Toggle 1-Line Hint / Answer</span><span class="flex gap-1"><kbd class="m3-kbd">H</kbd><kbd class="m3-kbd">A</kbd></span></div>
+                            <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Pin Strip / Mistake Note</span><span class="flex gap-1"><kbd class="m3-kbd">P</kbd><kbd class="m3-kbd">N</kbd></span></div>
+                        </div>
+                        <div class="m3-group-list">
+                            <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Undo / Redo Stroke</span><span class="flex gap-1"><kbd class="m3-kbd">Ctrl+Z</kbd><kbd class="m3-kbd">Ctrl+Y</kbd></span></div>
+                            <div class="px-3.5 py-2.5 m3-group-item flex items-center justify-between"><span>Hold to Pan / Delete Sel</span><span class="flex gap-1"><kbd class="m3-kbd">Space</kbd><kbd class="m3-kbd">Del</kbd></span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- GLOBAL CUSTOM DROPDOWN -->
     <div id="customDropdownBackdrop" onclick="window.app.closeCustomDropdown()" class="fixed inset-0 z-[95] hidden"></div>
     <div id="customDropdownMenu" class="fixed z-[100] hidden m3-custom-menu max-h-80 overflow-y-auto min-w-[190px] max-w-[calc(100vw-20px)]"></div>
@@ -2081,6 +2393,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=7.2"></script>
+    <script src="./app.js?v=8.0"></script>
 </body>
 </html>
