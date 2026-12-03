@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 7.0.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 7.2.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -300,6 +300,147 @@ const JEE_CHAPTERS = {
     ]
 };
 
+// Realistic AIR < 100 Targeted Average Solve Time (in seconds) per JEE Chapter
+// Shown strictly inside the Mastery & Mistake Analytics dialog box.
+const CHAPTER_TARGET_AVG_SECONDS = {
+    // Chemistry (00:45 – 02:30)
+    "Environmental Chemistry": 45,
+    "Hydrogen": 50,
+    "s-Block Elements": 55,
+    "Periodic Classification": 55,
+    "p-Block Elements": 60,
+    "p, d & f-Block Elements": 65,
+    "Amines & Biomolecules": 65,
+    "IUPAC Nomenclature": 65,
+    "Chemical Bonding": 75,
+    "GOC-I": 80,
+    "General Organic Chemistry (GOC)": 85,
+    "GOC-II": 90,
+    "Coordination Compounds": 90,
+    "Hydrocarbons": 95,
+    "Hydrocarbons & Haloalkanes": 95,
+    "Stereochemistry": 100,
+    "Carbonyl Compounds, Alcohols & Acids": 105,
+    "Redox Reactions": 110,
+    "Gaseous States": 115,
+    "Atomic Structure": 120,
+    "Solutions & Colligative Properties": 120,
+    "Some Basic Concepts of Chemistry (Mole Concept)": 125,
+    "Mole Concept & Stoichiometry": 125,
+    "Chemical Equilibrium": 125,
+    "Equivalent Concept and Volumetric Analysis": 130,
+    "Thermodynamics & Thermochemistry": 135,
+    "Chemical & Ionic Equilibrium": 140,
+    "Electrochemistry & Kinetics": 140,
+    "Ionic Equilibrium": 150,
+
+    // Physics (01:30 – 03:15)
+    "Basic Mathematics": 90,
+    "Units and Measurements, Errors and Experiments": 95,
+    "Vectors": 100,
+    "Thermometry": 100,
+    "Thermal Expansion": 110,
+    "Calorimetry": 115,
+    "Mechanical properties of Solids (Elasticity)": 115,
+    "Modern Physics & Semiconductors": 115,
+    "Kinetic Theory of Gases": 120,
+    "Current Electricity": 125,
+    "Rectilinear Motion": 125,
+    "Kinematics": 130,
+    "Relative Motion": 135,
+    "Projectile Motion": 135,
+    "Circular Kinematics": 135,
+    "Gravitation": 135,
+    "Heat Transfer": 135,
+    "Longitudinal Waves (Sound Waves)": 140,
+    "Transverse waves (String Waves)": 145,
+    "Oscillations & Waves": 145,
+    "Newton's Laws of Motion": 145,
+    "Laws of Motion & Friction": 150,
+    "Work, Power and Energy": 150,
+    "Work, Energy & Power": 150,
+    "Thermodynamics & KTG": 150,
+    "Simple Harmonic Motion": 155,
+    "Ray & Wave Optics": 155,
+    "COM, Momentum and Collision": 165,
+    "Center of Mass & Collisions": 165,
+    "Moving Charges & Magnetism": 165,
+    "Fluid Mechanics": 175,
+    "Fluids & Properties of Matter": 175,
+    "Electrostatics & Capacitors": 175,
+    "EMI & Alternating Current": 180,
+    "Rigid Body Mechanics": 195,
+    "Rotational Mechanics": 195,
+
+    // Mathematics (01:45 – 03:30)
+    "Sets": 105,
+    "Basic Maths": 110,
+    "Linear Inequalities PU": 110,
+    "Relations": 115,
+    "Statistics": 120,
+    "Introduction to Co-ordinate Geometry": 120,
+    "Introduction to Functions (PU)": 125,
+    "Introduction to 3D Geometry PU": 125,
+    "Fundamentals-1 & 2": 130,
+    "Matrices & Determinants": 135,
+    "Vectors & 3D Geometry": 140,
+    "Limits PU": 145,
+    "Trigonometric Ratios and Identities": 145,
+    "Trigonometric Equations and Inequalities": 150,
+    "Methods of Differentiation": 150,
+    "Quadratic Equations and Expressions": 155,
+    "Sequence and Series": 155,
+    "Sequences & Series": 155,
+    "Straight Lines": 155,
+    "Pair of Lines": 160,
+    "Binomial Theorem for any index": 160,
+    "Properties of Triangles": 165,
+    "Functions": 165,
+    "Probability PU": 165,
+    "Probability & Trigonometry": 165,
+    "Circles": 170,
+    "Limits, Continuity & Differentiability": 170,
+    "Quadratic Equations & Complex Numbers": 180,
+    "Permutations and Combinations": 180,
+    "Permutations & Combinations": 180,
+    "Parabola": 185,
+    "Ellipse": 190,
+    "Hyperbola": 190,
+    "Application of Derivatives (AOD)": 195,
+    "Differential Equations & Area": 195,
+    "Indefinite & Definite Integration": 210
+};
+
+function getChapterTargetAvgSeconds(subject, chapter) {
+    const subj = String(subject || '').trim();
+    const chap = String(chapter || '').trim();
+    // Handle shared chapter name ("Thermodynamics" exists in both Physics & Chemistry)
+    if (chap === 'Thermodynamics') {
+        return subj === 'Chemistry' ? 135 : 150;
+    }
+    if (CHAPTER_TARGET_AVG_SECONDS[chap]) {
+        return CHAPTER_TARGET_AVG_SECONDS[chap];
+    }
+    const low = chap.toLowerCase();
+    if (subj === 'Chemistry') {
+        if (/block|periodic|hydrogen|environ|biomol|polymer|iupac/.test(low)) return 60;
+        if (/organic|goc|stereo|hydrocarbon|carbonyl|alcohol|amine|halo/.test(low)) return 95;
+        if (/equilib|thermo|electro|kinetic|mole|atomic|solution|redox|gas/.test(low)) return 130;
+        return 100;
+    }
+    if (subj === 'Physics') {
+        if (/rotat|rigid|fluid|electrostat|emi|alternat/.test(low)) return 180;
+        if (/unit|error|vector|modern|semi|thermo.*exp|calor|elastic/.test(low)) return 110;
+        return 145;
+    }
+    if (subj === 'Mathematics') {
+        if (/integrat|aod|differential|conic|parabola|ellipse|hyperbola|complex|permut/.test(low)) return 190;
+        if (/set|relation|stat|matrix|determinant|inequal/.test(low)) return 120;
+        return 160;
+    }
+    return 140;
+}
+
 const SORT_MODES = [
     { value: 'Q_NUM', short: 'Q.#', label: 'Question Number' },
     { value: 'TIME_DESC', short: 'Time', label: 'Time Spent (High → Low)' },
@@ -442,7 +583,8 @@ const state = {
     cmdPaletteResults: [],
     cmdPaletteActiveIdx: 0,
     cbtConfig: { source: 'CURRENT', count: 10, minutes: 30, shuffle: true },
-    cbtSession: null
+    cbtSession: null,
+    analyticsScope: 'GLOBAL'
 };
 
 const generateUniqueId = () => Date.now() * 1000 + (state.nextId++ % 1000);
@@ -4437,11 +4579,11 @@ function buildExpressiveBentoHtml(filteredList) {
                 </div>
             </div>
 
-            <!-- Compact Live Mastery Tile (Tap to Open Mastery & Mistake Analytics) -->
-            <div onclick="window.app.openAnalyticsModal()" role="button" tabindex="0" class="m3-bento-mastery is-clickable" title="Open Mastery &amp; Mistake Analytics Dashboard">
+            <!-- Compact Live Mastery Tile (Tap to Open Chapter or Vault Analytics) -->
+            <div onclick="window.app.openAnalyticsModal()" role="button" tabindex="0" class="m3-bento-mastery is-clickable" title="${state.chapter !== 'ALL' ? `Open ${state.chapter} Mastery, Target Pace &amp; Mistake Insights` : 'Open Mastery &amp; Mistake Analytics Dashboard'}">
                 <div class="min-w-0">
                     <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted flex items-center gap-1">
-                        <span>Mastery</span>
+                        <span>${state.chapter !== 'ALL' ? 'Chapter Mastery' : 'Mastery'}</span>
                         <i class="ph-bold ph-arrow-up-right text-[10px] opacity-75"></i>
                     </div>
                     <div class="flex items-baseline gap-2 mt-0.5">
@@ -4656,39 +4798,71 @@ function renderFeed() {
     state.lastFeedFilterSig = filterSig;
 
     if (list.length === 0) {
-        if (state.isSyncingCloud) {
+        // Only show the initial Cloud Pull skeleton when the vault truly has 0 loaded questions yet
+        if (state.isSyncingCloud && state.questions.length === 0) {
             container.innerHTML = buildSkeletonGridHtml();
             renderM3WavyProgress('emptyStateWaveWrap', 72);
             ensureM3MorphLoopRunning();
             return;
         }
         const bentoHtml = state.questions.length > 0 ? buildExpressiveBentoHtml(list) : '';
+        const scopeLabel = state.chapter !== 'ALL'
+            ? state.chapter
+            : (state.subject !== 'ALL' ? state.subject : 'this view');
+
+        let emptyIcon = 'ph-cards';
+        let emptyTitle = 'JEE Questions Vault Ready';
+        let emptyDesc = 'Tap "Add Questions" to extract any JEE PDF or photo with chapter sorting, rough-work whiteboard, and AI Answer Keys.';
+
+        if (state.questions.length > 0) {
+            if (state.status === 'UNSOLVED' && !state.search.trim() && state.tagFilter === 'ALL') {
+                emptyIcon = 'ph-check-circle';
+                emptyTitle = 'Nothing in Unsolved';
+                emptyDesc = `Every question in ${scopeLabel} is already marked solved. Switch to "All" or pick another chapter to keep going.`;
+            } else if (state.status === 'SOLVED' && !state.search.trim() && state.tagFilter === 'ALL') {
+                emptyIcon = 'ph-circle';
+                emptyTitle = 'Nothing in Solved Yet';
+                emptyDesc = `No questions in ${scopeLabel} are marked solved yet. Switch to "All" or "Unsolved" to start practicing.`;
+            } else if (state.status === 'STARRED' && !state.search.trim() && state.tagFilter === 'ALL') {
+                emptyIcon = 'ph-star';
+                emptyTitle = 'Nothing in Starred';
+                emptyDesc = `No questions are starred in ${scopeLabel} yet. Star tricky problems to revisit them quickly here.`;
+            } else {
+                emptyIcon = 'ph-funnel-x';
+                emptyTitle = 'Nothing Found Here';
+                emptyDesc = 'No questions match the current category, tag, or search filter. Try switching Status to "All" or resetting filters.';
+            }
+        }
+
         container.innerHTML = `
-            ${bentoHtml}
-            <div class="max-w-lg w-full m-auto m3-dialog p-8 text-center space-y-4">
-                <div class="m3-loading-orb mx-auto">
-                    <i class="ph-bold ph-cards text-3xl"></i>
-                </div>
-                <h2 class="m3-headline-small-emp">
-                    ${state.questions.length === 0 ? 'JEE Questions Vault Ready' : 'No Questions Match Current Filter'}
-                </h2>
-                <p class="text-xs sm:text-sm m3-text-muted leading-relaxed">
-                    ${state.questions.length === 0
-                        ? 'Tap "Add Questions" to extract any JEE PDF or photo with chapter sorting, rough-work whiteboard, and AI Answer Keys.'
-                        : 'Try clearing the search pill, switching Status to "All", or selecting "All Subjects & Chapters" from the Navigation Rail.'}
-                </p>
-                <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                    ${state.search || state.tagFilter !== 'ALL' || state.status !== 'ALL' || state.chapter !== 'ALL' ? `
-                        <button type="button" onclick="window.app.resetAllFilters()" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
-                            <i class="ph-bold ph-arrow-counter-clockwise"></i> Reset Filters
-                        </button>
-                    ` : ''}
-                    <button type="button" onclick="window.app.openUploadModal()" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
-                        <i class="ph-bold ph-file-pdf"></i> Add Questions
-                    </button>
-                    <button type="button" onclick="window.app.pullFromCloudGist(true)" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
-                        <i class="ph-bold ph-cloud-arrow-down"></i> Pull Cloud
-                    </button>
+            <div class="shrink-0 w-full flex flex-col flex-1 pb-24">
+                ${bentoHtml}
+                <div class="max-w-lg w-full m-auto m3-dialog p-8 text-center space-y-4">
+                    <div class="m3-loading-orb mx-auto">
+                        <i class="ph-bold ${emptyIcon} text-3xl"></i>
+                    </div>
+                    <h2 class="m3-headline-small-emp">${emptyTitle}</h2>
+                    <p class="text-xs sm:text-sm m3-text-muted leading-relaxed">${emptyDesc}</p>
+                    <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                        ${state.status !== 'ALL' ? `
+                            <button type="button" onclick="window.app.setStatus('ALL')" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
+                                <i class="ph-bold ph-squares-four"></i> Show All
+                            </button>
+                        ` : ''}
+                        ${state.search || state.tagFilter !== 'ALL' || state.status !== 'ALL' || state.chapter !== 'ALL' || state.paper !== 'ALL' ? `
+                            <button type="button" onclick="window.app.resetAllFilters()" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
+                                <i class="ph-bold ph-arrow-counter-clockwise"></i> Reset Filters
+                            </button>
+                        ` : ''}
+                        ${state.questions.length === 0 ? `
+                            <button type="button" onclick="window.app.openUploadModal()" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
+                                <i class="ph-bold ph-file-pdf"></i> Add Questions
+                            </button>
+                            <button type="button" onclick="window.app.pullFromCloudGist(true)" class="h-10 px-5 m3-btn-tonal text-xs flex items-center gap-2">
+                                <i class="ph-bold ph-cloud-arrow-down"></i> Pull Cloud
+                            </button>
+                        ` : ''}
+                    </div>
                 </div>
             </div>
         `;
@@ -4832,18 +5006,28 @@ function buildPopupCardHtml(q, idx, total) {
 
         <div class="m3-popup-spoiler-bar shrink-0">
             ${q.hint && String(q.hint).trim().length > 2 ? `
-                <div onclick="window.app.togglePopupSpoiler(${q.id}, 'hint', this)" class="m3-spoiler-glass-pill ${state.popupRevealedHints.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal / blur 1-line hint">
-                    <i class="ph-fill ph-lightbulb text-sm shrink-0" style="color: var(--md-sys-color-warning);"></i>
-                    <div class="m3-spoiler-glass-content font-medium">${renderMarkdownAndLatex(q.hint)}</div>
-                    <span class="m3-spoiler-tap-hint">Tap to reveal 1-line hint</span>
-                </div>
+                <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'hint', this)" class="m3-spoiler-glass-pill is-hint ${state.popupRevealedHints.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur 1-line hint">
+                    <span class="m3-spoiler-label">
+                        <i class="ph-fill ph-lightbulb text-sm shrink-0" style="color: var(--md-sys-color-warning);"></i>
+                        <span>Hint</span>
+                    </span>
+                    <span class="m3-spoiler-mask">
+                        <span class="m3-spoiler-glass-content font-medium">${renderMarkdownAndLatex(q.hint)}</span>
+                        <span class="m3-spoiler-tap-hint">Tap to reveal</span>
+                    </span>
+                </button>
             ` : ''}
             ${q.answerKey && q.answerKey !== 'Not solved yet' ? `
-                <div onclick="window.app.togglePopupSpoiler(${q.id}, 'ans', this)" class="m3-spoiler-glass-pill ${state.popupRevealedAnswers.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal / blur answer key">
-                    <i class="ph-fill ph-key text-sm shrink-0" style="color: var(--md-sys-color-success);"></i>
-                    <div class="m3-spoiler-glass-content font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey)}</div>
-                    <span class="m3-spoiler-tap-hint">Tap to reveal answer</span>
-                </div>
+                <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'ans', this)" class="m3-spoiler-glass-pill is-ans ${state.popupRevealedAnswers.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur answer key">
+                    <span class="m3-spoiler-label">
+                        <i class="ph-fill ph-key text-sm shrink-0" style="color: var(--md-sys-color-success);"></i>
+                        <span>Answer</span>
+                    </span>
+                    <span class="m3-spoiler-mask">
+                        <span class="m3-spoiler-glass-content font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey)}</span>
+                        <span class="m3-spoiler-tap-hint">Tap to reveal</span>
+                    </span>
+                </button>
             ` : `
                 <button type="button" onclick="window.app.solvePopupQuestionNow(${q.id}, this)" class="h-8 px-3.5 m3-btn-tonal text-[11px] font-extrabold inline-flex items-center gap-1.5">
                     <i class="ph-bold ph-sparkle text-xs"></i>
@@ -8902,21 +9086,17 @@ window.app = {
     },
     openCloudSplitMenu(anchorEl) {
         const opts = [
-            { value: 'PUSH', label: 'Push Vault & Learning to Cloud' },
-            { value: 'PULL', label: 'Pull Latest from Cloud' },
-            { value: 'PDF', label: 'Export Filtered Questions as PDF' },
-            { value: 'CBT', label: 'Start JEE CBT Practice Test' },
-            { value: 'ANALYTICS', label: 'Mastery & Mistake Analytics' },
-            { value: 'EXPORT', label: 'Export JSON Backup' },
-            { value: 'DEDUP', label: 'Remove Duplicate Questions' },
-            { value: 'OCR', label: 'Re-Index Question OCR Text' }
+            { value: 'PUSH', label: 'Push to Cloud' },
+            { value: 'PULL', label: 'Pull from Cloud' },
+            { value: 'PDF', label: 'Export as PDF' },
+            { value: 'EXPORT', label: 'Export JSON' },
+            { value: 'DEDUP', label: 'Remove Duplicates' },
+            { value: 'OCR', label: 'Re-Index OCR' }
         ];
         openCustomDropdown(anchorEl, opts, '', (act) => {
             if (act === 'PUSH') this.pushToCloudGist(true);
             else if (act === 'PULL') this.pullFromCloudGist(true);
             else if (act === 'PDF') this.openPdfExportModal('FILTERED');
-            else if (act === 'CBT') this.openCbtSetupModal();
-            else if (act === 'ANALYTICS') this.openAnalyticsModal();
             else if (act === 'EXPORT') this.exportBackupJson();
             else if (act === 'DEDUP') this.runDeduplication(true);
             else if (act === 'OCR') this.runBackgroundLocalOcrForExistingQuestions(true);
@@ -10217,20 +10397,254 @@ window.app = {
     },
 
     // =========================================================================
-    // v7.0 FEATURE #4: INTERACTIVE MASTERY & MISTAKE ANALYTICS MODAL
+    // v7.2 FEATURE #4: INTERACTIVE MASTERY & MISTAKE ANALYTICS MODAL
+    // - Global Vault Overview when no chapter is selected (with AIR <100 Target Avg Times)
+    // - Chapter Deep-Dive Insights when inside a specific chapter (+ toggle to All Vault)
     // =========================================================================
-    openAnalyticsModal() {
+    openAnalyticsModal(forceScope = null) {
         closeCustomDropdown();
+        const hasActiveChapter = state.chapter && state.chapter !== 'ALL';
+        if (forceScope === 'GLOBAL' || forceScope === 'CHAPTER') {
+            state.analyticsScope = (forceScope === 'CHAPTER' && hasActiveChapter) ? 'CHAPTER' : 'GLOBAL';
+        } else {
+            state.analyticsScope = hasActiveChapter ? 'CHAPTER' : 'GLOBAL';
+        }
+        this.renderAnalyticsModalContent();
+        animateModalOpen('analyticsModal');
+    },
+    toggleAnalyticsScope() {
+        if (!state.chapter || state.chapter === 'ALL') return;
+        state.analyticsScope = state.analyticsScope === 'CHAPTER' ? 'GLOBAL' : 'CHAPTER';
+        this.renderAnalyticsModalContent();
+    },
+    renderAnalyticsModalContent() {
         const body = document.getElementById('analyticsModalBody');
+        const titleEl = document.getElementById('analyticsModalTitle');
         const sub = document.getElementById('analyticsSubtitle');
+        const scopeBtn = document.getElementById('analyticsScopeToggleBtn');
+        const scopeLbl = document.getElementById('analyticsScopeToggleLabel');
+        const drillBtn = document.getElementById('analyticsDrillWeakestBtn');
         if (!body) return;
 
+        const hasActiveChapter = Boolean(state.chapter && state.chapter !== 'ALL');
+        const isChapterMode = hasActiveChapter && state.analyticsScope === 'CHAPTER';
+
+        if (scopeBtn && scopeLbl) {
+            scopeBtn.classList.toggle('hidden', !hasActiveChapter);
+            scopeBtn.classList.toggle('inline-flex', hasActiveChapter);
+            scopeLbl.textContent = isChapterMode ? 'All Vault' : 'This Chapter';
+        }
+
+        if (isChapterMode) {
+            // =================================================================
+            // CHAPTER-SPECIFIC MASTERY & SPEED DEEP-DIVE
+            // =================================================================
+            const chapName = state.chapter;
+            const chapQs = state.questions.filter(q =>
+                q.chapter === chapName &&
+                (state.subject === 'ALL' || q.subject === state.subject)
+            );
+            const activeSubj = state.subject !== 'ALL' ? state.subject : (chapQs[0]?.subject || 'Physics');
+            const total = chapQs.length;
+            const solved = chapQs.filter(q => q.solved).length;
+            const unsolved = total - solved;
+            const starred = chapQs.filter(q => q.starred).length;
+            const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+
+            const timedQs = chapQs.filter(q => (Number(q.timeSpent) || 0) > 0);
+            const totalTime = timedQs.reduce((a, q) => a + (Number(q.timeSpent) || 0), 0);
+            const avgSec = timedQs.length > 0 ? Math.round(totalTime / timedQs.length) : 0;
+            const targetSec = getChapterTargetAvgSeconds(activeSubj, chapName);
+
+            let paceBadgeCls = 'm3-surface-highest m3-text-muted';
+            let paceBadgeText = 'Untimed';
+            let paceNote = `Target ${formatTimeSeconds(targetSec)} / Q (AIR <100)`;
+            if (timedQs.length > 0) {
+                if (avgSec <= Math.round(targetSec * 0.88)) {
+                    paceBadgeCls = 'm3-badge-success';
+                    paceBadgeText = 'Fast Pace';
+                    paceNote = `-${formatTimeSeconds(targetSec - avgSec)} faster than target`;
+                } else if (avgSec <= targetSec) {
+                    paceBadgeCls = 'm3-badge-success';
+                    paceBadgeText = 'On Target';
+                    paceNote = `Within AIR <100 target (${formatTimeSeconds(targetSec)})`;
+                } else {
+                    const overSec = avgSec - targetSec;
+                    paceBadgeCls = overSec <= Math.round(targetSec * 0.35) ? 'm3-badge-warn' : 'm3-badge-error';
+                    paceBadgeText = `+${formatTimeSeconds(overSec)} over`;
+                    paceNote = `AIR <100 Target: ${formatTimeSeconds(targetSec)} / Q`;
+                }
+            }
+
+            // Paper & Practice Coverage
+            const paperMap = new Map();
+            chapQs.forEach(q => {
+                const p = q.paperName || 'General';
+                if (!paperMap.has(p)) paperMap.set(p, { total: 0, solved: 0 });
+                const entry = paperMap.get(p);
+                entry.total++;
+                if (q.solved) entry.solved++;
+            });
+            const paperEntries = Array.from(paperMap.entries()).sort((a, b) => b[1].total - a[1].total);
+            const roughCount = chapQs.filter(questionHasSavedWork).length;
+            const notesCount = chapQs.filter(q => q.mistakeNote && String(q.mistakeNote).trim()).length;
+
+            if (titleEl) titleEl.textContent = `${chapName} • Mastery`;
+            if (sub) {
+                sub.textContent = `${activeSubj} • ${solved}/${total} solved • Study Time: ${formatTimeSeconds(totalTime)} • Target Avg: ${formatTimeSeconds(targetSec)}`;
+            }
+
+            // Top 3 Chapter Insight Cards
+            const topCardsHtml = `
+                <div class="p-4 rounded-[24px] m3-surface-container flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Chapter Mastery</div>
+                        <div class="font-mono font-extrabold text-xl mt-0.5" style="color: var(--md-sys-color-primary);">${pct}%</div>
+                        <div class="text-[11px] font-mono m3-text-muted truncate">${solved}/${total} • ${unsolved} left • ★${starred}</div>
+                    </div>
+                    ${buildM3WavyCircularProgressSvg(pct)}
+                </div>
+
+                <div class="p-4 rounded-[24px] m3-surface-container flex flex-col justify-between gap-1.5">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Avg Speed vs Target</span>
+                        <span class="m3-analytics-pace-pill ${paceBadgeCls}">${paceBadgeText}</span>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-mono font-extrabold text-xl leading-none" style="color: var(--md-sys-color-primary);">${timedQs.length > 0 ? formatTimeSeconds(avgSec) : '—'}</span>
+                        <span class="text-[11px] font-mono font-bold m3-text-muted">/ ${formatTimeSeconds(targetSec)}</span>
+                    </div>
+                    <div class="text-[10.5px] m3-text-muted truncate">${paceNote}</div>
+                </div>
+
+                <div class="p-4 rounded-[24px] m3-surface-container flex flex-col justify-between gap-1.5">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Practice Coverage</div>
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-mono font-extrabold text-xl leading-none" style="color: var(--md-sys-color-primary);">${paperEntries.length}</span>
+                        <span class="text-[11px] font-bold m3-text-muted">Paper${paperEntries.length === 1 ? '' : 's'}</span>
+                    </div>
+                    <div class="text-[10.5px] font-mono m3-text-muted truncate">Boards: ${roughCount} • Notes: ${notesCount} • Timed: ${timedQs.length}</div>
+                </div>
+            `;
+
+            // Left: Chapter Mistake Tags Breakdown
+            const tags = ['Trap', 'Concept', 'Formula', 'Calc', 'Redo'];
+            const maxTagCount = Math.max(1, ...tags.map(t => chapQs.filter(q => q.noteTag === t).length));
+            const tagRowsHtml = tags.map(t => {
+                const cnt = chapQs.filter(q => q.noteTag === t).length;
+                const wPct = Math.round((cnt / maxTagCount) * 100);
+                return `
+                    <button type="button" onclick="window.app.jumpToAnalyticsFilter('TAG', '${t}')" class="w-full p-3 m3-group-item flex flex-col gap-1.5 text-left cursor-pointer">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-extrabold">${t}</span>
+                            <span class="font-mono text-[11px] font-bold m3-text-muted">${cnt} question${cnt === 1 ? '' : 's'}</span>
+                        </div>
+                        <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${wPct}%;"></div></div>
+                    </button>
+                `;
+            }).join('');
+
+            // Right: Chapter Focus Queue (Unsolved -> Starred/Trap/Redo -> Slowest over target)
+            const focusQueue = [...chapQs]
+                .sort((a, b) => {
+                    const score = (q) => {
+                        let s = 0;
+                        if (!q.solved) s += 1000;
+                        if (q.noteTag === 'Redo' || q.noteTag === 'Trap') s += 300;
+                        if (q.starred) s += 180;
+                        const t = Number(q.timeSpent) || 0;
+                        if (t > targetSec) s += 120 + Math.min(200, Math.round((t - targetSec) / 2));
+                        return s;
+                    };
+                    const diff = score(b) - score(a);
+                    if (diff !== 0) return diff;
+                    return (Number(b.timeSpent) || 0) - (Number(a.timeSpent) || 0);
+                })
+                .slice(0, 7);
+
+            const focusHtml = focusQueue.length === 0
+                ? `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center">No questions in this chapter yet.</div>`
+                : `<div class="m3-group-list">${focusQueue.map(q => {
+                    const tSec = Number(q.timeSpent) || 0;
+                    const isOver = tSec > targetSec;
+                    const statusBadge = !q.solved
+                        ? `<span class="px-2 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold shrink-0">Unsolved</span>`
+                        : (q.starred
+                            ? `<span class="px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">★ Starred</span>`
+                            : `<span class="px-2 py-0.5 rounded-full m3-badge-success text-[9.5px] font-extrabold shrink-0">Solved</span>`);
+                    const timeStr = tSec > 0
+                        ? `<span class="font-mono font-extrabold" style="color: var(${isOver ? '--md-sys-color-warning' : '--md-sys-color-success'});">${formatTimeSeconds(tSec)}</span>`
+                        : `<span class="font-mono m3-text-muted">Untimed</span>`;
+                    return `
+                        <button type="button" onclick="window.app.openQuestionFromAnalytics(${q.id})" class="w-full px-3.5 py-2.5 m3-group-item flex items-center justify-between gap-2.5 text-left cursor-pointer">
+                            <div class="flex items-center gap-2 min-w-0 flex-1">
+                                <span class="px-2 py-0.5 rounded-full m3-primary-pill font-mono text-[10.5px] font-extrabold shrink-0">Q.${q.questionNumber}</span>
+                                ${statusBadge}
+                                ${q.noteTag ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</span>` : ''}
+                                <span class="text-[11px] m3-text-muted truncate">${q.paperName || 'Vault'}</span>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0 text-[10.5px]">
+                                ${timeStr}
+                                <i class="ph-bold ph-arrow-right text-xs m3-text-muted"></i>
+                            </div>
+                        </button>
+                    `;
+                }).join('')}</div>`;
+
+            // Optional compact Paper Breakdown strip if chapter spans multiple papers
+            const paperChipsHtml = paperEntries.length > 0 ? `
+                <div class="space-y-1.5">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Sources in This Chapter</div>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${paperEntries.slice(0, 6).map(([pName, st]) => {
+                            const safeP = pName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                            return `<button type="button" onclick="window.app.jumpToAnalyticsFilter('PAPER', '${safeP}')" class="px-3 py-1.5 rounded-full m3-surface-container m3-interactive text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"><i class="ph-bold ph-files text-xs" style="color: var(--md-sys-color-primary);"></i><span class="max-w-[180px] truncate">${pName}</span><span class="font-mono text-[10px] m3-text-muted">${st.solved}/${st.total}</span></button>`;
+                        }).join('')}
+                    </div>
+                </div>
+            ` : '';
+
+            this._chapterDrillAction = unsolved > 0 ? 'UNSOLVED' : (starred > 0 ? 'STARRED' : 'CBT');
+            if (drillBtn) {
+                drillBtn.disabled = total === 0;
+                const btnSpan = drillBtn.querySelector('span');
+                if (btnSpan) {
+                    if (unsolved > 0) btnSpan.textContent = `Drill ${unsolved} Unsolved in ${chapName}`;
+                    else if (starred > 0) btnSpan.textContent = `Review ${starred} Starred in ${chapName}`;
+                    else btnSpan.textContent = `Run Timed CBT on ${chapName}`;
+                }
+            }
+
+            body.innerHTML = `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${topCardsHtml}</div>
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    <div class="md:col-span-5 space-y-2">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Chapter Mistake Tags</div>
+                        <div class="m3-group-list">${tagRowsHtml}</div>
+                    </div>
+                    <div class="md:col-span-7 space-y-2">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
+                            <span>Chapter Focus Queue</span>
+                            <span class="font-mono text-[10px] normal-case font-bold">Target: ${formatTimeSeconds(targetSec)} / Q</span>
+                        </div>
+                        ${focusHtml}
+                    </div>
+                </div>
+                ${paperChipsHtml}
+            `;
+            return;
+        }
+
+        // =====================================================================
+        // GLOBAL VAULT OVERVIEW (Unchanged layout + AIR <100 Target Avg per Chapter)
+        // =====================================================================
         const all = state.questions;
         const totalSolved = all.filter(q => q.solved).length;
         const totalTime = all.reduce((acc, q) => acc + (Number(q.timeSpent) || 0), 0);
         const timedCount = all.filter(q => (Number(q.timeSpent) || 0) > 0).length;
         const avgTimeSec = timedCount > 0 ? Math.round(totalTime / timedCount) : 0;
 
+        if (titleEl) titleEl.textContent = 'Mastery & Mistake Analytics';
         if (sub) {
             sub.textContent = `${totalSolved}/${all.length} solved • Total Study Time: ${formatTimeSeconds(totalTime)} • Avg/Timed Q: ${formatTimeSeconds(avgTimeSec)}`;
         }
@@ -10272,7 +10686,7 @@ window.app = {
             `;
         }).join('');
 
-        // Weakest Chapters (lowest solve ratio among chapters with >= 2 questions, or any unsolved)
+        // Weakest Chapters (with realistic AIR < 100 Target Avg Time on each row)
         const chapStats = new Map();
         all.forEach(q => {
             const key = `${q.subject}|||${q.chapter || 'General'}`;
@@ -10295,7 +10709,7 @@ window.app = {
             .slice(0, 6);
 
         this._weakestChapterTarget = weakest[0] || null;
-        const drillBtn = document.getElementById('analyticsDrillWeakestBtn');
+        this._chapterDrillAction = null;
         if (drillBtn) {
             drillBtn.disabled = !this._weakestChapterTarget;
             drillBtn.querySelector('span').textContent = this._weakestChapterTarget
@@ -10307,7 +10721,10 @@ window.app = {
             ? `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center">Every chapter is 100% solved! Incredible work.</div>`
             : `<div class="m3-group-list">${weakest.map(c => {
                 const pct = Math.round((c.solved / c.total) * 100);
-                const avg = c.timed ? formatTimeSeconds(Math.round(c.timeSum / c.timed)) : '—';
+                const avgSecChap = c.timed ? Math.round(c.timeSum / c.timed) : 0;
+                const targetSecChap = getChapterTargetAvgSeconds(c.subject, c.chapter);
+                const paceColor = !c.timed ? '' : (avgSecChap <= targetSecChap ? 'style="color: var(--md-sys-color-success);"' : 'style="color: var(--md-sys-color-warning);"');
+                const avgPart = c.timed ? `<span ${paceColor}>Avg ${formatTimeSeconds(avgSecChap)}</span> • ` : '';
                 const safeChap = c.chapter.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                 return `
                     <button type="button" onclick="window.app.jumpToAnalyticsFilter('CHAPTER', '${c.subject}', '${safeChap}')" class="w-full p-3.5 m3-group-item flex items-center justify-between gap-3 text-left cursor-pointer">
@@ -10318,9 +10735,9 @@ window.app = {
                             </div>
                             <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${pct}%;"></div></div>
                         </div>
-                        <div class="text-right shrink-0 font-mono text-[10.5px]">
-                            <div class="font-extrabold" style="color: var(--md-sys-color-primary);">${c.unsolved} left</div>
-                            <div class="m3-text-muted">${pct}% • ${avg}</div>
+                        <div class="text-right shrink-0 font-mono text-[10px]">
+                            <div class="font-extrabold text-[10.5px]" style="color: var(--md-sys-color-primary);">${c.unsolved} left • ${pct}%</div>
+                            <div class="m3-text-muted">${avgPart}Target ${formatTimeSeconds(targetSecChap)}</div>
                         </div>
                     </button>
                 `;
@@ -10334,16 +10751,24 @@ window.app = {
                     <div class="m3-group-list">${tagRowsHtml}</div>
                 </div>
                 <div class="md:col-span-7 space-y-2">
-                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Focus Areas (Weakest Chapters)</div>
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
+                        <span>Focus Areas (Weakest Chapters)</span>
+                        <span class="font-mono text-[10px] normal-case font-bold">AIR &lt;100 Pace</span>
+                    </div>
                     ${weakHtml}
                 </div>
             </div>
         `;
-
-        animateModalOpen('analyticsModal');
     },
     closeAnalyticsModal() {
         animateModalClose('analyticsModal');
+    },
+    openQuestionFromAnalytics(id) {
+        this.closeAnalyticsModal();
+        setTimeout(() => {
+            if (isVerticalScreen()) this.openImagePopup(id);
+            else this.openScratchpad(id);
+        }, 140);
     },
     jumpToAnalyticsFilter(mode, arg1, arg2 = 'ALL') {
         this.closeAnalyticsModal();
@@ -10354,9 +10779,20 @@ window.app = {
             this.selectSubjectChapter(arg1, arg2);
         } else if (mode === 'TAG') {
             this.setTagFilter(arg1);
+        } else if (mode === 'PAPER') {
+            this.setPaper(arg1);
         }
     },
     drillWeakestChapter() {
+        const hasActiveChapter = Boolean(state.chapter && state.chapter !== 'ALL');
+        if (hasActiveChapter && state.analyticsScope === 'CHAPTER' && this._chapterDrillAction) {
+            const act = this._chapterDrillAction;
+            this.closeAnalyticsModal();
+            if (act === 'UNSOLVED') this.setStatus('UNSOLVED');
+            else if (act === 'STARRED') this.setStatus('STARRED');
+            else if (act === 'CBT') setTimeout(() => this.openCbtSetupModal(), 120);
+            return;
+        }
         if (!this._weakestChapterTarget) return;
         this.jumpToAnalyticsFilter('CHAPTER', this._weakestChapterTarget.subject, this._weakestChapterTarget.chapter);
     },
