@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 7.0.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 7.2.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -3882,7 +3882,7 @@ html:not(.dark) .m3-spoiler-reveal-box {
     box-shadow: inset 0 0 0 1px var(--m3-light-border);
 }
 
-/* Lightbox Spoiler-Glass Footer */
+/* Lightbox Spoiler-Glass Footer (v7.1 — Zero-Collision Structured Pills) */
 .m3-popup-spoiler-bar {
     padding: 10px 14px;
     display: flex;
@@ -3894,44 +3894,101 @@ html:not(.dark) .m3-spoiler-reveal-box {
 }
 .m3-spoiler-glass-pill {
     position: relative;
-    padding: 7px 12px;
-    border-radius: 16px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 18px;
     background-color: var(--m3-dialog-subcard-bg);
     box-shadow: inset 0 0 0 1px var(--m3-dialog-divider);
     font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 8px;
     max-width: 100%;
-    transition: background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast);
+    transition:
+        background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        box-shadow var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
+}
+.m3-spoiler-glass-pill:active {
+    transform: scale(0.985);
+}
+.m3-spoiler-glass-pill.is-revealed {
+    background-color: var(--m3-dialog-item-bg);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 26%, var(--m3-dialog-divider));
+}
+.m3-spoiler-glass-pill.is-hint.is-revealed {
+    flex: 1 1 280px;
+    align-items: flex-start;
+}
+.m3-spoiler-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface-variant);
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding-top: 1px;
+}
+.m3-spoiler-mask {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 96px;
+    max-width: 170px;
+    min-height: 20px;
+    overflow: hidden;
+    border-radius: 10px;
+    padding: 0 4px;
 }
 .m3-spoiler-glass-content {
-    filter: blur(6.5px);
-    opacity: 0.55;
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    filter: blur(6px);
+    opacity: 0.36;
     user-select: none;
-    transition: filter 260ms var(--md-sys-motion-effects-default), opacity 260ms var(--md-sys-motion-effects-default);
+    transition:
+        filter 240ms var(--md-sys-motion-effects-default),
+        opacity 240ms var(--md-sys-motion-effects-default);
 }
-.m3-spoiler-glass-pill.is-revealed .m3-spoiler-glass-content {
-    filter: blur(0px);
-    opacity: 1;
-    user-select: text;
-}
-.m3-spoiler-glass-pill .m3-spoiler-tap-hint {
+.m3-spoiler-tap-hint {
     position: absolute;
     inset: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 10.5px;
+    white-space: nowrap;
+    font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.01em;
     color: var(--md-sys-color-primary);
     pointer-events: none;
-    transition: opacity 180ms var(--md-sys-motion-effects-fast);
+    transition: opacity 160ms var(--md-sys-motion-effects-fast);
+}
+.m3-spoiler-glass-pill.is-revealed .m3-spoiler-mask {
+    min-width: 0;
+    max-width: none;
+    overflow: visible;
+    padding: 0;
+}
+.m3-spoiler-glass-pill.is-revealed .m3-spoiler-glass-content {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    filter: blur(0px);
+    opacity: 1;
+    user-select: text;
 }
 .m3-spoiler-glass-pill.is-revealed .m3-spoiler-tap-hint {
     opacity: 0;
+    visibility: hidden;
 }
 
 /* (#4) Interactive Mastery Tile & Analytics Bars */
@@ -4156,4 +4213,16 @@ html:not(.dark) .m3-skeleton-card {
 }
 .m3-wb-pinned-strip.is-expanded {
     max-height: 54%;
+}
+/* v7.2 Chapter Mastery Pace Badge & Focus Queue Polish */
+.m3-analytics-pace-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: var(--md-sys-shape-corner-full);
+    font-family: var(--md-sys-typescale-font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    white-space: nowrap;
 }
