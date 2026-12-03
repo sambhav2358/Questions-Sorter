@@ -2018,7 +2018,6 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
     const backdrop = document.getElementById('customDropdownBackdrop');
     if (!menu || !backdrop || !anchorEl) return;
 
-    // If tapping the exact same open trigger again, toggle it closed
     if (activeDropdownAnchorEl === anchorEl && !menu.classList.contains('hidden')) {
         closeCustomDropdown();
         return;
@@ -2030,12 +2029,44 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
     activeDropdownAnchorEl = anchorEl;
     anchorEl.classList.add('is-dropdown-open');
 
+    const hasRichRows = options.some(o => o.badge !== undefined || typeof o.progressPct === 'number');
+    menu.classList.toggle('has-rich-rows', hasRichRows);
+
     menu.innerHTML = options.map((opt, idx) => {
         const isSel = String(opt.value) === String(currentVal);
+        const hasProgress = typeof opt.progressPct === 'number';
+        const pct = hasProgress ? Math.max(0, Math.min(100, Math.round(opt.progressPct))) : 0;
+        const dividerHtml = opt.dividerTop ? `<div class="m3-menu-divider"></div>` : '';
+
+        if (hasProgress || opt.badge !== undefined) {
+            return `
+                ${dividerHtml}
+                <button type="button" data-idx="${idx}" class="m3-custom-menu-item m3-custom-menu-rich ${hasProgress ? 'has-progress' : ''} ${isSel ? 'selected' : ''}">
+                    <span class="w-full flex items-center justify-between gap-2 min-w-0">
+                        <span class="flex items-center gap-2 min-w-0 flex-1">
+                            ${opt.icon ? `<i class="ph-bold ${escapeHtml(opt.icon)} text-xs shrink-0 opacity-80"></i>` : ''}
+                            <span class="truncate font-semibold">${escapeHtml(opt.label)}</span>
+                        </span>
+                        <span class="flex items-center gap-1.5 shrink-0">
+                            ${opt.badge !== undefined ? `<span class="m3-menu-count-pill">${escapeHtml(opt.badge)}</span>` : ''}
+                            ${isSel ? `<i class="ph-bold ph-check text-xs shrink-0"></i>` : ''}
+                        </span>
+                    </span>
+                    ${hasProgress ? `
+                        <span class="m3-menu-progress-track">
+                            <span class="m3-menu-progress-fill" style="width: ${pct}%;"></span>
+                        </span>
+                    ` : ''}
+                </button>
+            `;
+        }
+
         return `
+            ${dividerHtml}
             <button type="button" data-idx="${idx}" class="m3-custom-menu-item ${isSel ? 'selected' : ''}">
                 <span class="flex items-center gap-2.5 min-w-0 flex-1">
                     ${opt.colorDot ? `<span class="w-3.5 h-3.5 rounded-full inline-block shrink-0" style="background:${opt.colorDot}; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent);"></span>` : ''}
+                    ${opt.icon ? `<i class="ph-bold ${escapeHtml(opt.icon)} text-xs shrink-0 opacity-80"></i>` : ''}
                     <span class="m3-menu-item-label">${escapeHtml(opt.label)}</span>
                 </span>
                 ${isSel ? `<i class="ph-bold ph-check text-xs shrink-0"></i>` : ''}
@@ -2057,7 +2088,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
 
     const rect = anchorEl.getBoundingClientRect();
     const maxViewportW = Math.max(200, window.innerWidth - 20);
-    const targetW = Math.min(maxViewportW, Math.max(rect.width, 200));
+    const targetW = Math.min(maxViewportW, Math.max(rect.width, hasRichRows ? 256 : 200));
     menu.style.width = `${Math.round(targetW)}px`;
 
     const menuW = menu.offsetWidth || targetW;
@@ -9481,25 +9512,53 @@ window.app = {
         appendSolverLog('🛑 Solver stopped by user.', 'error');
         toast('Stopped AI Solver.', 'warn');
     },
-
     openPaperMenu(anchorEl) {
         const paperMap = new Map();
+        let totalSolved = 0;
         state.questions.forEach(q => {
-            const p = q.paperName || 'Default Paper';
-            if (!paperMap.has(p)) paperMap.set(p, { total: 0, solved: 0 });
-            const st = paperMap.get(p);
+            const pName = q.paperName || 'Default Paper';
+            if (!paperMap.has(pName)) paperMap.set(pName, { total: 0, solved: 0 });
+            const st = paperMap.get(pName);
             st.total++;
-            if (q.solved) st.solved++;
+            if (q.solved) {
+                st.solved++;
+                totalSolved++;
+            }
         });
-        const papers = Array.from(paperMap.entries());
+    
+        const totalAll = state.questions.length;
+        const sortedPapers = Array.from(paperMap.entries()).sort((a, b) =>
+            a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: 'base' })
+        );
+    
         const opts = [
-            { value: 'ALL', label: `All Papers (${papers.length})` },
-            ...papers.map(([p, st]) => ({ value: p, label: `${p} (${st.solved}/${st.total})` })),
-            { value: '__MANAGE__', label: '⚙ Manage Papers & Answer Keys...' }
+            {
+                value: 'ALL',
+                label: 'All Papers',
+                badge: `${totalSolved}/${totalAll}`,
+                progressPct: totalAll > 0 ? (totalSolved / totalAll) * 100 : 0
+            },
+            ...sortedPapers.map(([pName, st]) => ({
+                value: pName,
+                label: pName,
+                badge: `${st.solved}/${st.total}`,
+                progressPct: st.total > 0 ? (st.solved / st.total) * 100 : 0
+            })),
+            {
+                value: '__MANAGE_PAPERS__',
+                label: 'Manage Papers...',
+                icon: 'ph-sliders-horizontal',
+                dividerTop: true
+            }
         ];
+    
         openCustomDropdown(anchorEl, opts, state.paper, (val) => {
-            if (val === '__MANAGE__') this.openPaperManagerModal();
-            else this.setPaper(val);
+            if (val === '__MANAGE_PAPERS__') {
+                this.openPaperManagerModal();
+                return;
+            }
+            state.paper = val;
+            renderAll();
         });
     },
     openSortMenu(anchorEl) {
