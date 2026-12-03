@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 7.2.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.0.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -14,7 +14,418 @@ if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
-try { indexedDB.deleteDatabase('JEEQuestionVaultDB'); } catch (_) {}
+// ===========================================================================
+// v8.0 CORE #1: STRICT HTML ESCAPER, XSS SANITIZER & SUBJECT TINT HELPER (#15)
+// ===========================================================================
+function escapeHtml(raw) {
+    return String(raw ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function sanitizeRenderedHtml(dirtyHtml) {
+    const str = String(dirtyHtml ?? '');
+    if (typeof window.DOMPurify !== 'undefined' && typeof window.DOMPurify.sanitize === 'function') {
+        return window.DOMPurify.sanitize(str, {
+            USE_PROFILES: { html: true, svg: true, mathMl: true },
+            ADD_ATTR: ['style', 'class', 'aria-hidden', 'xmlns', 'encoding', 'viewBox', 'd', 'width', 'height', 'preserveAspectRatio'],
+            FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'form', 'input', 'textarea', 'button', 'link', 'meta', 'style'],
+            FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'javascript']
+        });
+    }
+    return str
+        .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+        .replace(/<(?:iframe|object|embed|form|style|link|meta)[^>]*>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+        .replace(/javascript:/gi, '');
+}
+
+function getSubjectBadgeClass(subject) {
+    if (subject === 'Physics') return 'm3-subj-physics';
+    if (subject === 'Chemistry') return 'm3-subj-chemistry';
+    if (subject === 'Mathematics') return 'm3-subj-maths';
+    return 'm3-primary-pill';
+}
+
+// ===========================================================================
+// v8.0 CORE #4: LOCAL INDEXEDDB CACHE (INSTANT STARTUP & OFFLINE RESILIENCE)
+// ===========================================================================
+const VaultIDBCache = (() => {
+    const DB_NAME = 'JEEQuestionVaultCacheV1';
+    const STORE_NAME = 'vault';
+    let dbPromise = null;
+
+    const openDb = () => {
+        if (dbPromise) return dbPromise;
+        dbPromise = new Promise((resolve, reject) => {
+            if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
+            const req = indexedDB.open(DB_NAME, 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                    db.createObjectStore(STORE_NAME);
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error || new Error('IDB open error'));
+        });
+        return dbPromise;
+    };
+
+    return {
+        async load() {
+            try {
+                const db = await openDb();
+                return await new Promise((resolve) => {
+                    const tx = db.transaction(STORE_NAME, 'readonly');
+                    const store = tx.objectStore(STORE_NAME);
+                    const qReq = store.get('questions');
+                    const mReq = store.get('meta');
+                    let questions = null, meta = null;
+                    qReq.onsuccess = () => { questions = qReq.result || null; };
+                    mReq.onsuccess = () => { meta = mReq.result || null; };
+                    tx.oncomplete = () => resolve({ questions, meta });
+                    tx.onerror = () => resolve({ questions: null, meta: null });
+                });
+            } catch (_) {
+                return { questions: null, meta: null };
+            }
+        },
+        async save(questions, meta = {}) {
+            try {
+                const db = await openDb();
+                return await new Promise((resolve) => {
+                    const tx = db.transaction(STORE_NAME, 'readwrite');
+                    const store = tx.objectStore(STORE_NAME);
+                    store.put(questions, 'questions');
+                    store.put({
+                        ...meta,
+                        savedAt: new Date().toISOString(),
+                        count: Array.isArray(questions) ? questions.length : 0
+                    }, 'meta');
+                    tx.oncomplete = () => resolve(true);
+                    tx.onerror = () => resolve(false);
+                });
+            } catch (_) {
+                return false;
+            }
+        }
+    };
+})();
+
+let idbSaveTimer = null;
+function scheduleLocalCacheSave(immediate = false) {
+    clearTimeout(idbSaveTimer);
+    const run = async () => {
+        const ok = await VaultIDBCache.save(state.questions, {
+            lastKnownCloudUpdatedAt: state.lastKnownCloudUpdatedAt || null
+        });
+        const el = document.getElementById('idbCacheStatusInfo');
+        if (el && ok) {
+            el.textContent = `Offline IndexedDB Cache: ${state.questions.length} questions saved (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+        }
+    };
+    if (immediate) run();
+    else idbSaveTimer = setTimeout(run, 320);
+}
+
+// ===========================================================================
+// v8.0 CORE #10: SECTION-AWARE PAPER RECONSTRUCTION & ANSWER KEY PARSER
+// ===========================================================================
+function inferQuestionTypeFromRecord(q) {
+    if (q?.questionType && ['NUMERICAL', 'SINGLE', 'MULTI'].includes(q.questionType)) return q.questionType;
+    const ans = String(q?.answerKey || '').trim().toUpperCase();
+    if (ans && ans !== 'NOT SOLVED YET') {
+        const optOnly = ans.replace(/[\(\)\[\]\s,;]/g, '');
+        if (/^[A-D]{2,4}$/.test(optOnly)) return 'MULTI';
+        if (/^[A-D]$/.test(optOnly)) return 'SINGLE';
+        if (/^-?\d+(\.\d+)?$/.test(ans.replace(/[\(\)]/g, ''))) return 'NUMERICAL';
+    }
+    const ocr = String(q?.ocrText || '') + ' ' + String(q?.firstLineSnippet || '') + ' ' + String(q?.lastLineSnippet || '');
+    const optHits = (ocr.match(/(?:\([A-D]\)|\b[A-D]\)\s)/g) || []).length;
+    if (optHits >= 2 || /which of the following|list-i|column-i|choose the correct/i.test(ocr)) {
+        return /statement\s*\(s\)|is\s*\(are\)|one or more/i.test(ocr) ? 'MULTI' : 'MCQ';
+    }
+    return 'NUMERICAL';
+}
+
+function classifyAnswerStringType(ansRaw) {
+    const s = String(ansRaw || '').trim().toUpperCase().replace(/^[\(\[]+|[\)\]]+$/g, '').trim();
+    if (!s) return 'UNKNOWN';
+    const compact = s.replace(/[\s,;]+/g, '');
+    if (/^[A-D]{2,4}$/.test(compact)) return 'MULTI';
+    if (/^[A-D]$/.test(compact)) return 'SINGLE';
+    if (/^-?\d+(\.\d+)?$/.test(s)) return 'NUMERICAL';
+    return 'OTHER';
+}
+
+function normalizeDisplayAnswer(ansRaw) {
+    const s = String(ansRaw || '').trim().replace(/^[\(\[]+|[\)\]]+$/g, '').trim();
+    const upper = s.toUpperCase();
+    const compact = upper.replace(/[\s,;]+/g, '');
+    if (/^[A-D]{2,4}$/.test(compact)) {
+        return Array.from(new Set(compact.split(''))).sort().join(', ');
+    }
+    if (/^[A-D]$/.test(compact)) return compact;
+    return s;
+}
+
+function reconstructPaperStructure(paperName) {
+    const rawList = state.questions.filter(q => (q.paperName || 'Default Paper') === paperName);
+    const subjRank = (s) => (s === 'Physics' ? 1 : (s === 'Chemistry' ? 2 : (s === 'Mathematics' ? 3 : 4)));
+
+    // Reconstruct exact PDF reading order: paperOrder -> page -> createdAt
+    const ordered = [...rawList].sort((a, b) => {
+        const hasOrdA = typeof a.paperOrder === 'number' && a.paperOrder > 0;
+        const hasOrdB = typeof b.paperOrder === 'number' && b.paperOrder > 0;
+        if (hasOrdA && hasOrdB && a.paperOrder !== b.paperOrder) return a.paperOrder - b.paperOrder;
+        const pA = Number(a.page) || 0, pB = Number(b.page) || 0;
+        if (pA !== pB) return pA - pB;
+        const cA = Number(a.createdAt) || 0, cB = Number(b.createdAt) || 0;
+        if (cA !== cB) return cA - cB;
+        return subjRank(a.subject) - subjRank(b.subject);
+    });
+
+    // Auto-detect section runs whenever subject changes, explicit section changes, or Q# resets backward
+    const groups = [];
+    let currGroup = null;
+    let prevSubj = null;
+    let prevSec = '';
+    let prevNum = -1;
+    const subjRunCounter = {};
+
+    ordered.forEach((q, idx) => {
+        const numVal = parseFloat(String(q.questionNumber || '').replace(/[^\d.]/g, ''));
+        const validNum = Number.isFinite(numVal) ? numVal : -1;
+        const explicitSec = String(q.section || '').trim();
+
+        const isNewSubject = q.subject !== prevSubj;
+        const isNewExplicitSec = Boolean(explicitSec && prevSec && explicitSec !== prevSec);
+        const isBackwardReset = !isNewSubject && validNum > 0 && prevNum > 0 && validNum <= prevNum && (validNum === 1 || prevNum - validNum >= 2);
+
+        if (!currGroup || isNewSubject || isNewExplicitSec || isBackwardReset) {
+            subjRunCounter[q.subject] = (subjRunCounter[q.subject] || 0) + 1;
+            const runIdx = subjRunCounter[q.subject];
+            const secLabel = explicitSec || `Section Run ${runIdx}`;
+            currGroup = {
+                key: `${q.subject}::${runIdx}`,
+                subject: q.subject,
+                runIdx,
+                section: secLabel,
+                questions: []
+            };
+            groups.push(currGroup);
+        }
+
+        currGroup.questions.push({
+            q,
+            seqIndex: idx + 1,
+            inGroupIndex: currGroup.questions.length + 1,
+            sectionLabel: currGroup.section,
+            inferredType: inferQuestionTypeFromRecord(q)
+        });
+
+        prevSubj = q.subject;
+        prevSec = explicitSec || currGroup.section;
+        if (validNum > 0) prevNum = validNum;
+    });
+
+    groups.forEach(g => {
+        const mcqCnt = g.questions.filter(x => x.inferredType !== 'NUMERICAL').length;
+        g.dominantType = mcqCnt >= g.questions.length / 2 ? 'MCQ' : 'NUMERICAL';
+    });
+
+    return { orderedQuestions: ordered, groups };
+}
+
+function parseAnswerKeyTextStructured(rawText) {
+    const text = String(rawText || '').replace(/\r/g, '\n');
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) return [];
+
+    const entries = [];
+    let currentSubject = null;
+    let currentSection = '';
+    let pendingQNums = null;
+
+    const isAnswerToken = (tok) => {
+        const clean = String(tok || '').trim().replace(/^[\(\[]+|[\)\]]+$/g, '').trim();
+        if (!clean) return false;
+        if (/^[A-D](?:[,/&+][A-D])*$/i.test(clean)) return true;
+        if (/^[A-D]{1,4}$/i.test(clean)) return true;
+        if (/^-?\d+(?:\.\d+)?$/.test(clean)) return true;
+        return false;
+    };
+
+    const detectSubj = (line) => {
+        if (/\b(?:part\s*\d*\s*[:\-]?\s*)?physics\b/i.test(line)) return 'Physics';
+        if (/\b(?:part\s*\d*\s*[:\-]?\s*)?chemistry\b/i.test(line)) return 'Chemistry';
+        if (/\b(?:part\s*\d*\s*[:\-]?\s*)?math(?:ematics|s)?\b/i.test(line)) return 'Mathematics';
+        return null;
+    };
+
+    const detectSec = (line) => {
+        const m = line.match(/\b(SECTION\s*[-–:]?\s*[IVX0-9]+(?:\s*\([ivx0-9a-z]+\))?)/i);
+        return m ? m[1].replace(/\s+/g, ' ').toUpperCase() : null;
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+
+        if (/^(?:answer\s*keys?|key\s*sheet|solutions?)$/i.test(line)) continue;
+
+        const foundSubj = detectSubj(line);
+        const foundSec = detectSec(line);
+        if (foundSubj && line.length < 48) {
+            currentSubject = foundSubj;
+            if (foundSec) currentSection = foundSec;
+            else currentSection = '';
+            pendingQNums = null;
+            continue;
+        }
+        if (foundSec && line.length < 42) {
+            currentSection = foundSec;
+            pendingQNums = null;
+            continue;
+        }
+
+        // Case 1: Horizontal Q. row (Allen/Resonance table: "Q. | 1 | 2 | 3" or vertical cells)
+        if (/^Q\.?(?:\s*No\.?)?[\s|:]*$/i.test(line)) {
+            const qNums = [];
+            let j = i + 1;
+            while (j < lines.length && /^\|?\s*\d{1,3}\s*$/.test(lines[j])) {
+                qNums.push(lines[j].replace(/[^\d]/g, ''));
+                j++;
+            }
+            if (qNums.length > 0) {
+                pendingQNums = qNums;
+                i = j - 1;
+                continue;
+            }
+        }
+        if (/^Q\.?(?:\s*No\.?)?[\s|:]+(\d+(?:[\s|]+\d+)+)$/i.test(line)) {
+            pendingQNums = line.replace(/^Q\.?(?:\s*No\.?)?[\s|:]+/i, '').split(/[\s|]+/).filter(x => /^\d+$/.test(x));
+            continue;
+        }
+
+        // Case 2: Matching A. row right after a Q. row
+        if (pendingQNums && pendingQNums.length > 0) {
+            if (/^A(?:ns)?\.?[\s|:]*$/i.test(line)) {
+                const ansList = [];
+                let j = i + 1;
+                while (j < lines.length && ansList.length < pendingQNums.length) {
+                    const tok = lines[j].replace(/^\|+/, '').trim();
+                    if (detectSubj(tok) || detectSec(tok) || /^Q\.?/i.test(tok)) break;
+                    if (isAnswerToken(tok)) ansList.push(tok);
+                    j++;
+                }
+                if (ansList.length > 0) {
+                    ansList.forEach((aTok, idx) => {
+                        const ans = normalizeDisplayAnswer(aTok);
+                        entries.push({
+                            rawNum: pendingQNums[idx] || String(entries.length + 1),
+                            answer: ans,
+                            answerType: classifyAnswerStringType(ans),
+                            subjectHint: currentSubject,
+                            sectionHint: currentSection
+                        });
+                    });
+                    pendingQNums = null;
+                    i = j - 1;
+                    continue;
+                }
+            }
+            const strippedA = line.replace(/^A(?:ns)?\.?[\s|:]+/i, '').replace(/\|/g, ' ').trim();
+            const rowToks = strippedA.split(/\s+/).filter(Boolean);
+            const mergedToks = [];
+            for (const tk of rowToks) {
+                if (mergedToks.length > 0 && /,$/.test(mergedToks[mergedToks.length - 1])) {
+                    mergedToks[mergedToks.length - 1] += tk;
+                } else {
+                    mergedToks.push(tk);
+                }
+            }
+            if (mergedToks.length > 0 && mergedToks.every(isAnswerToken) && mergedToks.length <= pendingQNums.length + 2) {
+                mergedToks.forEach((aTok, idx) => {
+                    const ans = normalizeDisplayAnswer(aTok);
+                    entries.push({
+                        rawNum: pendingQNums[idx] || String(entries.length + 1),
+                        answer: ans,
+                        answerType: classifyAnswerStringType(ans),
+                        subjectHint: currentSubject,
+                        sectionHint: currentSection
+                    });
+                });
+                pendingQNums = null;
+                continue;
+            }
+            const vertTok = line.replace(/^\|+/, '').trim();
+            if (isAnswerToken(vertTok)) {
+                const ansList = [vertTok];
+                let j = i + 1;
+                while (j < lines.length && ansList.length < pendingQNums.length) {
+                    const tk = lines[j].replace(/^\|+/, '').trim();
+                    if (detectSubj(tk) || detectSec(tk) || /^Q\.?/i.test(tk) || !isAnswerToken(tk)) break;
+                    ansList.push(tk);
+                    j++;
+                }
+                if (ansList.length === pendingQNums.length) {
+                    ansList.forEach((aTok, idx) => {
+                        const ans = normalizeDisplayAnswer(aTok);
+                        entries.push({
+                            rawNum: pendingQNums[idx],
+                            answer: ans,
+                            answerType: classifyAnswerStringType(ans),
+                            subjectHint: currentSubject,
+                            sectionHint: currentSection
+                        });
+                    });
+                    pendingQNums = null;
+                    i = j - 1;
+                    continue;
+                }
+            }
+        }
+
+        // Case 3: Inline pairs like "1. (B)  2. (A, C)  3. 12.50" or "Q1: A,D" or "1 - C"
+        const pairRx = /(?:^|[\s;|])(?:Q\.?\s*)?(\d{1,3})\s*[\.\)\:\-–→]\s*\(?\s*([A-Da-d](?:\s*,\s*[A-Da-d])*|-?\d+(?:\.\d+)?)\s*\)?(?=$|[\s;|])/g;
+        let pm;
+        let foundPairsOnLine = 0;
+        while ((pm = pairRx.exec(line)) !== null) {
+            const ans = normalizeDisplayAnswer(pm[2]);
+            entries.push({
+                rawNum: pm[1],
+                answer: ans,
+                answerType: classifyAnswerStringType(ans),
+                subjectHint: currentSubject,
+                sectionHint: currentSection
+            });
+            foundPairsOnLine++;
+        }
+        if (foundPairsOnLine > 0) continue;
+
+        // Case 4: Plain space/comma/newline separated answers (e.g. "B C A,D 12.5 5")
+        const plainToks = line.replace(/\|/g, ' ').split(/\s+/).filter(Boolean);
+        if (plainToks.length > 0 && plainToks.every(isAnswerToken)) {
+            plainToks.forEach(tk => {
+                const ans = normalizeDisplayAnswer(tk);
+                entries.push({
+                    rawNum: '',
+                    answer: ans,
+                    answerType: classifyAnswerStringType(ans),
+                    subjectHint: currentSubject,
+                    sectionHint: currentSection
+                });
+            });
+        }
+    }
+
+    return entries;
+}
+
 
 const DEFAULT_GIST_ID = '9259f71c65f635b809f348a7216b6e53';
 
@@ -582,9 +993,21 @@ const state = {
     pdfExportIds: [],
     cmdPaletteResults: [],
     cmdPaletteActiveIdx: 0,
-    cbtConfig: { source: 'CURRENT', count: 10, minutes: 30, shuffle: true },
+    cbtConfig: { source: 'CURRENT', count: 10, minutes: 30, shuffle: true, scheme: 'JEE_MAIN' },
     cbtSession: null,
-    analyticsScope: 'GLOBAL'
+    analyticsScope: 'GLOBAL',
+    lastKnownCloudUpdatedAt: localStorage.getItem('jee_cloud_updated_at') || '',
+    pendingConflictContext: null,
+    popupZoom: 1.0,
+    popupPanX: 0,
+    popupPanY: 0,
+    quickEditQId: null,
+    akPaper: '',
+    akScope: 'WHOLE',
+    akMode: 'AUTO',
+    akTab: 'IMPORT',
+    akSkippedIndices: new Set(),
+    akLastPreviewRows: []
 };
 
 const generateUniqueId = () => Date.now() * 1000 + (state.nextId++ % 1000);
@@ -1613,7 +2036,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
             <button type="button" data-idx="${idx}" class="m3-custom-menu-item ${isSel ? 'selected' : ''}">
                 <span class="flex items-center gap-2.5 min-w-0 flex-1">
                     ${opt.colorDot ? `<span class="w-3.5 h-3.5 rounded-full inline-block shrink-0" style="background:${opt.colorDot}; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent);"></span>` : ''}
-                    <span class="m3-menu-item-label">${opt.label}</span>
+                    <span class="m3-menu-item-label">${escapeHtml(opt.label)}</span>
                 </span>
                 ${isSel ? `<i class="ph-bold ph-check text-xs shrink-0"></i>` : ''}
             </button>
@@ -2137,7 +2560,7 @@ function toast(msg, type = 'info') {
     const iconName = isWarn ? 'ph-warning-circle' : (isSuccess ? 'ph-check' : 'ph-sparkle');
     el.innerHTML = `
         <span class="m3-android-toast-badge"><i class="ph-bold ${iconName}"></i></span>
-        <span class="truncate">${msg}</span>
+        <span class="truncate">${escapeHtml(msg)}</span>
     `;
 
     const dismiss = () => {
@@ -2162,8 +2585,8 @@ function showUndoSnackbar(msg, actionLabel = 'Undo', onAction = null, durationMs
     const el = document.createElement('div');
     el.className = 'm3-undo-snackbar';
     el.innerHTML = `
-        <span class="leading-snug">${msg}</span>
-        <button type="button" class="m3-undo-snackbar-btn">${actionLabel}</button>
+        <span class="leading-snug">${escapeHtml(msg)}</span>
+        <button type="button" class="m3-undo-snackbar-btn">${escapeHtml(actionLabel)}</button>
     `;
     const dismiss = () => {
         if (el._dismissed) return;
@@ -2827,6 +3250,7 @@ function ensureQuestionAspectRatio(q) {
 
 
 function sortAndRefreshQuestions(skipRender = false) {
+    const paperDupCheck = new Map();
     state.questions.forEach(q => {
         if (q.id === undefined || q.id === null) q.id = generateUniqueId();
         if (!q.uid) q.uid = generateQuestionUid();
@@ -2837,9 +3261,18 @@ function sortAndRefreshQuestions(skipRender = false) {
         if (q.reattemptTime === undefined) q.reattemptTime = 0;
         if (q.noteTag === undefined) q.noteTag = '';
         if (q.mistakeNote === undefined) q.mistakeNote = '';
+        if (q.section === undefined) q.section = '';
         if (!Array.isArray(q.eliminatedOptions)) q.eliminatedOptions = [];
         ensureQuestionAspectRatio(q);
+
+        const pKey = q.paperName || 'Default Paper';
+        const qKey = String(q.questionNumber || '').trim();
+        if (!paperDupCheck.has(pKey)) paperDupCheck.set(pKey, { seen: new Set(), hasDup: false });
+        const info = paperDupCheck.get(pKey);
+        if (info.seen.has(qKey)) info.hasDup = true;
+        else info.seen.add(qKey);
     });
+
     state.questions.sort((a, b) => {
         if (state.sortBy === 'TIME_DESC') {
             const tDiff = (Number(b.timeSpent) || 0) - (Number(a.timeSpent) || 0);
@@ -2848,10 +3281,22 @@ function sortAndRefreshQuestions(skipRender = false) {
             const cDiff = (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
             if (cDiff !== 0) return cDiff;
         }
+        const samePaper = (a.paperName || '') === (b.paperName || '');
+        const pInfo = paperDupCheck.get(a.paperName || 'Default Paper');
+        if (samePaper && (pInfo?.hasDup || (a.paperOrder && b.paperOrder))) {
+            if (typeof a.paperOrder === 'number' && typeof b.paperOrder === 'number' && a.paperOrder !== b.paperOrder) {
+                return a.paperOrder - b.paperOrder;
+            }
+            const pDiff = (Number(a.page) || 0) - (Number(b.page) || 0);
+            if (pDiff !== 0) return pDiff;
+            const cDiff = (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+            if (cDiff !== 0) return cDiff;
+        }
         const nA = parseFloat(String(a.questionNumber).replace(/[^\d.]/g, '')) || 9999;
         const nB = parseFloat(String(b.questionNumber).replace(/[^\d.]/g, '')) || 9999;
         return nA !== nB ? nA - nB : String(a.questionNumber).localeCompare(String(b.questionNumber));
     });
+    scheduleLocalCacheSave(false);
     updateCloudStatusUI(state.isSyncingCloud ? 'syncing' : 'idle');
     updateQuotaBadgesEverywhere();
     if (!skipRender && !state.isExtracting) {
@@ -2864,6 +3309,7 @@ function scheduleCloudAutoSync(skipFullRender = false, allowEmptyPush = false) {
     if (!skipFullRender) {
         sortAndRefreshQuestions();
     } else {
+        scheduleLocalCacheSave(false);
         refreshCountsAndDrawerOnly();
     }
     if (!getGithubToken() || !isCloudAutoSyncEnabled() || state.isExtracting) return;
@@ -2931,7 +3377,7 @@ async function refreshLearningMemoryFromCloudQuietly(timeoutMs = 2500) {
     }
 }
 
-async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
+async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, forceOverwrite = false) {
     const tokenInp = document.getElementById('githubTokenInput');
     if (tokenInp?.value.trim()) localStorage.setItem('jee_github_pat', tokenInp.value.trim());
 
@@ -2990,6 +3436,27 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
         });
         if (checkRes.ok) {
             const existingGist = await checkRes.json();
+            // v8.0 #2: Multi-Device Cloud Sync Conflict Guard
+            const remoteManifestStr = existingGist.files?.['jee_vault_manifest.json']?.content;
+            if (!forceOverwrite && remoteManifestStr && state.lastKnownCloudUpdatedAt) {
+                try {
+                    const rm = JSON.parse(remoteManifestStr);
+                    const remoteMs = rm?.updatedAt ? new Date(rm.updatedAt).getTime() : 0;
+                    const localKnownMs = new Date(state.lastKnownCloudUpdatedAt).getTime();
+                    if (remoteMs && localKnownMs && remoteMs > localKnownMs + 2000) {
+                        state.pendingConflictContext = {
+                            manualNotify,
+                            allowEmptyPush,
+                            remoteManifest: rm,
+                            existingGist
+                        };
+                        state.isSyncingCloud = false;
+                        updateCloudStatusUI('idle');
+                        window.app.openCloudConflictModal(rm);
+                        return;
+                    }
+                } catch (_) {}
+            }
             // Merge cloud learning memory into localStorage BEFORE pushing so no other device's corrections are ever overwritten
             await syncLearningMemoryFromGistFiles(existingGist.files);
             Object.keys(existingGist.files || {}).forEach(oldFile => {
@@ -3021,6 +3488,12 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
         });
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const pushedManifest = JSON.parse(filesPayload['jee_vault_manifest.json'].content);
+        if (pushedManifest?.updatedAt) {
+            state.lastKnownCloudUpdatedAt = pushedManifest.updatedAt;
+            localStorage.setItem('jee_cloud_updated_at', pushedManifest.updatedAt);
+        }
+        scheduleLocalCacheSave(true);
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         updateCloudStatusUI('idle');
         if (manualNotify) {
@@ -3040,7 +3513,7 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false) {
     }
 }
 
-async function pullFromCloudGist(manualNotify = false) {
+async function pullFromCloudGist(manualNotify = false, opts = {}) {
     const tokenInp = document.getElementById('githubTokenInput');
     if (tokenInp?.value.trim()) localStorage.setItem('jee_github_pat', tokenInp.value.trim());
 
@@ -3063,14 +3536,23 @@ async function pullFromCloudGist(manualNotify = false) {
         const gistData = await res.json();
         const memSyncRes = await syncLearningMemoryFromGistFiles(gistData.files);
         const manifestContent = gistData.files?.['jee_vault_manifest.json']?.content;
+        let parsedManifest = null;
         if (manifestContent) {
             try {
-                const parsedManifest = JSON.parse(manifestContent);
+                parsedManifest = JSON.parse(manifestContent);
                 if (parsedManifest.rateLimit) {
                     state.rateLimit = normalizeRateLimitObj(parsedManifest.rateLimit);
                     localStorage.setItem('jee_rate_limit_cache', JSON.stringify(state.rateLimit));
                 }
             } catch (_) {}
+        }
+
+        // If booted instantly from IndexedDB and Cloud manifest timestamp matches, skip redundant full re-render!
+        if (opts?.silentBackground && parsedManifest?.updatedAt && state.lastKnownCloudUpdatedAt &&
+            parsedManifest.updatedAt === state.lastKnownCloudUpdatedAt && state.questions.length > 0) {
+            state.isSyncingCloud = false;
+            updateCloudStatusUI('idle');
+            return;
         }
 
         const restoredQuestions = [];
@@ -3105,6 +3587,11 @@ async function pullFromCloudGist(manualNotify = false) {
                 eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
             };
         });                
+        if (parsedManifest?.updatedAt) {
+            state.lastKnownCloudUpdatedAt = parsedManifest.updatedAt;
+            localStorage.setItem('jee_cloud_updated_at', parsedManifest.updatedAt);
+        }
+        await VaultIDBCache.save(state.questions, { lastKnownCloudUpdatedAt: state.lastKnownCloudUpdatedAt || null });
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         await runSynchronizedCloudPortalReveal();
 
@@ -3552,7 +4039,10 @@ async function startPdfExtraction() {
     const defaultSubj = state.pdfDefaultSubject || 'AUTO';
     const useLocalAiBorders = Boolean(document.getElementById('pdfUseLocalAiBordersChk')?.checked);
     const reviewBeforeSaving = Boolean(document.getElementById('pdfReviewAfterExtractChk')?.checked);
+    const autoParseAnswerKeys = Boolean(document.getElementById('pdfAutoParseAnswerKeyChk')?.checked);
     const useGeminiVerifier = Boolean(document.getElementById('pdfGeminiVerifyBordersChk')?.checked);
+    const detectedAnswerKeyPagesText = [];
+    let runningPaperSection = '';
     let manualModeForRemaining = Boolean(document.getElementById('pdfManualCropModeChk')?.checked);
     const startP = Math.max(1, parseInt(document.getElementById('startPageInput').value, 10) || 1);
     const endP = Math.min(state.pdfDoc.numPages, parseInt(document.getElementById('endPageInput').value, 10) || state.pdfDoc.numPages);
@@ -3710,7 +4200,34 @@ async function startPdfExtraction() {
 
             const pageInfo = (pageAnalysis.pages || [])[0];
             if (!pageInfo || pageInfo.isAnswerKeyPage || !pageInfo.canvas) {
-                appendExtractLog(`Page ${pageNum}: Skipped Answer Key / Solutions page`, 'stitch');
+                if (autoParseAnswerKeys && pageInfo?.isAnswerKeyPage) {
+                    try {
+                        const akPdfPage = await state.pdfDoc.getPage(pageNum);
+                        const tc = await akPdfPage.getTextContent();
+                        const rowBuckets = [];
+                        for (const item of (tc.items || [])) {
+                            const txt = String(item.str || '').trim();
+                            if (!txt) continue;
+                            const y = Math.round((item.transform?.[5] || 0) / 5) * 5;
+                            const x = item.transform?.[4] || 0;
+                            let bucket = rowBuckets.find(b => Math.abs(b.y - y) <= 6);
+                            if (!bucket) { bucket = { y, items: [] }; rowBuckets.push(bucket); }
+                            bucket.items.push({ x, txt });
+                        }
+                        rowBuckets.sort((a, b) => b.y - a.y);
+                        const pageText = rowBuckets.map(b => b.items.sort((u, v) => u.x - v.x).map(u => u.txt).join(' ')).join('\n');
+                        if (pageText && /\b(?:answer\s*key|section|part\s*1|q\.)/i.test(pageText) && !/\bexplain\s*question\b|\bsolution\s*:/i.test(pageText)) {
+                            detectedAnswerKeyPagesText.push(pageText);
+                            appendExtractLog(`🔑 Page ${pageNum}: Captured Answer Key table locally!`, 'success');
+                        } else {
+                            appendExtractLog(`Page ${pageNum}: Skipped Solutions page`, 'stitch');
+                        }
+                    } catch (_) {
+                        appendExtractLog(`Page ${pageNum}: Skipped Answer Key / Solutions page`, 'stitch');
+                    }
+                } else {
+                    appendExtractLog(`Page ${pageNum}: Skipped Answer Key / Solutions page`, 'stitch');
+                }
                 updateExtractActiveTelemetry({
                     pageNum: `${pageNum} / ${endP}`,
                     stagePill: 'Answer Key • Skipped',
@@ -4134,6 +4651,12 @@ async function startPdfExtraction() {
                     id: generateUniqueId(),
                     uid: generateQuestionUid(),
                     questionNumber: rawQNum.toUpperCase() === 'CONT' ? cleanNum : rawQNum,
+                    section: (() => {
+                        const secMatch = `${blockHeaderStr} ${leadHeaderCheck}`.match(/\b(SECTION\s*[-–:]?\s*[IVX0-9]+(?:\s*\([ivx0-9a-z]+\))?)/i);
+                        if (secMatch) runningPaperSection = secMatch[1].replace(/\s+/g, ' ').toUpperCase();
+                        return runningPaperSection;
+                    })(),
+                    paperOrder: extractedCount + 1,
                     subject: finalSubject,
                     chapter: finalChapter,
                     paperName,
@@ -4199,6 +4722,34 @@ async function startPdfExtraction() {
         }
 
         if (state.cancelExtractionRequested) return;
+
+        // =============================================================
+        // v8.0 #10: AUTO-APPLY OFFLINE PARSED PDF ANSWER KEYS TO BATCH
+        // =============================================================
+        if (autoParseAnswerKeys && detectedAnswerKeyPagesText.length > 0 && batchQuestions.length > 0) {
+            try {
+                const parsedAk = parseAnswerKeyTextStructured(detectedAnswerKeyPagesText.join('\n'));
+                if (parsedAk.length > 0) {
+                    let appliedAkCount = 0;
+                    const orderedBatch = [...batchQuestions].sort((a, b) => (a.paperOrder || 0) - (b.paperOrder || 0));
+                    orderedBatch.forEach((qItem, qIdx) => {
+                        const entry = parsedAk[qIdx];
+                        if (entry && entry.answer) {
+                            qItem.answerKey = entry.answer;
+                            if (entry.answerType && ['NUMERICAL', 'SINGLE', 'MULTI'].includes(entry.answerType)) {
+                                qItem.questionType = entry.answerType;
+                            }
+                            appliedAkCount++;
+                        }
+                    });
+                    if (appliedAkCount > 0) {
+                        appendExtractLog(`🔑 Auto-mapped ${appliedAkCount}/${batchQuestions.length} Answer Keys offline from PDF!`, 'success');
+                    }
+                }
+            } catch (akErr) {
+                console.warn('Auto answer-key parse warning:', akErr);
+            }
+        }
 
         // =============================================================
         // POST-EXTRACTION REVIEW STUDIO (Optional)
@@ -4629,17 +5180,18 @@ function buildCardHtml(q) {
                     <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
 
                     <div class="m3-card-dropdown-group min-w-0" onclick="if(${isSelMode}) event.stopPropagation();">
-                        <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn shrink-0">
-                            <span class="card-subj-label">${shortSubj}</span>
+                        <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn ${getSubjectBadgeClass(q.subject)} shrink-0">
+                            <span class="card-subj-label">${escapeHtml(shortSubj)}</span>
                             <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
                         </button>
                         <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[175px]">
-                            <span class="card-chap-label truncate">${q.chapter}</span>
+                            <span class="card-chap-label truncate">${escapeHtml(q.chapter)}</span>
                             <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
                         </button>
                     </div>
 
-                    ${q.noteTag ? `<button type="button" onclick="event.stopPropagation(); window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</button>` : ''}
+                    ${q.section ? `<span class="hidden sm:inline-flex px-2 py-0.5 rounded-full m3-surface-low text-[9px] font-mono font-bold m3-text-muted shrink-0">${escapeHtml(q.section)}</span>` : ''}
+                    ${q.noteTag ? `<button type="button" onclick="event.stopPropagation(); window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${escapeHtml(q.noteTag)}</button>` : ''}
                     ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
                     ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
                 </div>
@@ -5000,11 +5552,20 @@ function buildPopupCardHtml(q, idx, total) {
             </div>
         </div>
 
-        <div class="w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
-            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${q.questionNumber}" class="w-full max-w-full h-auto block mx-auto rounded-xl select-none">
+        <div class="popup-zoom-stage w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" data-zoom-qid="${q.id}" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
+            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${escapeHtml(q.questionNumber)}" ondblclick="window.app.togglePopupZoomDoubleTap()" class="popup-zoom-img w-full max-w-full h-auto block mx-auto rounded-xl select-none">
+            <div class="popup-zoom-hud m3-icon-group m3-glass-hud" onclick="event.stopPropagation()">
+                <button type="button" onclick="window.app.adjustPopupZoom(-0.4)" class="m3-icon-group-btn" title="Zoom Out"><i class="ph-bold ph-minus"></i></button>
+                <button type="button" onclick="window.app.resetPopupZoom()" class="m3-icon-group-btn !px-2.5 font-mono text-[10.5px] font-extrabold" title="Reset Zoom"><span class="popup-zoom-pct">100%</span></button>
+                <button type="button" onclick="window.app.adjustPopupZoom(0.4)" class="m3-icon-group-btn" title="Zoom In"><i class="ph-bold ph-plus"></i></button>
+            </div>
         </div>
 
         <div class="m3-popup-spoiler-bar shrink-0">
+            <button type="button" onclick="window.app.openQuickEditQuestionModal(${q.id})" class="h-8 px-3 m3-btn-tonal text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0" title="Edit Q.#, Answer Key, Hint &amp; Note">
+                <i class="ph-bold ph-pencil-simple text-xs"></i>
+                <span>Edit</span>
+            </button>
             ${q.hint && String(q.hint).trim().length > 2 ? `
                 <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'hint', this)" class="m3-spoiler-glass-pill is-hint ${state.popupRevealedHints.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur 1-line hint">
                     <span class="m3-spoiler-label">
@@ -5069,6 +5630,77 @@ function renderPopupCarouselSlots() {
         track.style.transition = 'none';
         track.style.transform = 'translate3d(-100vw, 0, 0)';
     }
+    state.popupZoom = 1.0;
+    state.popupPanX = 0;
+    state.popupPanY = 0;
+    bindPopupZoomPanHandlers();
+}
+
+function applyPopupZoomTransform() {
+    const stage = document.querySelector('#popupSlideCurr .popup-zoom-stage');
+    const img = document.querySelector('#popupSlideCurr .popup-zoom-img');
+    const pctEl = document.querySelector('#popupSlideCurr .popup-zoom-pct');
+    if (!stage || !img) return;
+    const z = Math.max(1, Math.min(3.2, Number(state.popupZoom) || 1));
+    state.popupZoom = z;
+    if (z <= 1.01) {
+        state.popupPanX = 0;
+        state.popupPanY = 0;
+    }
+    stage.classList.toggle('is-zoomed', z > 1.02);
+    img.style.transform = z <= 1.01 ? '' : `translate3d(${state.popupPanX.toFixed(1)}px, ${state.popupPanY.toFixed(1)}px, 0) scale(${z.toFixed(2)})`;
+    if (pctEl) pctEl.textContent = `${Math.round(z * 100)}%`;
+}
+
+function bindPopupZoomPanHandlers() {
+    const stage = document.querySelector('#popupSlideCurr .popup-zoom-stage');
+    if (!stage || stage._zoomBound) return;
+    stage._zoomBound = true;
+
+    let panning = false, sx = 0, sy = 0, ox = 0, oy = 0, lastTapAt = 0;
+
+    stage.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button')) return;
+        if (e.pointerType === 'touch') {
+            const now = Date.now();
+            if (now - lastTapAt < 280) {
+                lastTapAt = 0;
+                window.app.togglePopupZoomDoubleTap();
+                return;
+            }
+            lastTapAt = now;
+        }
+        if ((state.popupZoom || 1) <= 1.02) return;
+        panning = true;
+        sx = e.clientX; sy = e.clientY;
+        ox = state.popupPanX; oy = state.popupPanY;
+        stage.classList.add('is-panning');
+        try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    stage.addEventListener('pointermove', (e) => {
+        if (!panning) return;
+        e.preventDefault();
+        const maxPan = Math.max(220, stage.clientWidth * (state.popupZoom - 1) * 0.65);
+        const maxPanY = Math.max(220, stage.clientHeight * (state.popupZoom - 1) * 0.85);
+        state.popupPanX = Math.max(-maxPan, Math.min(maxPan, ox + (e.clientX - sx)));
+        state.popupPanY = Math.max(-maxPanY, Math.min(maxPanY, oy + (e.clientY - sy)));
+        applyPopupZoomTransform();
+    });
+
+    const endPan = () => {
+        if (!panning) return;
+        panning = false;
+        stage.classList.remove('is-panning');
+    };
+    stage.addEventListener('pointerup', endPan);
+    stage.addEventListener('pointercancel', endPan);
+
+    stage.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey && (state.popupZoom || 1) <= 1.02) return;
+        e.preventDefault();
+        window.app.adjustPopupZoom(e.deltaY < 0 ? 0.25 : -0.25);
+    }, { passive: false });
 }
 
 function animatePopupCarouselToNeighbor(dir) {
@@ -5115,7 +5747,7 @@ function initPopupSwipeNavigation() {
     };
 
     const onDragStart = (clientX, clientY, target) => {
-        if (state.isPopupAnimating) return;
+        if (state.isPopupAnimating || (state.popupZoom || 1) > 1.02) return;
         if (target && target.closest && target.closest('button')) return;
         isDragging = true;
         lockAxis = null;
@@ -5678,11 +6310,12 @@ function renderMarkdownAndLatex(rawStr) {
         }
     } catch (_) {}
 
-    // 3. Restore rendered KaTeX HTML spans
+    // 3. Sanitize Markdown HTML BEFORE restoring trusted KaTeX spans (#1 XSS guard)
+    html = sanitizeRenderedHtml(html);
     for (const item of mathPlaceholders) {
         html = html.split(item.token).join(item.html);
     }
-    return html;
+    return sanitizeRenderedHtml(html);
 }
 
 function refreshScratchpadTopBarAndHints() {
@@ -8850,12 +9483,24 @@ window.app = {
     },
 
     openPaperMenu(anchorEl) {
-        const papers = Array.from(new Set(state.questions.map(q => q.paperName).filter(Boolean)));
+        const paperMap = new Map();
+        state.questions.forEach(q => {
+            const p = q.paperName || 'Default Paper';
+            if (!paperMap.has(p)) paperMap.set(p, { total: 0, solved: 0 });
+            const st = paperMap.get(p);
+            st.total++;
+            if (q.solved) st.solved++;
+        });
+        const papers = Array.from(paperMap.entries());
         const opts = [
             { value: 'ALL', label: `All Papers (${papers.length})` },
-            ...papers.map(p => ({ value: p, label: p }))
+            ...papers.map(([p, st]) => ({ value: p, label: `${p} (${st.solved}/${st.total})` })),
+            { value: '__MANAGE__', label: '⚙ Manage Papers & Answer Keys...' }
         ];
-        openCustomDropdown(anchorEl, opts, state.paper, (val) => this.setPaper(val));
+        openCustomDropdown(anchorEl, opts, state.paper, (val) => {
+            if (val === '__MANAGE__') this.openPaperManagerModal();
+            else this.setPaper(val);
+        });
     },
     openSortMenu(anchorEl) {
         openCustomDropdown(anchorEl, SORT_MODES, state.sortBy, (val, _lbl, picked) => {
@@ -8967,13 +9612,17 @@ window.app = {
         const container = getActiveBoardContainer();
         const opts = [
             { value: 'GRID', label: `Switch Grid (${state.wbGridMode})` },
-            { value: 'EXPORT_PNG', label: 'Download Board as PNG' },
-            { value: 'ADD_PAGE', label: `Add Blank Page (Total: ${container.pages.length})` },
-            ...(container.pages.length > 1 ? [{ value: 'DEL_PAGE', label: `Delete Current Page (P.${container.currentPage + 1})` }] : []),
-            { value: 'CLEAR_PAGE', label: 'Clear Current Page Ink' }
+            { value: 'EXPORT_FULL_PDF', label: `Export Solution PDF (${container.pages.length}p)` },
+            { value: 'EXPORT_FULL_PNG', label: `Export Full Solution PNG` },
+            { value: 'EXPORT_PNG', label: 'Current View PNG' },
+            { value: 'ADD_PAGE', label: `Add Blank Page (${container.pages.length})` },
+            ...(container.pages.length > 1 ? [{ value: 'DEL_PAGE', label: `Delete Page ${container.currentPage + 1}` }] : []),
+            { value: 'CLEAR_PAGE', label: 'Clear Page Ink' }
         ];
         openCustomDropdown(anchorEl, opts, '', (action) => {
             if (action === 'GRID') this.cycleWhiteboardGrid();
+            else if (action === 'EXPORT_FULL_PDF') this.exportWhiteboardFullSolution('PDF');
+            else if (action === 'EXPORT_FULL_PNG') this.exportWhiteboardFullSolution('PNG');
             else if (action === 'EXPORT_PNG') this.exportWhiteboardPng();
             else if (action === 'ADD_PAGE') this.addWhiteboardPage();
             else if (action === 'DEL_PAGE') this.deleteCurrentWhiteboardPage();
@@ -9088,18 +9737,24 @@ window.app = {
         const opts = [
             { value: 'PUSH', label: 'Push to Cloud' },
             { value: 'PULL', label: 'Pull from Cloud' },
+            { value: 'BULK_AK', label: 'Bulk Answer Key Importer' },
+            { value: 'PAPERS', label: 'Manage Papers' },
             { value: 'PDF', label: 'Export as PDF' },
             { value: 'EXPORT', label: 'Export JSON' },
             { value: 'DEDUP', label: 'Remove Duplicates' },
-            { value: 'OCR', label: 'Re-Index OCR' }
+            { value: 'OCR', label: 'Re-Index OCR' },
+            { value: 'SHORTCUTS', label: 'Keyboard Shortcuts (?)' }
         ];
         openCustomDropdown(anchorEl, opts, '', (act) => {
             if (act === 'PUSH') this.pushToCloudGist(true);
             else if (act === 'PULL') this.pullFromCloudGist(true);
+            else if (act === 'BULK_AK') this.openBulkAnswerKeyModal();
+            else if (act === 'PAPERS') this.openPaperManagerModal();
             else if (act === 'PDF') this.openPdfExportModal('FILTERED');
             else if (act === 'EXPORT') this.exportBackupJson();
             else if (act === 'DEDUP') this.runDeduplication(true);
             else if (act === 'OCR') this.runBackgroundLocalOcrForExistingQuestions(true);
+            else if (act === 'SHORTCUTS') this.openShortcutsModal();
         });
     },
 
@@ -9152,14 +9807,26 @@ window.app = {
     },
     setSearch(v) {
         state.search = v || '';
-        document.getElementById('clearSearchBtn')?.classList.toggle('hidden', !state.search.trim());
-        renderFeed();
+        const hasText = Boolean(state.search.trim());
+        document.getElementById('clearSearchBtn')?.classList.toggle('hidden', !hasText);
+        const cmdBtn = document.getElementById('cmdPaletteTriggerBtn');
+        if (cmdBtn) {
+            cmdBtn.classList.toggle('hidden', hasText);
+            cmdBtn.classList.toggle('sm:inline-flex', !hasText);
+        }
+        clearTimeout(this._searchDebounceTimer);
+        this._searchDebounceTimer = setTimeout(() => renderFeed(), 160);
     },
     clearSearch() {
+        clearTimeout(this._searchDebounceTimer);
         state.search = '';
         const inp = document.getElementById('searchBox');
         if (inp) inp.value = '';
         document.getElementById('clearSearchBtn')?.classList.add('hidden');
+        const cmdBtn = document.getElementById('cmdPaletteTriggerBtn');
+        if (cmdBtn) {
+            cmdBtn.classList.add('hidden', 'sm:inline-flex');
+        }
         renderFeed();
     },
     renderDrawerChapters,
@@ -10814,7 +11481,10 @@ window.app = {
     },
     buildCommandPaletteItems() {
         const items = [
-            { id: 'cbt', icon: 'ph-exam', group: 'Actions', title: 'Start JEE CBT Practice Test', subtitle: 'Timed exam simulator with palette & grading', run: () => this.openCbtSetupModal() },
+            { id: 'cbt', icon: 'ph-exam', group: 'Actions', title: 'Start JEE CBT Practice Test', subtitle: 'Timed exam simulator (JEE Main & Advanced schemes)', run: () => this.openCbtSetupModal() },
+            { id: 'bulk-ak', icon: 'ph-key', group: 'Actions', title: 'Bulk Import Answer Key / Quick Sheet', subtitle: 'Paste, PDF, OCR, or fast Enter-key answer entry', run: () => this.openBulkAnswerKeyModal() },
+            { id: 'papers', icon: 'ph-files', group: 'Actions', title: 'Open Paper Manager', subtitle: 'View progress, rename, or delete papers', run: () => this.openPaperManagerModal() },
+            { id: 'shortcuts', icon: 'ph-keyboard', group: 'Actions', title: 'Keyboard Shortcuts Cheat-Sheet', subtitle: 'View all hotkeys (? key)', run: () => this.openShortcutsModal() },
             { id: 'pdf', icon: 'ph-file-pdf', group: 'Actions', title: 'Export Revision PDF', subtitle: 'Printable sheet with separators & mapped Answer Key table', run: () => this.openPdfExportModal(state.multiSelectMode && state.selectedIds.size > 0 ? 'SELECTED' : 'FILTERED') },
             { id: 'analytics', icon: 'ph-chart-polar', group: 'Actions', title: 'Open Mastery & Mistake Analytics', subtitle: 'Subject wavy rings, tags & weakest chapters', run: () => this.openAnalyticsModal() },
             { id: 'select', icon: 'ph-checks', group: 'Actions', title: state.multiSelectMode ? 'Exit Multi-Select Mode' : 'Enter Multi-Select Mode', subtitle: 'Bulk move, tag, delete or export selected questions as PDF', run: () => this.toggleMultiSelectMode() },
@@ -11437,6 +12107,13 @@ window.app = {
         document.querySelectorAll('#cbtSourceChips [data-cbt-src]').forEach(btn => {
             btn.classList.toggle('selected', btn.getAttribute('data-cbt-src') === state.cbtConfig.source);
         });
+        const currScheme = state.cbtConfig.scheme || 'JEE_MAIN';
+        document.querySelectorAll('#cbtSchemeCards [data-cbt-scheme]').forEach(btn => {
+            const active = btn.getAttribute('data-cbt-scheme') === currScheme;
+            btn.classList.toggle('cbt-scheme-active', active);
+            const ic = btn.querySelector('.cbt-scheme-chk');
+            if (ic) ic.classList.toggle('opacity-0', !active);
+        });
         const pool = this.getCbtPoolList();
         const cntInp = document.getElementById('cbtCountInput');
         const minInp = document.getElementById('cbtMinutesInput');
@@ -11464,6 +12141,7 @@ window.app = {
 
         state.cbtSession = {
             questions: picked,
+            scheme: state.cbtConfig.scheme || 'JEE_MAIN',
             currentIdx: 0,
             remainingSec: minutes * 60,
             totalSec: minutes * 60,
@@ -11635,49 +12313,100 @@ window.app = {
         if (!Number.isNaN(num) && /^-?\d+(\.\d+)?$/.test(s)) return String(num);
         return s.replace(/\s+/g, '');
     },
+    gradeCbtResponse(q, userAnsRaw, scheme = 'JEE_MAIN') {
+        const normUser = this.normalizeAnswerForCompare(userAnsRaw);
+        const normKey = this.normalizeAnswerForCompare(q.answerKey);
+        if (!normUser) return { verdict: 'UNATTEMPTED', marks: 0, maxMarks: 4, qType: 'UNKNOWN' };
+        if (!normKey) return { verdict: 'UNMAPPED', marks: 0, maxMarks: 0, qType: 'UNKNOWN' };
+
+        const isKeyOpts = /^[A-D]+$/.test(normKey);
+        const isUserOpts = /^[A-D]+$/.test(normUser);
+        const qType = isKeyOpts ? (normKey.length > 1 ? 'MULTI' : 'SINGLE') : 'NUMERICAL';
+
+        if (scheme === 'JEE_ADV') {
+            if (qType === 'MULTI') {
+                if (normUser === normKey) return { verdict: 'CORRECT', marks: 4, maxMarks: 4, qType };
+                if (isUserOpts) {
+                    const keySet = new Set(normKey.split(''));
+                    const userArr = normUser.split('');
+                    const hasWrong = userArr.some(ch => !keySet.has(ch));
+                    if (!hasWrong && userArr.length > 0) {
+                        return { verdict: 'PARTIAL', marks: userArr.length, maxMarks: 4, qType };
+                    }
+                }
+                return { verdict: 'WRONG', marks: -2, maxMarks: 4, qType };
+            }
+            if (qType === 'SINGLE') {
+                return normUser === normKey
+                    ? { verdict: 'CORRECT', marks: 3, maxMarks: 3, qType }
+                    : { verdict: 'WRONG', marks: -1, maxMarks: 3, qType };
+            }
+            const eqNum = !Number.isNaN(Number(normUser)) && !Number.isNaN(Number(normKey)) && Math.abs(Number(normUser) - Number(normKey)) < 1e-4;
+            return (normUser === normKey || eqNum)
+                ? { verdict: 'CORRECT', marks: 4, maxMarks: 4, qType }
+                : { verdict: 'WRONG', marks: 0, maxMarks: 4, qType };
+        }
+
+        // JEE MAIN (+4/-1 MCQ, +4/0 Numerical)
+        if (qType === 'NUMERICAL') {
+            const eqNum = !Number.isNaN(Number(normUser)) && !Number.isNaN(Number(normKey)) && Math.abs(Number(normUser) - Number(normKey)) < 1e-4;
+            return (normUser === normKey || eqNum)
+                ? { verdict: 'CORRECT', marks: 4, maxMarks: 4, qType }
+                : { verdict: 'WRONG', marks: 0, maxMarks: 4, qType };
+        }
+        return normUser === normKey
+            ? { verdict: 'CORRECT', marks: 4, maxMarks: 4, qType }
+            : { verdict: 'WRONG', marks: -1, maxMarks: 4, qType };
+    },
     submitCbtExam() {
         const s = state.cbtSession;
         if (!s || s.submitted) return;
         s.submitted = true;
         clearInterval(s.timerId);
 
-        let correct = 0, wrong = 0, unattempted = 0, unmapped = 0;
+        const scheme = s.scheme || 'JEE_MAIN';
+        const schemeLabel = scheme === 'JEE_ADV'
+            ? 'JEE Advanced (+4/+1/-2 Multi • +3/-1 Single • +4/0 Num)'
+            : 'JEE Main (+4/-1 MCQ • +4/0 Num)';
+        let correct = 0, partial = 0, wrong = 0, unattempted = 0, unmapped = 0;
+        let score = 0, maxScore = 0;
         const correctIds = [], wrongIds = [];
+
         const rows = s.questions.map((q, idx) => {
             const resp = s.responses[idx];
-            // Persist elapsed solve time back into the question vault!
             const liveQ = state.questions.find(item => item.id === q.id);
             if (liveQ && resp.elapsedSec > 0) {
                 liveQ.timeSpent = (Number(liveQ.timeSpent) || 0) + resp.elapsedSec;
             }
             const userAns = this.cbtGetResponseStr(resp);
-            const normUser = this.normalizeAnswerForCompare(userAns);
+            const g = this.gradeCbtResponse(q, userAns, scheme);
             const normKey = this.normalizeAnswerForCompare(q.answerKey);
-
-            let verdict = 'UNATTEMPTED';
-            if (!normUser) {
-                unattempted++;
-            } else if (!normKey) {
-                verdict = 'UNMAPPED';
-                unmapped++;
-            } else if (normUser === normKey) {
-                verdict = 'CORRECT';
-                correct++;
-                correctIds.push(q.id);
-            } else {
-                verdict = 'WRONG';
-                wrong++;
-                wrongIds.push(q.id);
+            if (normKey) {
+                const keyType = /^[A-D]+$/.test(normKey) ? (normKey.length > 1 ? 'MULTI' : 'SINGLE') : 'NUMERICAL';
+                maxScore += (scheme === 'JEE_ADV' && keyType === 'SINGLE') ? 3 : 4;
             }
-            return { idx: idx + 1, q, userAns: userAns || '—', actualAns: (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : 'Unmapped', verdict, sec: resp.elapsedSec };
+            score += g.marks;
+            if (g.verdict === 'CORRECT') { correct++; correctIds.push(q.id); }
+            else if (g.verdict === 'PARTIAL') { partial++; }
+            else if (g.verdict === 'WRONG') { wrong++; wrongIds.push(q.id); }
+            else if (g.verdict === 'UNMAPPED') { unmapped++; }
+            else { unattempted++; }
+
+            return {
+                idx: idx + 1,
+                q,
+                userAns: userAns || '—',
+                actualAns: (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : 'Unmapped',
+                verdict: g.verdict,
+                marks: g.marks,
+                sec: resp.elapsedSec
+            };
         });
 
         s.correctIds = correctIds;
         s.wrongIds = wrongIds;
-        const score = correct * 4 - wrong;
-        const maxScore = (correct + wrong + unattempted) * 4;
-        const gradedTotal = correct + wrong;
-        const accuracy = gradedTotal > 0 ? Math.round((correct / gradedTotal) * 100) : 0;
+        const gradedTotal = correct + partial + wrong;
+        const accuracy = gradedTotal > 0 ? Math.round(((correct + partial * 0.5) / gradedTotal) * 100) : 0;
         const timeUsed = s.totalSec - s.remainingSec;
 
         document.getElementById('cbtExamStage')?.classList.add('hidden');
@@ -11689,9 +12418,9 @@ window.app = {
                 <div class="max-w-4xl mx-auto space-y-5">
                     <div class="p-5 rounded-[28px] m3-surface-container flex flex-wrap items-center justify-between gap-4">
                         <div>
-                            <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">CBT Exam Complete</div>
+                            <div class="text-[10.5px] font-extrabold uppercase tracking-wider m3-text-muted">${escapeHtml(schemeLabel)}</div>
                             <h2 class="m3-display-small-emp mt-0.5" style="color: var(--md-sys-color-primary);">Score: ${score} <span class="text-base font-mono m3-text-muted">/ ${maxScore}</span></h2>
-                            <p class="text-xs m3-text-muted font-mono mt-1">Accuracy: ${accuracy}% • Time Used: ${formatTimeSeconds(timeUsed)} • Correct: ${correct} • Wrong: ${wrong} • Unattempted: ${unattempted}${unmapped ? ` • Unmapped: ${unmapped}` : ''}</p>
+                            <p class="text-xs m3-text-muted font-mono mt-1">Accuracy: ${accuracy}% • Time Used: ${formatTimeSeconds(timeUsed)} • Correct: ${correct}${partial > 0 ? ` • Partial: ${partial}` : ''} • Wrong: ${wrong} • Unattempted: ${unattempted}${unmapped ? ` • Unmapped: ${unmapped}` : ''}</p>
                         </div>
                         <div class="flex flex-wrap gap-2">
                             ${correctIds.length > 0 ? `<button type="button" onclick="window.app.cbtApplyCorrectAsSolved()" class="h-10 px-4 m3-btn-filled text-xs flex items-center gap-1.5"><i class="ph-bold ph-check-circle"></i><span>Mark ${correctIds.length} Correct Solved</span></button>` : ''}
@@ -11702,17 +12431,21 @@ window.app = {
 
                     <div class="m3-group-list">
                         ${rows.map(r => {
-                            const pillCls = r.verdict === 'CORRECT' ? 'm3-badge-success' : (r.verdict === 'WRONG' ? 'm3-badge-error' : (r.verdict === 'UNMAPPED' ? 'm3-badge-warn' : 'm3-surface-highest'));
+                            const badgeCls = r.verdict === 'CORRECT'
+                                ? 'm3-badge-success'
+                                : (r.verdict === 'WRONG' ? 'm3-badge-error' : (r.verdict === 'PARTIAL' ? 'm3-primary-pill' : 'm3-badge-warn'));
+                            const marksBadge = r.marks > 0 ? `+${r.marks}` : `${r.marks}`;
                             return `
-                                <div class="p-3.5 m3-group-item flex flex-wrap items-center justify-between gap-3 text-xs">
-                                    <div class="flex items-center gap-2.5 min-w-0">
-                                        <span class="px-2.5 py-0.5 rounded-full font-mono font-extrabold text-[11px] ${pillCls}">Q.${r.idx} • ${r.verdict}</span>
-                                        <span class="font-bold truncate">${r.q.subject} • ${r.q.chapter}</span>
+                                <div class="px-4 py-3 m3-group-item flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(r.q.subject)} font-mono text-[10.5px] font-extrabold">Q.${r.idx}</span>
+                                        <span class="font-bold truncate">${escapeHtml(r.q.subject)} • ${escapeHtml(r.q.chapter)}</span>
                                     </div>
-                                    <div class="flex items-center gap-3 font-mono text-[11px] shrink-0">
-                                        <span>You: <strong>${r.userAns}</strong></span>
-                                        <span>Key: <strong style="color: var(--md-sys-color-primary);">${r.actualAns}</strong></span>
+                                    <div class="flex items-center gap-2.5 font-mono text-[11px] shrink-0">
+                                        <span>You: <strong>${escapeHtml(r.userAns)}</strong></span>
+                                        <span>Key: <strong style="color: var(--md-sys-color-primary);">${escapeHtml(r.actualAns)}</strong></span>
                                         <span class="m3-text-muted">${formatTimeSeconds(r.sec)}</span>
+                                        <span class="px-2.5 py-0.5 rounded-full ${badgeCls} text-[10px] font-extrabold">${r.verdict} (${marksBadge})</span>
                                     </div>
                                 </div>
                             `;
@@ -11746,6 +12479,813 @@ window.app = {
         modal?.classList.add('hidden');
         modal?.classList.remove('flex');
         renderAll();
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #2: MULTI-DEVICE CLOUD CONFLICT RESOLVER
+    // =========================================================================
+    openCloudConflictModal(remoteManifest) {
+        const meta = document.getElementById('cloudConflictMeta');
+        if (meta) {
+            const remTime = remoteManifest?.updatedAt ? new Date(remoteManifest.updatedAt).toLocaleString() : 'Unknown';
+            const locTime = state.lastKnownCloudUpdatedAt ? new Date(state.lastKnownCloudUpdatedAt).toLocaleString() : 'Unknown';
+            meta.innerHTML = `
+                <div class="flex items-center justify-between"><span>Cloud Updated:</span><strong style="color: var(--md-sys-color-warning);">${escapeHtml(remTime)}</strong></div>
+                <div class="flex items-center justify-between"><span>Cloud Questions:</span><strong>${Number(remoteManifest?.totalQuestions) || 0}</strong></div>
+                <div class="flex items-center justify-between"><span>Your Last Pull:</span><span>${escapeHtml(locTime)}</span></div>
+                <div class="flex items-center justify-between"><span>Local Questions:</span><strong>${state.questions.length}</strong></div>
+            `;
+        }
+        animateModalOpen('cloudConflictModal');
+    },
+    async resolveCloudConflict(choice) {
+        const ctx = state.pendingConflictContext;
+        state.pendingConflictContext = null;
+        animateModalClose('cloudConflictModal');
+        if (!ctx || choice === 'CANCEL') return;
+
+        if (choice === 'OVERWRITE') {
+            await pushToCloudGist(ctx.manualNotify, ctx.allowEmptyPush, true);
+            return;
+        }
+
+        if (choice === 'MERGE') {
+            try {
+                const remoteQs = [];
+                for (const [fName, fileObj] of Object.entries(ctx.existingGist?.files || {})) {
+                    if (!fName.startsWith('jee_vault_paper_')) continue;
+                    let rawJson = fileObj.content;
+                    if (fileObj.truncated && fileObj.raw_url) {
+                        rawJson = await (await fetch(fileObj.raw_url, { cache: 'no-store' })).text();
+                    }
+                    if (rawJson) {
+                        const parsed = JSON.parse(rawJson);
+                        if (Array.isArray(parsed)) remoteQs.push(...parsed);
+                    }
+                }
+                const byUid = new Map();
+                remoteQs.forEach(rq => {
+                    const key = rq.uid || String(rq.id);
+                    byUid.set(key, { ...rq });
+                });
+                state.questions.forEach(lq => {
+                    const key = lq.uid || String(lq.id);
+                    const prev = byUid.get(key);
+                    if (!prev) {
+                        byUid.set(key, lq);
+                    } else {
+                        byUid.set(key, {
+                            ...prev,
+                            ...lq,
+                            solved: Boolean(prev.solved || lq.solved),
+                            starred: Boolean(prev.starred || lq.starred),
+                            timeSpent: Math.max(Number(prev.timeSpent) || 0, Number(lq.timeSpent) || 0),
+                            answerKey: (lq.answerKey && lq.answerKey !== 'Not solved yet') ? lq.answerKey : (prev.answerKey || ''),
+                            hint: lq.hint || prev.hint || '',
+                            mistakeNote: lq.mistakeNote || prev.mistakeNote || '',
+                            whiteboardData: lq.whiteboardData || prev.whiteboardData || null
+                        });
+                    }
+                });
+                state.questions = Array.from(byUid.values());
+                sortAndRefreshQuestions(false);
+                toast(`Smart-merged ${state.questions.length} questions — pushing to Cloud...`, 'success');
+                await pushToCloudGist(true, false, true);
+            } catch (err) {
+                toast(`Merge failed: ${err.message}`, 'warn');
+            }
+        }
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #7: LIGHTBOX ZOOM & PAN CONTROLS
+    // =========================================================================
+    adjustPopupZoom(delta) {
+        const next = Math.max(1.0, Math.min(3.2, Number(((state.popupZoom || 1) + delta).toFixed(2))));
+        state.popupZoom = next;
+        applyPopupZoomTransform();
+    },
+    resetPopupZoom() {
+        state.popupZoom = 1.0;
+        state.popupPanX = 0;
+        state.popupPanY = 0;
+        applyPopupZoomTransform();
+    },
+    togglePopupZoomDoubleTap() {
+        if ((state.popupZoom || 1) > 1.15) this.resetPopupZoom();
+        else {
+            state.popupZoom = 2.15;
+            state.popupPanX = 0;
+            state.popupPanY = 0;
+            applyPopupZoomTransform();
+        }
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #8: PAPER MANAGER (PROGRESS, RENAME & DELETE PAPER)
+    // =========================================================================
+    openPaperManagerModal() {
+        closeCustomDropdown();
+        this.renderPaperManagerList();
+        animateModalOpen('paperManagerModal');
+    },
+    closePaperManagerModal() {
+        animateModalClose('paperManagerModal');
+    },
+    renderPaperManagerList() {
+        const listEl = document.getElementById('paperManagerList');
+        const subEl = document.getElementById('paperManagerSubtitle');
+        if (!listEl) return;
+
+        const pMap = new Map();
+        state.questions.forEach(q => {
+            const p = q.paperName || 'Default Paper';
+            if (!pMap.has(p)) pMap.set(p, { total: 0, solved: 0, mapped: 0 });
+            const st = pMap.get(p);
+            st.total++;
+            if (q.solved) st.solved++;
+            if (q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim()) st.mapped++;
+        });
+
+        const entries = Array.from(pMap.entries()).sort((a, b) => b[1].total - a[1].total);
+        if (subEl) subEl.textContent = `${entries.length} paper${entries.length === 1 ? '' : 's'} • ${state.questions.length} total questions`;
+
+        if (entries.length === 0) {
+            listEl.innerHTML = `<div class="p-6 text-center text-xs m3-text-muted">No papers in your vault yet. Import a PDF or photo to begin!</div>`;
+            return;
+        }
+
+        listEl.innerHTML = `<div class="m3-group-list">${entries.map(([pName, st]) => {
+            const pct = st.total ? Math.round((st.solved / st.total) * 100) : 0;
+            const safeJs = pName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return `
+                <div class="p-3.5 m3-group-item flex flex-col gap-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                        <div class="min-w-0 flex-1">
+                            <div class="text-xs font-extrabold truncate">${escapeHtml(pName)}</div>
+                            <div class="text-[10.5px] font-mono m3-text-muted mt-0.5">${st.solved}/${st.total} solved (${pct}%) • ${st.mapped}/${st.total} answers mapped</div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0 flex-wrap">
+                            <button type="button" onclick="window.app.closePaperManagerModal(); window.app.setPaper('${safeJs}');" class="h-8 px-2.5 m3-btn-tonal text-[10.5px]" title="View Paper in Feed">Open</button>
+                            <button type="button" onclick="window.app.closePaperManagerModal(); window.app.openBulkAnswerKeyModal('${safeJs}');" class="h-8 px-2.5 m3-btn-tonal text-[10.5px] inline-flex items-center gap-1" title="Import Answer Key"><i class="ph-bold ph-key text-xs"></i><span>Key</span></button>
+                            <button type="button" onclick="window.app.renamePaperPrompt('${safeJs}')" class="h-8 w-8 rounded-full m3-btn-tonal flex items-center justify-center" title="Rename Paper"><i class="ph-bold ph-pencil-simple text-xs"></i></button>
+                            <button type="button" onclick="window.app.exportPaperAsPdf('${safeJs}')" class="h-8 w-8 rounded-full m3-btn-tonal flex items-center justify-center" title="Export Paper as PDF"><i class="ph-bold ph-file-pdf text-xs"></i></button>
+                            <button type="button" onclick="window.app.deleteEntirePaper('${safeJs}')" class="h-8 w-8 rounded-full m3-btn-error-tonal flex items-center justify-center" title="Delete Entire Paper"><i class="ph-bold ph-trash text-xs"></i></button>
+                        </div>
+                    </div>
+                    <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${pct}%;"></div></div>
+                </div>
+            `;
+        }).join('')}</div>`;
+    },
+    renamePaperPrompt(oldName) {
+        const nextName = window.prompt(`Rename paper "${oldName}" to:`, oldName);
+        if (!nextName || !nextName.trim() || nextName.trim() === oldName) return;
+        const clean = nextName.trim();
+        let changed = 0;
+        state.questions.forEach(q => {
+            if ((q.paperName || 'Default Paper') === oldName) {
+                q.paperName = clean;
+                changed++;
+            }
+        });
+        if (state.paper === oldName) state.paper = clean;
+        this.renderPaperManagerList();
+        scheduleCloudAutoSync(false);
+        toast(`Renamed "${oldName}" → "${clean}" (${changed} questions)`, 'success');
+    },
+    exportPaperAsPdf(paperName) {
+        this.closePaperManagerModal();
+        const ids = state.questions.filter(q => (q.paperName || 'Default Paper') === paperName).map(q => q.id);
+        if (ids.length === 0) return;
+        state.pdfExportScope = 'PAPER';
+        state.pdfExportIds = ids;
+        const questions = state.questions.filter(q => ids.includes(q.id));
+        const mappedCount = questions.filter(q => q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim()).length;
+        const titleInp = document.getElementById('pdfExportTitleInput');
+        if (titleInp) titleInp.value = paperName;
+        const scopeSub = document.getElementById('pdfExportScopeSubtitle');
+        if (scopeSub) scopeSub.textContent = `${questions.length} questions ready • Clean separators & Answer Key table`;
+        const statsLine = document.getElementById('pdfExportStatsLine');
+        if (statsLine) statsLine.textContent = `${questions.length} Question${questions.length === 1 ? '' : 's'} • ${mappedCount} Mapped Answer${mappedCount === 1 ? '' : 's'}`;
+        const scopeBadge = document.getElementById('pdfExportScopeBadge');
+        if (scopeBadge) scopeBadge.textContent = 'Paper';
+        animateModalOpen('pdfExportModal');
+    },
+    deleteEntirePaper(paperName) {
+        const removed = state.questions.filter(q => (q.paperName || 'Default Paper') === paperName);
+        if (removed.length === 0) return;
+        state.questions = state.questions.filter(q => (q.paperName || 'Default Paper') !== paperName);
+        if (state.paper === paperName) state.paper = 'ALL';
+        this.renderPaperManagerList();
+        scheduleCloudAutoSync(false, state.questions.length === 0);
+        showUndoSnackbar(`Deleted "${paperName}" (${removed.length} questions)`, 'Undo', () => {
+            state.questions.push(...removed);
+            this.renderPaperManagerList();
+            scheduleCloudAutoSync(false);
+            toast(`Restored "${paperName}"!`, 'success');
+        }, 6500);
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #9: INLINE MANUAL ANSWER KEY, HINT & Q.# EDITOR
+    // =========================================================================
+    openQuickEditQuestionModal(id) {
+        closeCustomDropdown();
+        const q = state.questions.find(i => i.id === Number(id));
+        if (!q) return;
+        state.quickEditQId = q.id;
+        const t = document.getElementById('quickEditTitle');
+        const s = document.getElementById('quickEditSub');
+        if (t) t.textContent = `Edit Q.${q.questionNumber} (${q.subject})`;
+        if (s) s.textContent = `${q.chapter} • ${q.paperName || 'Vault'}`;
+        const qInp = document.getElementById('qeQNumInput');
+        const secInp = document.getElementById('qeSectionInput');
+        const ansInp = document.getElementById('qeAnswerInput');
+        const hintInp = document.getElementById('qeHintInput');
+        const noteInp = document.getElementById('qeNoteInput');
+        if (qInp) qInp.value = q.questionNumber || '';
+        if (secInp) secInp.value = q.section || '';
+        if (ansInp) ansInp.value = (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : '';
+        if (hintInp) hintInp.value = q.hint || '';
+        if (noteInp) noteInp.value = q.mistakeNote || '';
+        animateModalOpen('quickEditQuestionModal');
+        setTimeout(() => ansInp?.focus(), 80);
+    },
+    closeQuickEditQuestionModal() {
+        animateModalClose('quickEditQuestionModal', () => {
+            state.quickEditQId = null;
+        });
+    },
+    saveQuickEditQuestion() {
+        const q = state.questions.find(i => i.id === Number(state.quickEditQId));
+        if (!q) return;
+        const newQNum = (document.getElementById('qeQNumInput')?.value || '').trim();
+        const newSec = (document.getElementById('qeSectionInput')?.value || '').trim();
+        const newAns = (document.getElementById('qeAnswerInput')?.value || '').trim();
+        const newHint = (document.getElementById('qeHintInput')?.value || '').trim();
+        const newNote = (document.getElementById('qeNoteInput')?.value || '').trim();
+
+        if (newQNum) q.questionNumber = newQNum;
+        q.section = newSec;
+        q.answerKey = newAns ? normalizeDisplayAnswer(newAns) : '';
+        q.hint = newHint;
+        q.mistakeNote = newNote;
+        if (q.answerKey) {
+            const aType = classifyAnswerStringType(q.answerKey);
+            if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(aType)) q.questionType = aType;
+        }
+
+        this.closeQuickEditQuestionModal();
+        if (state.activePopupId === q.id) renderPopupCarouselSlots();
+        if (state.activePadId === q.id) refreshScratchpadTopBarAndHints();
+        scheduleCloudAutoSync(false);
+        toast(`Saved edits to Q.${q.questionNumber}!`, 'success');
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #10: SMART BULK ANSWER KEY IMPORTER & QUICK-TYPE SHEET
+    // =========================================================================
+    openBulkAnswerKeyModal(initialPaper = null) {
+        closeCustomDropdown();
+        const papers = Array.from(new Set(state.questions.map(q => q.paperName || 'Default Paper')));
+        if (papers.length === 0) return toast('Import some questions first before adding Answer Keys!', 'warn');
+
+        state.akPaper = (initialPaper && papers.includes(initialPaper))
+            ? initialPaper
+            : (state.paper !== 'ALL' && papers.includes(state.paper) ? state.paper : papers[0]);
+        state.akScope = 'WHOLE';
+        state.akMode = 'AUTO';
+        state.akTab = 'IMPORT';
+        state.akSkippedIndices = new Set();
+
+        const rawInp = document.getElementById('akRawTextInput');
+        if (rawInp) rawInp.value = '';
+        this.syncBulkAkSelectorsUI();
+        this.setBulkAkTab('IMPORT');
+        animateModalOpen('bulkAnswerKeyModal');
+    },
+    closeBulkAnswerKeyModal() {
+        animateModalClose('bulkAnswerKeyModal');
+    },
+    setBulkAkTab(tab) {
+        state.akTab = tab === 'SHEET' ? 'SHEET' : 'IMPORT';
+        document.getElementById('akTabImportBtn')?.classList.toggle('active', state.akTab === 'IMPORT');
+        document.getElementById('akTabSheetBtn')?.classList.toggle('active', state.akTab === 'SHEET');
+        document.getElementById('akTabImportView')?.classList.toggle('hidden', state.akTab !== 'IMPORT');
+        document.getElementById('akTabSheetView')?.classList.toggle('hidden', state.akTab !== 'SHEET');
+        document.getElementById('akModeWrap')?.classList.toggle('hidden', state.akTab !== 'IMPORT');
+        requestAnimationFrame(() => updateAllSegmentedGliders());
+
+        if (state.akTab === 'SHEET') {
+            this.renderBulkAkQuickSheet();
+        } else {
+            this.recomputeBulkAkPreview();
+        }
+    },
+    syncBulkAkSelectorsUI() {
+        const pLbl = document.getElementById('akPaperSelectLabel');
+        if (pLbl) pLbl.textContent = state.akPaper || 'Select Paper';
+        const { orderedQuestions, groups } = reconstructPaperStructure(state.akPaper);
+        const sLbl = document.getElementById('akScopeSelectLabel');
+        if (sLbl) {
+            if (state.akScope === 'WHOLE') {
+                sLbl.textContent = `Whole Paper (${orderedQuestions.length} Qs)`;
+            } else if (state.akScope.startsWith('SUBJ::')) {
+                const sub = state.akScope.slice(6);
+                const cnt = orderedQuestions.filter(q => q.subject === sub).length;
+                sLbl.textContent = `Subject: ${sub} (${cnt} Qs)`;
+            } else {
+                const g = groups.find(x => x.key === state.akScope);
+                sLbl.textContent = g ? `${g.subject} • ${g.section} (${g.questions.length} Qs)` : 'Whole Paper';
+            }
+        }
+        const mLbl = document.getElementById('akModeSelectLabel');
+        if (mLbl) {
+            const labels = {
+                AUTO: 'Mode: Auto-Detect',
+                SECTION_AWARE: 'Mode: Subject/Section',
+                DIRECT: 'Mode: Direct Q.#',
+                SEQUENTIAL: 'Mode: Sequential (1→N)'
+            };
+            mLbl.textContent = labels[state.akMode] || 'Mode: Auto-Detect';
+        }
+    },
+    openAkPaperMenu(anchorEl) {
+        const papers = Array.from(new Set(state.questions.map(q => q.paperName || 'Default Paper')));
+        const opts = papers.map(p => ({ value: p, label: p }));
+        openCustomDropdown(anchorEl, opts, state.akPaper, (val) => {
+            state.akPaper = val;
+            state.akScope = 'WHOLE';
+            state.akSkippedIndices = new Set();
+            this.syncBulkAkSelectorsUI();
+            if (state.akTab === 'SHEET') this.renderBulkAkQuickSheet();
+            else this.recomputeBulkAkPreview();
+        });
+    },
+    openAkScopeMenu(anchorEl) {
+        const { orderedQuestions, groups } = reconstructPaperStructure(state.akPaper);
+        const subjects = Array.from(new Set(orderedQuestions.map(q => q.subject)));
+        const opts = [
+            { value: 'WHOLE', label: `Whole Paper — Reading Order (${orderedQuestions.length} Qs)` },
+            ...subjects.map(s => ({ value: `SUBJ::${s}`, label: `Subject: ${s} (${orderedQuestions.filter(q => q.subject === s).length} Qs)` })),
+            ...groups.map(g => ({ value: g.key, label: `${g.subject} • ${g.section} (${g.dominantType}, ${g.questions.length} Qs)` }))
+        ];
+        openCustomDropdown(anchorEl, opts, state.akScope, (val) => {
+            state.akScope = val;
+            state.akSkippedIndices = new Set();
+            this.syncBulkAkSelectorsUI();
+            if (state.akTab === 'SHEET') this.renderBulkAkQuickSheet();
+            else this.recomputeBulkAkPreview();
+        });
+    },
+    openAkModeMenu(anchorEl) {
+        const opts = [
+            { value: 'AUTO', label: 'Auto-Detect (Section / Direct / Seq)' },
+            { value: 'SECTION_AWARE', label: 'Subject & Section Aware (PART/SECTION)' },
+            { value: 'DIRECT', label: 'Direct Q.# Match (Aligned Same Way)' },
+            { value: 'SEQUENTIAL', label: 'Sequential Order (1 → N Reading Order)' }
+        ];
+        openCustomDropdown(anchorEl, opts, state.akMode, (val) => {
+            state.akMode = val;
+            state.akSkippedIndices = new Set();
+            this.syncBulkAkSelectorsUI();
+            this.recomputeBulkAkPreview();
+        });
+    },
+    getScopedAkQuestions() {
+        const { orderedQuestions, groups } = reconstructPaperStructure(state.akPaper);
+        const flat = [];
+        groups.forEach(g => g.questions.forEach(item => flat.push(item)));
+
+        if (state.akScope === 'WHOLE') return { items: flat, groups };
+        if (state.akScope.startsWith('SUBJ::')) {
+            const sub = state.akScope.slice(6);
+            return { items: flat.filter(x => x.q.subject === sub), groups: groups.filter(g => g.subject === sub) };
+        }
+        const matchedGroup = groups.find(g => g.key === state.akScope);
+        return { items: matchedGroup ? matchedGroup.questions : flat, groups: matchedGroup ? [matchedGroup] : groups };
+    },
+    toggleBulkAkSkipIndex(keyIdx) {
+        if (state.akSkippedIndices.has(keyIdx)) state.akSkippedIndices.delete(keyIdx);
+        else state.akSkippedIndices.add(keyIdx);
+        this.recomputeBulkAkPreview();
+    },
+    resetBulkAkSkips() {
+        state.akSkippedIndices = new Set();
+        this.recomputeBulkAkPreview();
+    },
+    async loadAnswerKeyFromPdfFile(event) {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        try {
+            toast('Scanning PDF for Answer Key tables...', 'info');
+            const buf = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+            const collected = [];
+            for (let p = 1; p <= pdf.numPages; p++) {
+                const page = await pdf.getPage(p);
+                const tc = await page.getTextContent();
+                const rows = [];
+                for (const it of (tc.items || [])) {
+                    const txt = String(it.str || '').trim();
+                    if (!txt) continue;
+                    const y = Math.round((it.transform?.[5] || 0) / 5) * 5;
+                    const x = it.transform?.[4] || 0;
+                    let b = rows.find(r => Math.abs(r.y - y) <= 6);
+                    if (!b) { b = { y, items: [] }; rows.push(b); }
+                    b.items.push({ x, txt });
+                }
+                rows.sort((a, b) => b.y - a.y);
+                const pageStr = rows.map(r => r.items.sort((u, v) => u.x - v.x).map(u => u.txt).join(' ')).join('\n');
+                const hasAkMarker = /\banswer\s*keys?\b/i.test(pageStr) || (/\bQ\.\s*\d+\s+\d+/.test(pageStr) && !/\bexplain\s*question\b|\bsolution\s*:/i.test(pageStr));
+                if (hasAkMarker) collected.push(pageStr);
+            }
+            const inp = document.getElementById('akRawTextInput');
+            if (collected.length > 0 && inp) {
+                inp.value = collected.join('\n\n');
+                state.akSkippedIndices = new Set();
+                this.recomputeBulkAkPreview();
+                toast(`Extracted Answer Key from ${collected.length} PDF page${collected.length === 1 ? '' : 's'}!`, 'success');
+            } else {
+                toast('No compact Answer Key table page found in that PDF. Try pasting text directly.', 'warn');
+            }
+        } catch (err) {
+            toast(`PDF read failed: ${err.message}`, 'warn');
+        } finally {
+            event.target.value = '';
+        }
+    },
+    async loadAnswerKeyFromImageFile(event) {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        try {
+            toast('Reading Answer Key photo with local OCR...', 'info');
+            const worker = await getLocalTesseractWorker();
+            const ret = await worker.recognize(file);
+            const rawOcr = String(ret?.data?.text || '').trim();
+            const inp = document.getElementById('akRawTextInput');
+            if (inp && rawOcr) {
+                inp.value = rawOcr;
+                state.akSkippedIndices = new Set();
+                this.recomputeBulkAkPreview();
+                toast('OCR read complete — review the mapping table!', 'success');
+            } else {
+                toast('Could not read clear text from that photo.', 'warn');
+            }
+        } catch (err) {
+            toast(`OCR failed: ${err.message}`, 'warn');
+        } finally {
+            event.target.value = '';
+        }
+    },
+    recomputeBulkAkPreview() {
+        const rawText = document.getElementById('akRawTextInput')?.value || '';
+        const overwrite = Boolean(document.getElementById('akOverwriteChk')?.checked);
+        const listEl = document.getElementById('akPreviewList');
+        const sumEl = document.getElementById('akParseSummaryLine');
+        const resetBtn = document.getElementById('akResetSkipsBtn');
+        const applyBtn = document.getElementById('akApplyBtn');
+        const applyLbl = document.getElementById('akApplyBtnLabel');
+        if (!listEl) return;
+
+        const { items: targetItems } = this.getScopedAkQuestions();
+        const parsedAll = parseAnswerKeyTextStructured(rawText);
+        const activeEntries = parsedAll.map((e, i) => ({ ...e, origIdx: i })).filter(e => !state.akSkippedIndices.has(e.origIdx));
+
+        if (resetBtn) resetBtn.classList.toggle('hidden', state.akSkippedIndices.size === 0);
+
+        if (parsedAll.length === 0) {
+            state.akLastPreviewRows = [];
+            if (sumEl) sumEl.textContent = `${targetItems.length} target questions in scope • Paste answer key above`;
+            if (applyBtn) applyBtn.disabled = true;
+            if (applyLbl) applyLbl.textContent = 'Apply Answers';
+            listEl.innerHTML = `<div class="p-6 rounded-[20px] m3-surface-container text-center text-xs m3-text-muted">Paste an answer key, upload an Answer Key PDF, or OCR a screenshot to see the live mapping preview here.</div>`;
+            return;
+        }
+
+        const qNumCounts = new Map();
+        targetItems.forEach(it => {
+            const k = String(it.q.questionNumber || '').replace(/[^\d]/g, '');
+            qNumCounts.set(k, (qNumCounts.get(k) || 0) + 1);
+        });
+        const targetNumsUnique = targetItems.length > 0 && Array.from(qNumCounts.values()).every(c => c === 1);
+        const keyHasNums = activeEntries.filter(e => e.rawNum).length >= activeEntries.length * 0.6;
+        const overlapCount = activeEntries.filter(e => e.rawNum && qNumCounts.has(String(e.rawNum).replace(/[^\d]/g, ''))).length;
+        const hasSubjectHeadersInKey = activeEntries.some(e => Boolean(e.subjectHint));
+
+        let effectiveMode = state.akMode;
+        if (effectiveMode === 'AUTO') {
+            if (hasSubjectHeadersInKey && !targetNumsUnique) {
+                effectiveMode = 'SECTION_AWARE';
+            } else if (targetNumsUnique && keyHasNums && overlapCount >= Math.min(activeEntries.length, targetItems.length) * 0.6) {
+                effectiveMode = 'DIRECT';
+            } else if (hasSubjectHeadersInKey) {
+                effectiveMode = 'SECTION_AWARE';
+            } else {
+                effectiveMode = 'SEQUENTIAL';
+            }
+        }
+
+        const previewRows = [];
+        let readyCount = 0, mismatchCount = 0;
+
+        const pushRow = (it, matched) => {
+            const hasExisting = Boolean(it.q.answerKey && it.q.answerKey !== 'Not solved yet' && String(it.q.answerKey).trim());
+            const willApply = Boolean(matched && (!hasExisting || overwrite));
+            const isTypeMismatch = Boolean(matched && (
+                (matched.answerType === 'NUMERICAL' && it.inferredType !== 'NUMERICAL') ||
+                ((matched.answerType === 'SINGLE' || matched.answerType === 'MULTI') && it.inferredType === 'NUMERICAL')
+            ));
+            if (willApply) readyCount++;
+            if (isTypeMismatch) mismatchCount++;
+            previewRows.push({ item: it, matched, hasExisting, willApply, isTypeMismatch });
+        };
+
+        if (effectiveMode === 'DIRECT') {
+            const entryByNum = new Map();
+            activeEntries.forEach(e => {
+                const k = String(e.rawNum || '').replace(/[^\d]/g, '');
+                if (k && !entryByNum.has(k)) entryByNum.set(k, e);
+            });
+            targetItems.forEach(it => {
+                const k = String(it.q.questionNumber || '').replace(/[^\d]/g, '');
+                pushRow(it, entryByNum.get(k) || null);
+            });
+        } else if (effectiveMode === 'SECTION_AWARE' && hasSubjectHeadersInKey) {
+            const keyBySubj = new Map();
+            activeEntries.forEach(e => {
+                const sk = e.subjectHint || 'UNKNOWN';
+                if (!keyBySubj.has(sk)) keyBySubj.set(sk, []);
+                keyBySubj.get(sk).push(e);
+            });
+            const subjCursors = {};
+            targetItems.forEach(it => {
+                const sk = it.q.subject;
+                const bucket = keyBySubj.get(sk) || [];
+                const idx = subjCursors[sk] || 0;
+                subjCursors[sk] = idx + 1;
+                pushRow(it, bucket[idx] || null);
+            });
+        } else {
+            effectiveMode = 'SEQUENTIAL';
+            targetItems.forEach((it, idx) => {
+                pushRow(it, activeEntries[idx] || null);
+            });
+        }
+
+        state.akLastPreviewRows = previewRows;
+        const modePretty = effectiveMode === 'SECTION_AWARE' ? 'Subject/Section' : effectiveMode;
+        if (sumEl) {
+            sumEl.innerHTML = `<span>Parsed <strong>${activeEntries.length}</strong> keys • Target <strong>${targetItems.length}</strong> Qs • <strong>${modePretty}</strong></span>${mismatchCount > 0 ? `<span class="font-extrabold" style="color: var(--md-sys-color-warning);">⚠ ${mismatchCount} type check</span>` : `<span class="font-extrabold" style="color: var(--md-sys-color-success);">✓ Aligned</span>`}`;
+        }
+        if (applyBtn) applyBtn.disabled = readyCount === 0;
+        if (applyLbl) applyLbl.textContent = `Apply ${readyCount} Answer${readyCount === 1 ? '' : 's'}`;
+
+        const canShift = effectiveMode === 'SEQUENTIAL' || effectiveMode === 'SECTION_AWARE';
+        listEl.innerHTML = previewRows.map(row => {
+            const q = row.item.q;
+            const ansTxt = row.matched ? row.matched.answer : '—';
+            const statusHtml = !row.matched
+                ? `<span class="px-2 py-0.5 rounded-full m3-surface-high text-[9.5px] font-bold m3-text-muted">No Key</span>`
+                : (row.isTypeMismatch
+                    ? `<span class="px-2 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold">⚠ ${row.matched.answerType}→${row.item.inferredType}</span>`
+                    : (row.hasExisting && !overwrite
+                        ? `<span class="px-2 py-0.5 rounded-full m3-surface-high text-[9.5px] font-bold m3-text-muted">Kept (${escapeHtml(q.answerKey)})</span>`
+                        : `<span class="px-2 py-0.5 rounded-full m3-badge-success text-[9.5px] font-extrabold">✓ Match</span>`));
+
+            return `
+                <div class="ak-preview-row ${row.isTypeMismatch ? 'is-mismatch' : ''}">
+                    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <img src="${q.imageDataUrl}" alt="Q.${escapeHtml(q.questionNumber)}" class="ak-thumb" loading="lazy">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(q.subject)} font-mono text-[10px] font-extrabold">Q.${escapeHtml(q.questionNumber)}</span>
+                                <span class="text-[10.5px] font-bold truncate">${escapeHtml(q.subject === 'Mathematics' ? 'Maths' : q.subject)} • ${escapeHtml(row.item.sectionLabel)}</span>
+                            </div>
+                            <div class="text-[10px] font-mono m3-text-muted mt-0.5">Seq #${row.item.seqIndex}${row.matched?.rawNum ? ` ← Key #${escapeHtml(row.matched.rawNum)}` : ''}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <span class="px-2.5 py-1 rounded-full m3-primary-pill font-mono text-xs font-extrabold">${escapeHtml(ansTxt)}</span>
+                        ${statusHtml}
+                        ${row.matched && canShift ? `<button type="button" onclick="window.app.toggleBulkAkSkipIndex(${row.matched.origIdx})" class="h-7 px-2 rounded-full m3-btn-tonal text-[10px] font-extrabold" title="Skip this answer key entry &amp; shift answers below down by 1">Skip ↓</button>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    },
+    renderBulkAkQuickSheet() {
+        const sheetEl = document.getElementById('akTabSheetView');
+        const applyBtn = document.getElementById('akApplyBtn');
+        const applyLbl = document.getElementById('akApplyBtnLabel');
+        if (!sheetEl) return;
+
+        const { items } = this.getScopedAkQuestions();
+        if (applyBtn) applyBtn.disabled = items.length === 0;
+        if (applyLbl) applyLbl.textContent = `Save Quick Sheet (${items.length} Qs)`;
+
+        sheetEl.innerHTML = `
+            <div class="max-w-3xl mx-auto space-y-2">
+                <div class="text-[11px] m3-text-muted px-1">Type an answer and press <kbd class="m3-kbd">Enter</kbd> to jump straight to the next question.</div>
+                ${items.map((it, idx) => {
+                    const q = it.q;
+                    const currAns = (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : '';
+                    return `
+                        <div class="ak-preview-row">
+                            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                                <img src="${q.imageDataUrl}" alt="Q.${escapeHtml(q.questionNumber)}" class="ak-thumb" loading="lazy">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(q.subject)} font-mono text-[10px] font-extrabold">Q.${escapeHtml(q.questionNumber)}</span>
+                                        <span class="text-xs font-bold truncate">${escapeHtml(it.sectionLabel)} • ${escapeHtml(q.chapter)}</span>
+                                    </div>
+                                    <div class="text-[10px] font-mono m3-text-muted">Reading Order #${it.seqIndex} • ${it.inferredType}</div>
+                                </div>
+                            </div>
+                            <input type="text" data-ak-sheet-qid="${q.id}" data-ak-sheet-idx="${idx}" value="${escapeHtml(currAns)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); window.app.focusNextAkSheetInput(${idx}); }" placeholder="Ans (e.g. B, 12.5)" class="w-32 sm:w-40 h-9 m3-input px-3 text-xs font-mono font-extrabold text-center">
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+    },
+    focusNextAkSheetInput(currIdx) {
+        const nextInp = document.querySelector(`#akTabSheetView input[data-ak-sheet-idx="${currIdx + 1}"]`);
+        if (nextInp) { nextInp.focus(); nextInp.select(); }
+    },
+    applyBulkAnswerKey() {
+        let updated = 0;
+        if (state.akTab === 'SHEET') {
+            document.querySelectorAll('#akTabSheetView input[data-ak-sheet-qid]').forEach(inp => {
+                const qid = Number(inp.getAttribute('data-ak-sheet-qid'));
+                const val = (inp.value || '').trim();
+                const q = state.questions.find(i => i.id === qid);
+                if (!q) return;
+                const normVal = val ? normalizeDisplayAnswer(val) : '';
+                if ((q.answerKey || '') !== normVal) {
+                    q.answerKey = normVal;
+                    if (normVal) {
+                        const t = classifyAnswerStringType(normVal);
+                        if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(t)) q.questionType = t;
+                    }
+                    updated++;
+                }
+            });
+        } else {
+            for (const row of (state.akLastPreviewRows || [])) {
+                if (!row.willApply || !row.matched) continue;
+                const q = row.item.q;
+                q.answerKey = row.matched.answer;
+                if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(row.matched.answerType)) {
+                    q.questionType = row.matched.answerType;
+                }
+                updated++;
+            }
+        }
+        this.closeBulkAnswerKeyModal();
+        if (updated > 0) {
+            scheduleCloudAutoSync(false);
+            toast(`Applied ${updated} Answer Key${updated === 1 ? '' : 's'} & synced!`, 'success');
+        } else {
+            toast('No answer keys changed.', 'info');
+        }
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #14: MULTI-PAGE WHITEBOARD FULL SOLUTION EXPORT (PDF / PNG)
+    // =========================================================================
+    async exportWhiteboardFullSolution(format = 'PDF') {
+        const q = state.questions.find(i => i.id === Number(state.activePadId));
+        if (!q) return;
+        const container = getActiveBoardContainer();
+        const pages = container.pages || [];
+        if (pages.length === 0) return;
+
+        toast(`Rendering ${pages.length} whiteboard page${pages.length === 1 ? '' : 's'}...`, 'info');
+        const renderedCanvases = [];
+
+        for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+            const page = pages[pIdx];
+            const items = page.items || [];
+            if (items.length === 0) continue;
+
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const it of items) {
+                const b = getItemBounds(it);
+                if (!b) continue;
+                if (b.minX < minX) minX = b.minX;
+                if (b.minY < minY) minY = b.minY;
+                if (b.maxX > maxX) maxX = b.maxX;
+                if (b.maxY > maxY) maxY = b.maxY;
+            }
+            if (!Number.isFinite(minX)) continue;
+            const pad = 36;
+            minX -= pad; minY -= pad; maxX += pad; maxY += pad;
+            const bw = Math.max(360, maxX - minX);
+            const bh = Math.max(240, maxY - minY);
+            const scale = Math.min(2.0, 1500 / bw);
+
+            const c = document.createElement('canvas');
+            c.width = Math.round(bw * scale);
+            c.height = Math.round(bh * scale);
+            const ctx = c.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.scale(scale, scale);
+            ctx.translate(-minX, -minY);
+            const prevScale = state.wbScale;
+            state.wbScale = 1.0;
+            drawBoardItemsToContext(ctx, items);
+            state.wbScale = prevScale;
+            renderedCanvases.push(c);
+        }
+
+        if (renderedCanvases.length === 0) return toast('Nothing drawn on whiteboard to export!', 'warn');
+        const baseFile = `Q${q.questionNumber}-${slugifyRoutePart(q.subject)}-${slugifyRoutePart(q.chapter)}-solution`;
+
+        if (format === 'PNG') {
+            const maxW = Math.max(...renderedCanvases.map(c => c.width));
+            const gap = 24;
+            const totalH = renderedCanvases.reduce((acc, c) => acc + Math.round(c.height * (maxW / c.width)), 0) + gap * (renderedCanvases.length - 1) + 70;
+            const stitched = document.createElement('canvas');
+            stitched.width = maxW;
+            stitched.height = totalH;
+            const sCtx = stitched.getContext('2d');
+            sCtx.fillStyle = '#ffffff';
+            sCtx.fillRect(0, 0, maxW, totalH);
+            sCtx.fillStyle = '#0f172a';
+            sCtx.font = 'bold 24px sans-serif';
+            sCtx.fillText(`Q.${q.questionNumber} • ${q.subject} • ${q.chapter}`, 28, 42);
+            let cy = 62;
+            renderedCanvases.forEach((rc, idx) => {
+                const dh = Math.round(rc.height * (maxW / rc.width));
+                sCtx.drawImage(rc, 0, cy, maxW, dh);
+                cy += dh;
+                if (idx < renderedCanvases.length - 1) {
+                    sCtx.strokeStyle = '#cbd5e1';
+                    sCtx.lineWidth = 2;
+                    sCtx.beginPath();
+                    sCtx.moveTo(28, cy + gap / 2);
+                    sCtx.lineTo(maxW - 28, cy + gap / 2);
+                    sCtx.stroke();
+                    cy += gap;
+                }
+            });
+            const a = document.createElement('a');
+            a.href = stitched.toDataURL('image/png');
+            a.download = `${baseFile}.png`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            toast(`Exported full ${renderedCanvases.length}-page solution PNG!`, 'success');
+            return;
+        }
+
+        const jsPDFCtor = window.jspdf?.jsPDF;
+        if (!jsPDFCtor) return toast('jsPDF not loaded — try Stitched PNG export.', 'warn');
+        const pdf = new jsPDFCtor({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        const margin = 10;
+        const maxDrawW = pageW - margin * 2;
+
+        renderedCanvases.forEach((rc, idx) => {
+            if (idx > 0) pdf.addPage();
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(11);
+            pdf.setTextColor(15, 23, 42);
+            pdf.text(`Q.${q.questionNumber} | ${q.subject} - ${q.chapter}`, margin, margin + 5);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(8.5);
+            pdf.setTextColor(100, 116, 139);
+            pdf.text(`Board Page ${idx + 1} / ${renderedCanvases.length}${q.answerKey && q.answerKey !== 'Not solved yet' ? `  •  Ans: ${q.answerKey}` : ''}`, pageW - margin, margin + 5, { align: 'right' });
+            pdf.setDrawColor(203, 213, 225);
+            pdf.line(margin, margin + 8, pageW - margin, margin + 8);
+
+            const availH = pageH - margin * 2 - 14;
+            let drawW = maxDrawW;
+            let drawH = (rc.height / rc.width) * drawW;
+            if (drawH > availH) {
+                drawH = availH;
+                drawW = (rc.width / rc.height) * drawH;
+            }
+            const dx = margin + (maxDrawW - drawW) / 2;
+            pdf.addImage(rc.toDataURL('image/jpeg', 0.92), 'JPEG', dx, margin + 11, drawW, drawH, undefined, 'FAST');
+        });
+        pdf.save(`${baseFile}.pdf`);
+        toast(`Downloaded ${renderedCanvases.length}-page solution PDF!`, 'success');
+    },
+
+    // =========================================================================
+    // v8.0 FEATURE #15: KEYBOARD SHORTCUT CHEAT-SHEET MODAL
+    // =========================================================================
+    openShortcutsModal() {
+        closeCustomDropdown();
+        animateModalOpen('shortcutsModal');
+    },
+    closeShortcutsModal() {
+        animateModalClose('shortcutsModal');
     }
 };
 window.addEventListener('paste', (e) => {
@@ -11859,6 +13399,10 @@ window.addEventListener('keydown', (e) => {
         window.app.closeAnalyticsModal();
         window.app.closePdfExportModal();
         window.app.closeCbtSetupModal();
+        window.app.closePaperManagerModal();
+        window.app.closeQuickEditQuestionModal();
+        window.app.closeBulkAnswerKeyModal();
+        window.app.closeShortcutsModal();
         window.app.toggleFabMenu(false);
         window.app.closeSolverModal();
         window.app.toggleFormulaDrawer(false);
@@ -11871,6 +13415,14 @@ window.addEventListener('keydown', (e) => {
     }
 
     if (isTyping) return;
+
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        const isOpen = !document.getElementById('shortcutsModal')?.classList.contains('hidden');
+        if (isOpen) window.app.closeShortcutsModal();
+        else window.app.openShortcutsModal();
+        return;
+    }
 
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -12164,6 +13716,22 @@ function initFeedCardSwipeAndLongPress() {
     feed.addEventListener('pointercancel', resetSwipe, { passive: true });
 }
 
+// v8.0 #6: Auto-Pause Question & Whiteboard Timers on Tab Switch / Screen Lock
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        if (!state.timerPaused && (state.activePadId || state.activePopupId)) {
+            state.timerPaused = true;
+            state._timerAutoPausedOnHide = true;
+            updateTimerUI();
+        }
+    } else if (state._timerAutoPausedOnHide) {
+        state._timerAutoPausedOnHide = false;
+        if (state.activePadId || state.activePopupId) {
+            toast('Timer auto-paused while away — tap ▶ or press T to resume', 'info');
+        }
+    }
+});
+
 window.addEventListener('DOMContentLoaded', async () => {
     initM3ExpressiveShapes();
     initTopBarOffsetObserver();
@@ -12180,8 +13748,23 @@ window.addEventListener('DOMContentLoaded', async () => {
         localStorage.getItem('jee_m3_theme_mode') || 'dark'
     );
     updateApiKeyIndicator();
-    renderAll();
-    updateAllSegmentedGliders();
-    await pullFromCloudGist(false);
-    checkAndOpenQuestionFromUrlHash();
+
+    // v8.0 #4: Instant startup from local IndexedDB cache, then quiet Cloud sync!
+    const cached = await VaultIDBCache.load();
+    if (Array.isArray(cached?.questions) && cached.questions.length > 0) {
+        state.questions = cached.questions;
+        if (cached.meta?.lastKnownCloudUpdatedAt) {
+            state.lastKnownCloudUpdatedAt = cached.meta.lastKnownCloudUpdatedAt;
+        }
+        state.isSyncingCloud = false;
+        sortAndRefreshQuestions(false);
+        updateAllSegmentedGliders();
+        checkAndOpenQuestionFromUrlHash();
+        pullFromCloudGist(false, { silentBackground: true });
+    } else {
+        renderAll();
+        updateAllSegmentedGliders();
+        await pullFromCloudGist(false);
+        checkAndOpenQuestionFromUrlHash();
+    }
 });
