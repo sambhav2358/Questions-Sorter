@@ -14,7 +14,7 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=7.0">
+    <link rel="stylesheet" href="./styles.css?v=7.2">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -1763,13 +1763,19 @@
                         <i class="ph-bold ph-chart-polar text-lg"></i>
                     </div>
                     <div class="min-w-0">
-                        <h3 class="m3-headline-small-emp truncate">Mastery &amp; Mistake Analytics</h3>
+                        <h3 id="analyticsModalTitle" class="m3-headline-small-emp truncate">Mastery &amp; Mistake Analytics</h3>
                         <p id="analyticsSubtitle" class="text-[11px] m3-text-muted truncate">Live JEE preparation breakdown across subjects, tags &amp; speed</p>
                     </div>
                 </div>
-                <button type="button" onclick="window.app.closeAnalyticsModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0" title="Close">
-                    <i class="ph-bold ph-x text-sm"></i>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="analyticsScopeToggleBtn" onclick="window.app.toggleAnalyticsScope()" class="hidden h-8 px-3 m3-btn-tonal text-[11px] font-extrabold items-center gap-1.5 shrink-0" title="Switch between Chapter Insights and Full Vault Overview">
+                        <i class="ph-bold ph-arrows-left-right text-xs"></i>
+                        <span id="analyticsScopeToggleLabel">All Vault</span>
+                    </button>
+                    <button type="button" onclick="window.app.closeAnalyticsModal()" class="h-9 w-9 m3-btn-tonal flex items-center justify-center shrink-0" title="Close">
+                        <i class="ph-bold ph-x text-sm"></i>
+                    </button>
+                </div>
             </div>
 
             <div id="analyticsModalBody" class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-4"></div>
@@ -2075,6 +2081,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=7.0"></script>
+    <script src="./app.js?v=7.2"></script>
 </body>
 </html>
