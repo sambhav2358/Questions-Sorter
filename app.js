@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.1.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.2.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -1106,6 +1106,14 @@ const getVerticalPads = () => ({
 });
 const getGithubToken = () => (localStorage.getItem('jee_github_pat') || '').trim();
 const getGithubGistId = () => DEFAULT_GIST_ID;
+function getVaultClientId() {
+    let cid = localStorage.getItem('jee_vault_client_id');
+    if (!cid) {
+        cid = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('jee_vault_client_id', cid);
+    }
+    return cid;
+}
 const isCloudAutoSyncEnabled = () => localStorage.getItem('jee_cloud_autosync') !== 'false';
 const isAutoSolveHintsEnabled = () => localStorage.getItem('jee_auto_solve_hints') !== 'false';
 const getThemeMode = () => localStorage.getItem('jee_m3_theme_mode') || 'dark';
@@ -1196,7 +1204,7 @@ async function saveRateLimitToGist() {
     localStorage.setItem('jee_rate_limit_cache', JSON.stringify(state.rateLimit));
     updateQuotaBadgesEverywhere();
     const token = getGithubToken();
-    if (!token || state.isSyncingCloud) {
+    if (!token || state.isSyncingCloud || state.pendingConflictContext) {
         if (state.isSyncingCloud) state.hasPendingCloudPush = true;
         return;
     }
@@ -1209,9 +1217,14 @@ async function saveRateLimitToGist() {
             (paperGroups[pName] = paperGroups[pName] || []).push(q);
         });
 
+        // Preserve the existing data timestamp so quota writes NEVER look like another device edited questions!
+        const preservedDataTs = state.lastKnownCloudUpdatedAt || new Date().toISOString();
         const manifestPayload = {
             app: 'JEE Sorter Cloud Vault',
-            updatedAt: new Date().toISOString(),
+            updatedAt: preservedDataTs,
+            dataUpdatedAt: preservedDataTs,
+            updatedBy: getVaultClientId(),
+            rateLimitUpdatedAt: new Date().toISOString(),
             totalQuestions: state.questions.length,
             rateLimit: state.rateLimit,
             papers: Object.keys(paperGroups).map(p => ({
@@ -1221,7 +1234,7 @@ async function saveRateLimitToGist() {
             }))
         };
 
-        await fetch(`https://api.github.com/gists/${gistId}`, {
+        const res = await fetch(`https://api.github.com/gists/${gistId}`, {
             method: 'PATCH',
             headers: {
                 'Authorization': `Bearer ${token}`,
@@ -1236,6 +1249,10 @@ async function saveRateLimitToGist() {
                 }
             })
         });
+        if (res.ok && !state.lastKnownCloudUpdatedAt) {
+            state.lastKnownCloudUpdatedAt = preservedDataTs;
+            localStorage.setItem('jee_cloud_updated_at', preservedDataTs);
+        }
     } catch (e) {
         console.warn('Failed to push rateLimit to Gist:', e);
     }
@@ -3344,6 +3361,10 @@ function scheduleCloudAutoSync(skipFullRender = false, allowEmptyPush = false) {
         refreshCountsAndDrawerOnly();
     }
     if (!getGithubToken() || !isCloudAutoSyncEnabled() || state.isExtracting) return;
+    if (state.pendingConflictContext) {
+        state.hasPendingCloudPush = true;
+        return;
+    }
     clearTimeout(cloudSyncTimer);
     cloudSyncTimer = setTimeout(() => pushToCloudGist(false, allowEmptyPush), 1200);
 }
@@ -3427,6 +3448,10 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
         return;
     }
 
+    if (!forceOverwrite && state.pendingConflictContext) {
+        state.hasPendingCloudPush = true;
+        return;
+    }
     if (state.isSyncingCloud) { state.hasPendingCloudPush = true; return; }
     state.isSyncingCloud = true;
     state.hasPendingCloudPush = false;
@@ -3440,11 +3465,15 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
             (paperGroups[pName] = paperGroups[pName] || []).push(q);
         });
 
+        const pushNowIso = new Date().toISOString();
+        const myClientId = getVaultClientId();
         const filesPayload = {
             'jee_vault_manifest.json': {
                 content: JSON.stringify({
                     app: 'JEE Sorter Cloud Vault',
-                    updatedAt: new Date().toISOString(),
+                    updatedAt: pushNowIso,
+                    dataUpdatedAt: pushNowIso,
+                    updatedBy: myClientId,
                     totalQuestions: state.questions.length,
                     rateLimit: normalizeRateLimitObj(state.rateLimit),
                     papers: Object.keys(paperGroups).map(p => ({
@@ -3467,14 +3496,17 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
         });
         if (checkRes.ok) {
             const existingGist = await checkRes.json();
-            // v8.0 #2: Multi-Device Cloud Sync Conflict Guard
+            // v8.2 Multi-Device Cloud Sync Conflict Guard (Device-Aware — Zero Self-Conflicts!)
             const remoteManifestStr = existingGist.files?.['jee_vault_manifest.json']?.content;
             if (!forceOverwrite && remoteManifestStr && state.lastKnownCloudUpdatedAt) {
                 try {
                     const rm = JSON.parse(remoteManifestStr);
-                    const remoteMs = rm?.updatedAt ? new Date(rm.updatedAt).getTime() : 0;
+                    const isSameDevice = Boolean(rm?.updatedBy && rm.updatedBy === myClientId);
+                    const remoteDataIso = rm?.dataUpdatedAt || rm?.updatedAt || '';
+                    const remoteMs = remoteDataIso ? new Date(remoteDataIso).getTime() : 0;
                     const localKnownMs = new Date(state.lastKnownCloudUpdatedAt).getTime();
-                    if (remoteMs && localKnownMs && remoteMs > localKnownMs + 2000) {
+                    // Only flag a conflict if a DIFFERENT device pushed newer vault data (never for same-device / background solver quota writes)
+                    if (!isSameDevice && remoteMs && localKnownMs && remoteMs > localKnownMs + 5000) {
                         state.pendingConflictContext = {
                             manualNotify,
                             allowEmptyPush,
@@ -3537,7 +3569,7 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
         if (manualNotify) toast(`Cloud Push failed: ${err.message}`, 'warn');
     } finally {
         state.isSyncingCloud = false;
-        if (state.hasPendingCloudPush) {
+        if (state.hasPendingCloudPush && !state.pendingConflictContext) {
             state.hasPendingCloudPush = false;
             pushToCloudGist(false);
         }
@@ -3578,9 +3610,14 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
             } catch (_) {}
         }
 
-        // If booted instantly from IndexedDB and Cloud manifest timestamp matches, skip redundant full re-render!
-        if (opts?.silentBackground && parsedManifest?.updatedAt && state.lastKnownCloudUpdatedAt &&
-            parsedManifest.updatedAt === state.lastKnownCloudUpdatedAt && state.questions.length > 0) {
+        // If booted instantly from IndexedDB and Cloud data timestamp matches (or was pushed by this device), skip redundant full re-render!
+        const remotePullTs = parsedManifest?.dataUpdatedAt || parsedManifest?.updatedAt || '';
+        if (opts?.silentBackground && remotePullTs && state.lastKnownCloudUpdatedAt &&
+            (remotePullTs === state.lastKnownCloudUpdatedAt || parsedManifest?.updatedBy === getVaultClientId()) && state.questions.length > 0) {
+            if (remotePullTs !== state.lastKnownCloudUpdatedAt) {
+                state.lastKnownCloudUpdatedAt = remotePullTs;
+                localStorage.setItem('jee_cloud_updated_at', remotePullTs);
+            }
             state.isSyncingCloud = false;
             updateCloudStatusUI('idle');
             return;
@@ -3618,9 +3655,10 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
                 eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
             };
         });                
-        if (parsedManifest?.updatedAt) {
-            state.lastKnownCloudUpdatedAt = parsedManifest.updatedAt;
-            localStorage.setItem('jee_cloud_updated_at', parsedManifest.updatedAt);
+        const finalPullTs = parsedManifest?.dataUpdatedAt || parsedManifest?.updatedAt || '';
+        if (finalPullTs) {
+            state.lastKnownCloudUpdatedAt = finalPullTs;
+            localStorage.setItem('jee_cloud_updated_at', finalPullTs);
         }
         await VaultIDBCache.save(state.questions, { lastKnownCloudUpdatedAt: state.lastKnownCloudUpdatedAt || null });
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
@@ -12577,10 +12615,13 @@ window.app = {
         animateModalOpen('cloudConflictModal');
     },
     async resolveCloudConflict(choice) {
+        if (this._isResolvingConflict) return;
         const ctx = state.pendingConflictContext;
         state.pendingConflictContext = null;
         animateModalClose('cloudConflictModal');
         if (!ctx || choice === 'CANCEL') return;
+        this._isResolvingConflict = true;
+        try {
 
         if (choice === 'OVERWRITE') {
             await pushToCloudGist(ctx.manualNotify, ctx.allowEmptyPush, true);
@@ -12627,11 +12668,19 @@ window.app = {
                 });
                 state.questions = Array.from(byUid.values());
                 sortAndRefreshQuestions(false);
+                const remTs = ctx.remoteManifest?.dataUpdatedAt || ctx.remoteManifest?.updatedAt || '';
+                if (remTs) {
+                    state.lastKnownCloudUpdatedAt = remTs;
+                    localStorage.setItem('jee_cloud_updated_at', remTs);
+                }
                 toast(`Smart-merged ${state.questions.length} questions — pushing to Cloud...`, 'success');
                 await pushToCloudGist(true, false, true);
             } catch (err) {
                 toast(`Merge failed: ${err.message}`, 'warn');
             }
+        }
+        } finally {
+            this._isResolvingConflict = false;
         }
     },
 
@@ -13832,7 +13881,12 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (Array.isArray(cached?.questions) && cached.questions.length > 0) {
         state.questions = cached.questions;
         if (cached.meta?.lastKnownCloudUpdatedAt) {
-            state.lastKnownCloudUpdatedAt = cached.meta.lastKnownCloudUpdatedAt;
+            const idbMs = new Date(cached.meta.lastKnownCloudUpdatedAt).getTime() || 0;
+            const lsMs = state.lastKnownCloudUpdatedAt ? (new Date(state.lastKnownCloudUpdatedAt).getTime() || 0) : 0;
+            if (idbMs > lsMs) {
+                state.lastKnownCloudUpdatedAt = cached.meta.lastKnownCloudUpdatedAt;
+                localStorage.setItem('jee_cloud_updated_at', state.lastKnownCloudUpdatedAt);
+            }
         }
         state.isSyncingCloud = false;
         sortAndRefreshQuestions(false);
