@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.0.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.1.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -4874,6 +4874,37 @@ function syncNavRailAndBottomBar() {
     });
 }
 
+function syncActiveChapterChipVisibility() {
+    const chapChipWrap = document.getElementById('activeChapterChipWrap');
+    if (!chapChipWrap) return;
+
+    const hasSpecificChapter = state.chapter !== 'ALL';
+    if (!hasSpecificChapter) {
+        chapChipWrap.classList.add('hidden');
+        chapChipWrap.classList.remove('inline-flex');
+        return;
+    }
+
+    const feed = document.getElementById('mainFeedContainer');
+    const topBar = document.getElementById('mainTopAppBar');
+    const heroTitle = document.querySelector('#m3HeroBento .m3-bento-display-title');
+
+    let showChip = false;
+    if (feed && feed.scrollTop > 12) {
+        if (heroTitle) {
+            const titleRect = heroTitle.getBoundingClientRect();
+            const topBarBottom = topBar ? topBar.getBoundingClientRect().bottom : 64;
+            // Show top-bar chip ONLY once the hero chapter name has scrolled out of view under the top bar
+            showChip = titleRect.bottom <= topBarBottom + 4;
+        } else {
+            showChip = true;
+        }
+    }
+
+    chapChipWrap.classList.toggle('hidden', !showChip);
+    chapChipWrap.classList.toggle('inline-flex', showChip);
+}
+
 function refreshCountsAndDrawerOnly() {
     const all = state.questions;
     const scoped = all.filter(q => (state.subject === 'ALL' || q.subject === state.subject) && (state.chapter === 'ALL' || q.chapter === state.chapter));
@@ -4893,15 +4924,11 @@ function refreshCountsAndDrawerOnly() {
     });
 
     const hasSpecificChapter = state.chapter !== 'ALL';
-    const chapChipWrap = document.getElementById('activeChapterChipWrap');
-    if (chapChipWrap) {
-        chapChipWrap.classList.toggle('hidden', !hasSpecificChapter);
-        chapChipWrap.classList.toggle('inline-flex', hasSpecificChapter);
-    }
     const chapIndEl = document.getElementById('activeChapterIndicator');
     if (chapIndEl) {
         chapIndEl.textContent = hasSpecificChapter ? state.chapter : (state.subject !== 'ALL' ? state.subject : 'All');
     }
+    syncActiveChapterChipVisibility();
 
     const papers = Array.from(new Set(all.map(q => q.paperName).filter(Boolean)));
     const paperLbl = document.getElementById('paperDropdownLabel');
@@ -5130,8 +5157,6 @@ function buildExpressiveBentoHtml(filteredList) {
         ? 'm3-clover-8'
         : (state.subject === 'Chemistry' ? 'm3-cookie-12' : (state.subject === 'Mathematics' ? 'm3-gem' : 'm3-sunny-16'));
 
-    const hasAnyFilter = state.subject !== 'ALL' || state.chapter !== 'ALL' || state.paper !== 'ALL' || state.tagFilter !== 'ALL' || state.status !== 'ALL' || Boolean(state.search.trim());
-
     const wavyRingSvg = buildM3WavyCircularProgressSvg(pct);
 
     return `
@@ -5149,15 +5174,10 @@ function buildExpressiveBentoHtml(filteredList) {
                         <span class="px-2 py-0.5 rounded-full m3-surface-container font-mono text-[10.5px] font-bold shrink-0">
                             ${filteredList.length} / ${total}
                         </span>
-                        ${state.paper !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[10.5px] font-bold truncate max-w-[160px]">${state.paper}</span>` : ''}
-                        ${state.tagFilter !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-primary-pill text-[10.5px] font-extrabold">Tag: ${state.tagFilter}</span>` : ''}
-                        ${hasAnyFilter ? `<button type="button" onclick="window.app.resetAllFilters()" class="px-2 py-0.5 rounded-full m3-btn-tonal text-[10px] font-extrabold inline-flex items-center gap-1"><i class="ph-bold ph-arrow-counter-clockwise text-[9.5px]"></i> Reset</button>` : ''}
-                        <button type="button" onclick="window.app.toggleMultiSelectMode()" class="px-2.5 py-0.5 rounded-full ${state.multiSelectMode ? 'm3-btn-filled' : 'm3-btn-tonal'} text-[10px] font-extrabold inline-flex items-center gap-1" title="Select multiple questions for bulk edit or PDF export">
-                            <i class="ph-bold ${state.multiSelectMode ? 'ph-check-square' : 'ph-checks'} text-[10px]"></i>
-                            <span>${state.multiSelectMode ? `Selecting (${state.selectedIds.size})` : 'Select'}</span>
-                        </button>
+                        ${state.paper !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[10.5px] font-bold truncate max-w-[160px]">${escapeHtml(state.paper)}</span>` : ''}
+                        ${state.tagFilter !== 'ALL' ? `<span class="px-2 py-0.5 rounded-full m3-primary-pill text-[10.5px] font-extrabold">Tag: ${escapeHtml(state.tagFilter)}</span>` : ''}
                     </div>
-                    <h1 class="m3-bento-display-title truncate" title="${scopeTitle}">${scopeTitle}</h1>
+                    <h1 class="m3-bento-display-title truncate" title="${escapeHtml(scopeTitle)}">${escapeHtml(scopeTitle)}</h1>
                 </div>
             </div>
 
@@ -5417,6 +5437,7 @@ function renderFeed() {
             }
         }
 
+        requestAnimationFrame(() => syncActiveChapterChipVisibility());
         container.innerHTML = `
             <div class="shrink-0 w-full flex flex-col flex-1 pb-24">
                 ${bentoHtml}
@@ -5495,6 +5516,7 @@ function renderFeed() {
     if (shouldPreserveScroll) {
         container.scrollTop = savedScrollTop;
     }
+    requestAnimationFrame(() => syncActiveChapterChipVisibility());
 }
 
 function capturePadNavigationContext(currentQId) {
@@ -9512,25 +9534,24 @@ window.app = {
         appendSolverLog('🛑 Solver stopped by user.', 'error');
         toast('Stopped AI Solver.', 'warn');
     },
+
     openPaperMenu(anchorEl) {
         const paperMap = new Map();
         let totalSolved = 0;
         state.questions.forEach(q => {
-            const pName = q.paperName || 'Default Paper';
-            if (!paperMap.has(pName)) paperMap.set(pName, { total: 0, solved: 0 });
-            const st = paperMap.get(pName);
+            const p = q.paperName || 'Default Paper';
+            if (!paperMap.has(p)) paperMap.set(p, { total: 0, solved: 0 });
+            const st = paperMap.get(p);
             st.total++;
             if (q.solved) {
                 st.solved++;
                 totalSolved++;
             }
         });
-    
         const totalAll = state.questions.length;
         const sortedPapers = Array.from(paperMap.entries()).sort((a, b) =>
             a[0].localeCompare(b[0], undefined, { numeric: true, sensitivity: 'base' })
         );
-    
         const opts = [
             {
                 value: 'ALL',
@@ -9538,27 +9559,22 @@ window.app = {
                 badge: `${totalSolved}/${totalAll}`,
                 progressPct: totalAll > 0 ? (totalSolved / totalAll) * 100 : 0
             },
-            ...sortedPapers.map(([pName, st]) => ({
-                value: pName,
-                label: pName,
+            ...sortedPapers.map(([p, st]) => ({
+                value: p,
+                label: p,
                 badge: `${st.solved}/${st.total}`,
                 progressPct: st.total > 0 ? (st.solved / st.total) * 100 : 0
             })),
             {
-                value: '__MANAGE_PAPERS__',
-                label: 'Manage Papers...',
+                value: '__MANAGE__',
+                label: 'Manage Papers & Answer Keys...',
                 icon: 'ph-sliders-horizontal',
                 dividerTop: true
             }
         ];
-    
         openCustomDropdown(anchorEl, opts, state.paper, (val) => {
-            if (val === '__MANAGE_PAPERS__') {
-                this.openPaperManagerModal();
-                return;
-            }
-            state.paper = val;
-            renderAll();
+            if (val === '__MANAGE__') this.openPaperManagerModal();
+            else this.setPaper(val);
         });
     },
     openSortMenu(anchorEl) {
@@ -9751,6 +9767,7 @@ window.app = {
         const st = el.scrollTop;
         const topBar = document.getElementById('mainTopAppBar');
         if (topBar) topBar.classList.toggle('is-scrolled', st > 8);
+        syncActiveChapterChipVisibility();
         const fab = document.getElementById('extendedAddPdfFab');
         if (fab && !state.fabMenuOpen) {
             if (st > state.lastScrollTop + 10 && st > 45) {
@@ -9797,6 +9814,7 @@ window.app = {
             { value: 'PUSH', label: 'Push to Cloud' },
             { value: 'PULL', label: 'Pull from Cloud' },
             { value: 'BULK_AK', label: 'Bulk Answer Key Importer' },
+            { value: 'SELECT', label: state.multiSelectMode ? 'Exit Multi-Select' : 'Select Questions' },
             { value: 'PAPERS', label: 'Manage Papers' },
             { value: 'PDF', label: 'Export as PDF' },
             { value: 'EXPORT', label: 'Export JSON' },
@@ -9808,6 +9826,7 @@ window.app = {
             if (act === 'PUSH') this.pushToCloudGist(true);
             else if (act === 'PULL') this.pullFromCloudGist(true);
             else if (act === 'BULK_AK') this.openBulkAnswerKeyModal();
+            else if (act === 'SELECT') this.toggleMultiSelectMode();
             else if (act === 'PAPERS') this.openPaperManagerModal();
             else if (act === 'PDF') this.openPdfExportModal('FILTERED');
             else if (act === 'EXPORT') this.exportBackupJson();
