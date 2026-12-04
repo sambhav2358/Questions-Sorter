@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 8.0.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 8.1.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -4347,7 +4347,17 @@ html:not(.dark) .m3-subj-maths {
 .ak-preview-row:hover {
     background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 16%, var(--m3-dialog-item-bg));
 }
-/* Compact Chapter-Drawer Style Items inside Dropdown Popups (Papers Menu) */
+/* ========================================================================== */
+/* v8.1 COMPACT DRAWER-STYLE DROPDOWN POPUPS & SCROLL-AWARE CHAPTER CHIP      */
+/* ========================================================================== */
+@keyframes m3ScrollChipIn {
+    0%   { opacity: 0; transform: translate3d(-8px, 0, 0) scale(0.90); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.m3-scroll-chap-chip:not(.hidden) {
+    animation: m3ScrollChipIn 260ms var(--md-sys-motion-spatial-fast) forwards;
+}
+
 .m3-custom-menu.has-rich-rows {
     gap: 3px;
     padding: 6px;
