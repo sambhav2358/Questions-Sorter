@@ -15,7 +15,7 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=8.2">
+    <link rel="stylesheet" href="./styles.css?v=8.3">
     <script src="./local-vision-engine.js?v=4.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -232,6 +232,7 @@
                             <path class="m3-morph-loader-path" fill="currentColor" d=""></path>
                         </svg>
                         <span id="cloudStatusText" class="font-mono text-xs font-extrabold">Sync</span>
+                        <span id="syncPendingDot" class="m3-sync-pending-dot hidden" aria-hidden="true"></span>
                     </button>
                     <button type="button" onclick="window.app.openCloudSplitMenu(this)" class="m3-split-trail" title="Cloud &amp; Vault Quick Actions">
                         <i class="ph-bold ph-caret-down text-xs"></i>
@@ -965,7 +966,7 @@
                             </label>
                         </div>
 
-                        <div class="bg-white rounded-[24px] p-3 flex items-center justify-center max-h-56 overflow-hidden">
+                        <div id="imageImportPreviewWrap" class="m3-dark-paper-box bg-white rounded-[24px] p-3 flex items-center justify-center max-h-56 overflow-hidden">
                             <canvas id="imageImportCanvas" class="max-h-48 max-w-full object-contain"></canvas>
                         </div>
 
@@ -1108,7 +1109,7 @@
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div class="rounded-[24px] p-3 flex flex-col items-center justify-center h-48 overflow-hidden bg-white">
+                    <div id="solverPreviewWrap" class="m3-dark-paper-box rounded-[24px] p-3 flex flex-col items-center justify-center h-48 overflow-hidden bg-white">
                         <img id="solverPreviewImg" src="" alt="Current Question" class="hidden max-h-full max-w-full object-contain rounded-xl">
                         <span id="solverPreviewPlaceholder" class="text-xs font-bold m3-text-muted">Question preview appears while solving</span>
                     </div>
@@ -1174,7 +1175,7 @@
                     </div>
                 </div>
 
-                <div class="relative bg-white rounded-[24px] overflow-hidden mx-auto max-w-3xl">
+                <div id="splitPreviewWrap" class="m3-dark-paper-box relative bg-white rounded-[24px] overflow-hidden mx-auto max-w-3xl">
                     <img id="splitPreviewImg" src="" draggable="false" alt="Preview" class="w-full h-auto block">
                     <div id="splitDividerLine" class="absolute left-0 right-0 border-t-4 border-dashed pointer-events-none flex items-center justify-between px-3" style="top: 50%; border-color: var(--md-sys-color-warning);">
                         <span class="-mt-6 font-extrabold text-[10px] px-2.5 py-0.5 rounded-full" style="background: var(--md-sys-color-warning); color: var(--md-sys-color-on-warning);">▲ Card 1</span>
@@ -1231,7 +1232,7 @@
 
             <div class="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
                 <div class="flex-1 lg:flex-[7] basis-0 min-h-0 min-w-0 overflow-y-auto mc-pdf-scroller p-3 m3-surface-lowest text-center">
-                    <div id="mcStageWrap" class="mc-stage-wrap bg-white rounded-[20px] shadow-xl overflow-hidden max-w-full mx-auto">
+                    <div id="mcStageWrap" class="mc-stage-wrap m3-dark-paper-box bg-white rounded-[20px] shadow-xl overflow-hidden max-w-full mx-auto">
                         <canvas id="mcPageCanvas" class="block max-w-full h-auto"></canvas>
                         <div id="mcOverlayLayer" class="absolute inset-0 pointer-events-none"></div>
                     </div>
@@ -1353,7 +1354,7 @@
                     </div>
 
                     <div class="flex-1 min-h-0 overflow-y-auto mc-pdf-scroller p-4 pb-24">
-                        <div class="bg-white rounded-[24px] p-3 shadow-xl w-full max-w-3xl mx-auto">
+                        <div id="brPreviewCard" class="m3-dark-paper-box bg-white rounded-[24px] p-3 shadow-xl w-full max-w-3xl mx-auto">
                             <div id="brImgStage" class="relative w-full overflow-hidden rounded-2xl select-none">
                                 <img id="brQuestionImg" src="" draggable="false" alt="Question Preview" class="w-full h-auto block rounded-xl select-none">
                                 <div id="brSplitDividerLine" class="hidden absolute left-0 right-0 h-7 -mt-3.5 cursor-ns-resize flex items-center justify-between px-3 z-20" style="top: 50%; touch-action: none;">
@@ -1674,8 +1675,8 @@
                     <i class="ph-bold ph-caret-down text-[10px]"></i>
                 </button>
                 <span class="m3-float-divider"></span>
-                <button type="button" onclick="window.app.whiteboardUndo()" class="wb-mod-btn m3-float-tool-btn" title="Undo (Ctrl+Z)"><i class="ph-bold ph-arrow-u-up-left"></i></button>
-                <button type="button" onclick="window.app.whiteboardRedo()" class="wb-mod-btn m3-float-tool-btn" title="Redo (Ctrl+Y)"><i class="ph-bold ph-arrow-u-up-right"></i></button>
+                <button type="button" id="wbUndoBtn" onclick="window.app.whiteboardUndo()" class="wb-mod-btn m3-float-tool-btn" title="Undo (Ctrl+Z)"><i class="ph-bold ph-arrow-u-up-left"></i></button>
+                <button type="button" id="wbRedoBtn" onclick="window.app.whiteboardRedo()" class="wb-mod-btn m3-float-tool-btn" title="Redo (Ctrl+Y)"><i class="ph-bold ph-arrow-u-up-right"></i></button>
             </div>
 
             <!-- Zoom Controls Bottom-Right -->
@@ -1803,7 +1804,7 @@
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" id="analyticsScopeToggleBtn" onclick="window.app.toggleAnalyticsScope()" class="hidden h-8 px-3 m3-btn-tonal text-[11px] font-extrabold items-center gap-1.5 shrink-0" title="Switch between Chapter Insights and Full Vault Overview">
+                    <button type="button" id="analyticsScopeToggleBtn" onclick="window.app.toggleAnalyticsScope()" class="hidden h-8 px-3 m3-btn-tonal text-[11px] font-extrabold items-center gap-1.5 shrink-0" title="Switch between Chapter, Subject, and Full Vault Overview">
                         <i class="ph-bold ph-arrows-left-right text-xs"></i>
                         <span id="analyticsScopeToggleLabel">All Vault</span>
                     </button>
@@ -1980,14 +1981,14 @@
                     <div class="p-4 m3-group-item space-y-2">
                         <label class="block m3-label-large-emp">Marking Scheme</label>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" id="cbtSchemeCards">
-                            <button type="button" data-cbt-scheme="JEE_MAIN" onclick="window.app.setCbtConfig('scheme', 'JEE_MAIN')" class="p-3 rounded-[18px] m3-surface-container text-left cursor-pointer m3-interactive border-2 border-transparent transition-all">
+                            <button type="button" data-cbt-scheme="JEE_MAIN" onclick="window.app.setCbtConfig('scheme', 'JEE_MAIN')" class="cbt-scheme-card p-3 rounded-[18px] m3-surface-container text-left cursor-pointer m3-interactive transition-all">
                                 <div class="text-xs font-extrabold flex items-center justify-between">
                                     <span>JEE Main</span>
                                     <i class="cbt-scheme-chk ph-fill ph-check-circle text-sm" style="color: var(--md-sys-color-primary);"></i>
                                 </div>
                                 <div class="text-[10.5px] m3-text-muted font-mono mt-0.5">+4/-1 MCQ • +4/0 Num</div>
                             </button>
-                            <button type="button" data-cbt-scheme="JEE_ADV" onclick="window.app.setCbtConfig('scheme', 'JEE_ADV')" class="p-3 rounded-[18px] m3-surface-container text-left cursor-pointer m3-interactive border-2 border-transparent transition-all">
+                            <button type="button" data-cbt-scheme="JEE_ADV" onclick="window.app.setCbtConfig('scheme', 'JEE_ADV')" class="cbt-scheme-card p-3 rounded-[18px] m3-surface-container text-left cursor-pointer m3-interactive transition-all">
                                 <div class="text-xs font-extrabold flex items-center justify-between">
                                     <span>JEE Advanced</span>
                                     <i class="cbt-scheme-chk ph-fill ph-check-circle text-sm opacity-0" style="color: var(--md-sys-color-primary);"></i>
@@ -2254,7 +2255,7 @@
             </div>
 
             <!-- Paper & Scope Selector Strip -->
-            <div class="px-4 py-2.5 m3-surface-low flex flex-wrap items-center gap-2 shrink-0 border-b border-[var(--m3-dialog-divider)]">
+            <div class="px-4 py-2.5 m3-surface-container flex flex-wrap items-center gap-2 shrink-0">
                 <button type="button" id="akPaperSelectBtn" onclick="window.app.openAkPaperMenu(this)" class="h-9 px-3.5 m3-dropdown-field text-xs max-w-[230px]">
                     <span id="akPaperSelectLabel" class="truncate">Select Paper</span>
                     <i class="ph-bold ph-caret-down text-[10px] m3-text-muted shrink-0"></i>
@@ -2276,8 +2277,8 @@
             </div>
 
             <!-- TAB 1: SMART IMPORT (PASTE / PDF / SCREENSHOT OCR + PREVIEW TABLE) -->
-            <div id="akTabImportView" class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden m3-surface-low">
-                <div class="lg:col-span-5 flex flex-col min-h-0 p-3.5 gap-2.5 border-b lg:border-b-0 lg:border-r border-[var(--m3-dialog-divider)]">
+            <div id="akTabImportView" class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3 overflow-hidden m3-surface-low">
+                <div class="lg:col-span-5 flex flex-col min-h-0 p-3.5 gap-2.5 rounded-[24px] m3-surface-container">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                         <span class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">Paste Key Text or Load File</span>
                         <div class="flex items-center gap-1.5">
@@ -2299,7 +2300,7 @@
                     </div>
                 </div>
 
-                <div class="lg:col-span-7 flex flex-col min-h-0 p-3.5 gap-2 overflow-hidden">
+                <div class="lg:col-span-7 flex flex-col min-h-0 p-3.5 gap-2 rounded-[24px] m3-surface-container overflow-hidden">
                     <div class="flex items-center justify-between gap-2 shrink-0 flex-wrap">
                         <span class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted">Live Mapping Preview &amp; Type Sanity Check</span>
                         <button type="button" id="akResetSkipsBtn" onclick="window.app.resetBulkAkSkips()" class="hidden h-7 px-3 rounded-full m3-btn-tonal text-[10.5px] font-extrabold">Reset Shifts</button>
@@ -2377,6 +2378,35 @@
         </div>
     </div>
 
+    <!-- =================================================================== -->
+    <!-- 24. M3E FROSTED SYSTEM PROMPT & CONFIRM DIALOG (v8.3 #2)            -->
+    <!-- =================================================================== -->
+    <div id="m3SystemDialogModal" onclick="if(event.target === this) window.app.resolveM3SystemDialog(false)" class="fixed inset-0 m3-modal-overlay z-[88] hidden flex items-center justify-center p-4">
+        <div class="m3-dialog max-w-md w-full max-h-[90dvh] overflow-hidden flex flex-col">
+            <div class="p-5 sm:p-6 space-y-4">
+                <div class="flex items-start gap-3.5">
+                    <div id="m3SysDlgIconWrap" class="w-11 h-11 m3-cookie-12 flex items-center justify-center shrink-0 m3-primary-pill">
+                        <i id="m3SysDlgIcon" class="ph-bold ph-pencil-simple text-xl"></i>
+                    </div>
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <h3 id="m3SysDlgTitle" class="m3-headline-small-emp">Confirm Action</h3>
+                        <p id="m3SysDlgMessage" class="text-xs m3-text-muted leading-relaxed"></p>
+                    </div>
+                </div>
+                <div id="m3SysDlgInputWrap" class="hidden space-y-1.5">
+                    <input id="m3SysDlgInput" type="text" onkeydown="if(event.key==='Enter'){ event.preventDefault(); window.app.resolveM3SystemDialog(true); }" class="w-full h-11 m3-input px-4 text-xs font-semibold">
+                </div>
+            </div>
+            <div class="px-5 py-3.5 m3-surface-container flex items-center justify-end gap-2 shrink-0">
+                <button type="button" id="m3SysDlgCancelBtn" onclick="window.app.resolveM3SystemDialog(false)" class="h-10 px-4 m3-btn-tonal text-xs">Cancel</button>
+                <button type="button" id="m3SysDlgConfirmBtn" onclick="window.app.resolveM3SystemDialog(true)" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-1.5">
+                    <i id="m3SysDlgConfirmIcon" class="ph-bold ph-check text-sm"></i>
+                    <span id="m3SysDlgConfirmLabel">Confirm</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <!-- GLOBAL CUSTOM DROPDOWN -->
     <div id="customDropdownBackdrop" onclick="window.app.closeCustomDropdown()" class="fixed inset-0 z-[95] hidden"></div>
     <div id="customDropdownMenu" class="fixed z-[100] hidden m3-custom-menu max-h-80 overflow-y-auto min-w-[190px] max-w-[calc(100vw-20px)]"></div>
@@ -2393,6 +2423,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=8.1"></script>
+    <script src="./app.js?v=8.4"></script>
 </body>
 </html>
