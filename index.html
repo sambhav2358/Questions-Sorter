@@ -1792,7 +1792,7 @@
     <!-- 15. INTERACTIVE MASTERY & MISTAKE ANALYTICS MODAL (v7.0)            -->
     <!-- =================================================================== -->
     <div id="analyticsModal" onclick="if(event.target === this) window.app.closeAnalyticsModal()" class="fixed inset-0 m3-modal-overlay z-50 hidden flex items-center justify-center p-3 sm:p-5">
-        <div class="m3-dialog max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden">
+        <div class="m3-dialog max-w-3xl w-full max-h-[92dvh] md:h-[min(660px,90dvh)] flex flex-col overflow-hidden">
             <div class="px-5 py-4 m3-surface-container flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-3 min-w-0">
                     <div class="w-10 h-10 m3-sunny-16 flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container);">
@@ -1814,7 +1814,7 @@
                 </div>
             </div>
 
-            <div id="analyticsModalBody" class="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 m3-surface-low space-y-4"></div>
+            <div id="analyticsModalBody" class="p-4 sm:p-5 flex-1 min-h-0 m3-surface-low flex flex-col gap-3.5 overflow-y-auto md:overflow-hidden"></div>
 
             <div class="px-5 py-3.5 m3-surface-container flex items-center justify-between gap-2 shrink-0 flex-wrap">
                 <button type="button" id="analyticsDrillWeakestBtn" onclick="window.app.drillWeakestChapter()" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-2">
@@ -2423,6 +2423,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=8.4"></script>
+    <script src="./app.js?v=8.5"></script>
 </body>
 </html>
