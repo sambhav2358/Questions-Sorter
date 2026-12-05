@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 8.1.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 8.3.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -1862,7 +1862,8 @@ html.dark.m3-dark-paper .m3-paper-stage img {
 #paperManagerModal:not(.hidden),
 #quickEditQuestionModal:not(.hidden),
 #bulkAnswerKeyModal:not(.hidden),
-#shortcutsModal:not(.hidden) {
+#shortcutsModal:not(.hidden),
+#m3SystemDialogModal:not(.hidden) {
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -4265,9 +4266,12 @@ html:not(.dark) .m3-skeleton-card {
 }
 
 /* (#11) CBT Marking Scheme Active Card */
+.cbt-scheme-card {
+    box-shadow: inset 0 0 0 1px var(--m3-dialog-divider);
+}
 .cbt-scheme-active {
-    border-color: var(--md-sys-color-primary) !important;
-    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 48%, var(--m3-dialog-subcard-bg)) !important;
+    box-shadow: inset 0 0 0 2px var(--md-sys-color-primary) !important;
+    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 52%, var(--m3-dialog-subcard-bg)) !important;
 }
 
 /* (#10) Bulk Answer Key Preview Rows */
@@ -4431,4 +4435,143 @@ html:not(.dark) .m3-custom-menu-item.m3-custom-menu-rich:not(.selected) {
 html:not(.dark) .m3-custom-menu-item:not(.selected) .m3-menu-count-pill {
     background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 34%, #ffffff);
     color: var(--md-sys-color-on-surface-variant);
+}
+/* ========================================================================== */
+/* v8.3 POLISH SUITE: MENU DANGER, DARK PAPER PARITY, INK POPOVER, SNIPPETS   */
+/* ========================================================================== */
+
+/* (#1) Destructive Menu Items in Custom Dropdown */
+.m3-custom-menu-item.is-danger {
+    color: var(--md-sys-color-error);
+}
+.m3-custom-menu-item.is-danger:hover {
+    background-color: color-mix(in srgb, var(--md-sys-color-error-container) 78%, transparent);
+    color: var(--md-sys-color-on-error-container);
+}
+
+/* (#4) Full Night-Study Dark Paper Parity Across Every Preview */
+html.dark.m3-dark-paper .m3-dark-paper-box,
+html.dark.m3-dark-paper #extractPageFrame {
+    background-color: var(--md-sys-color-surface-container-lowest) !important;
+}
+html.dark.m3-dark-paper .m3-dark-paper-box img,
+html.dark.m3-dark-paper .m3-dark-paper-box canvas,
+html.dark.m3-dark-paper #extractPageFrame canvas,
+html.dark.m3-dark-paper .ak-thumb {
+    filter: invert(0.90) hue-rotate(180deg) contrast(1.04);
+}
+html.dark.m3-dark-paper .ak-thumb {
+    background-color: var(--md-sys-color-surface-container-lowest) !important;
+}
+
+/* (#5) CBT Fullscreen Simulator Spring Entry / Exit */
+#cbtExamModal {
+    will-change: transform, opacity;
+    backface-visibility: hidden;
+}
+
+/* (#8) Compact Visual Whiteboard Ink Swatch & Thickness Popover */
+.m3-custom-menu.is-ink-popover {
+    padding: 10px;
+    gap: 10px;
+}
+.m3-ink-swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 7px;
+}
+.m3-ink-swatch-grid.is-five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.m3-ink-swatch-btn {
+    width: 30px;
+    height: 30px;
+    margin: 0 auto;
+    border-radius: var(--md-sys-shape-corner-full);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.25), 0 1px 4px rgba(0, 0, 0, 0.24);
+    transition: transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast), box-shadow 150ms ease;
+}
+.m3-ink-swatch-btn:hover {
+    transform: scale(1.12);
+}
+.m3-ink-swatch-btn.is-selected {
+    box-shadow: 0 0 0 2px var(--md-sys-color-surface-container-highest), 0 0 0 4px var(--md-sys-color-primary);
+    transform: scale(1.08);
+}
+.m3-ink-width-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 55%, transparent);
+}
+.m3-ink-width-pill {
+    height: 30px;
+    border-radius: var(--md-sys-shape-corner-full);
+    font-size: 10.5px;
+    font-weight: 800;
+    color: var(--md-sys-color-on-surface-variant);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    transition:
+        background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast);
+}
+.m3-ink-width-pill.is-selected {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+}
+.m3-ink-width-dot {
+    border-radius: 999px;
+    background-color: currentColor;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+/* (#9) Search Match Context Snippet Strip on Cards */
+.m3-search-context-bar {
+    margin: 2px 10px 4px;
+    padding: 6px 10px;
+    border-radius: 14px;
+    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 34%, var(--md-sys-color-surface-container-low));
+    color: var(--md-sys-color-on-surface-variant);
+    font-size: 11px;
+    line-height: 1.38;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+html:not(.dark) .m3-search-context-bar {
+    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 32%, #ffffff);
+    box-shadow: inset 0 0 0 1px var(--m3-light-border);
+}
+.m3-search-mark {
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+    padding: 0 4px;
+    border-radius: 5px;
+    font-weight: 800;
+}
+
+/* (#10) Live Offline / Pending-Sync Amber Indicator Dot */
+@keyframes m3SyncPulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50%      { transform: scale(1.28); opacity: 0.72; }
+}
+.m3-sync-pending-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background-color: var(--md-sys-color-warning);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary-container) 75%, transparent);
+    flex-shrink: 0;
+    animation: m3SyncPulse 1.8s ease-in-out infinite;
 }
