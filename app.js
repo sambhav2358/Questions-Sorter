@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.2.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.4.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -882,21 +882,21 @@ const STROKE_WIDTHS = [
 ];
 
 const PRESET_SHAPES = [
-    { value: 'RECT', label: '⬛ Rectangle / Square' },
-    { value: 'CIRCLE', label: '⚪ Circle' },
-    { value: 'TRIANGLE', label: '🔺 Equilateral Triangle' },
-    { value: 'RIGHT_TRIANGLE', label: '📐 Right Triangle' },
-    { value: 'LINE', label: '📏 Straight Line' },
-    { value: 'AXES', label: '➕ X-Y Coordinate Axes' }
+    { value: 'RECT', label: 'Rectangle / Square', icon: 'ph-rectangle' },
+    { value: 'CIRCLE', label: 'Circle', icon: 'ph-circle' },
+    { value: 'TRIANGLE', label: 'Equilateral Triangle', icon: 'ph-triangle' },
+    { value: 'RIGHT_TRIANGLE', label: 'Right Triangle', icon: 'ph-ruler' },
+    { value: 'LINE', label: 'Straight Line', icon: 'ph-line-segment', dividerTop: true },
+    { value: 'AXES', label: 'X-Y Coordinate Axes', icon: 'ph-plus' }
 ];
 
 const QUESTION_TAGS = [
-    { value: '', label: 'None (Clear Tag)' },
-    { value: 'Concept', label: 'Concept' },
-    { value: 'Formula', label: 'Formula' },
-    { value: 'Calc', label: 'Calculation' },
-    { value: 'Trap', label: 'Trap' },
-    { value: 'Redo', label: 'Redo' }
+    { value: '', label: 'None (Clear Tag)', icon: 'ph-prohibit' },
+    { value: 'Concept', label: 'Concept', icon: 'ph-brain', dividerTop: true },
+    { value: 'Formula', label: 'Formula', icon: 'ph-function' },
+    { value: 'Calc', label: 'Calculation', icon: 'ph-calculator' },
+    { value: 'Trap', label: 'Trap', icon: 'ph-warning' },
+    { value: 'Redo', label: 'Redo', icon: 'ph-arrows-clockwise' }
 ];
 
 const state = {
@@ -965,6 +965,7 @@ const state = {
     isHandlingHash: false,
     isSyncingCloud: true,
     hasPendingCloudPush: false,
+    hasUnsyncedLocalChanges: false,
     ocrWorker: null,
     isRunningBackgroundOcr: false,
     isRunningBackgroundSolver: false,
@@ -2046,6 +2047,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
     activeDropdownAnchorEl = anchorEl;
     anchorEl.classList.add('is-dropdown-open');
 
+    menu.classList.remove('is-ink-popover');
     const hasRichRows = options.some(o => o.badge !== undefined || typeof o.progressPct === 'number');
     menu.classList.toggle('has-rich-rows', hasRichRows);
 
@@ -2080,10 +2082,10 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
 
         return `
             ${dividerHtml}
-            <button type="button" data-idx="${idx}" class="m3-custom-menu-item ${isSel ? 'selected' : ''}">
+            <button type="button" data-idx="${idx}" class="m3-custom-menu-item ${isSel ? 'selected' : ''} ${opt.danger ? 'is-danger' : ''}">
                 <span class="flex items-center gap-2.5 min-w-0 flex-1">
                     ${opt.colorDot ? `<span class="w-3.5 h-3.5 rounded-full inline-block shrink-0" style="background:${opt.colorDot}; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--md-sys-color-on-surface) 22%, transparent);"></span>` : ''}
-                    ${opt.icon ? `<i class="ph-bold ${escapeHtml(opt.icon)} text-xs shrink-0 opacity-80"></i>` : ''}
+                    ${opt.icon ? `<i class="ph-bold ${escapeHtml(opt.icon)} text-sm shrink-0 ${opt.danger ? '' : 'opacity-80'}"></i>` : ''}
                     <span class="m3-menu-item-label">${escapeHtml(opt.label)}</span>
                 </span>
                 ${isSel ? `<i class="ph-bold ph-check text-xs shrink-0"></i>` : ''}
@@ -2138,7 +2140,11 @@ function closeCustomDropdown() {
         activeDropdownAnchorEl.classList.remove('is-dropdown-open');
         activeDropdownAnchorEl = null;
     }
-    document.getElementById('customDropdownMenu')?.classList.add('hidden');
+    const menu = document.getElementById('customDropdownMenu');
+    if (menu) {
+        menu.classList.add('hidden');
+        menu.classList.remove('is-ink-popover', 'has-rich-rows');
+    }
     document.getElementById('customDropdownBackdrop')?.classList.add('hidden');
 }
 
@@ -2650,6 +2656,78 @@ function showUndoSnackbar(msg, actionLabel = 'Undo', onAction = null, durationMs
     host.appendChild(el);
     setTimeout(dismiss, durationMs);
 }
+
+// ===================================================================
+// v8.3 #2: REUSABLE M3E FROSTED PROMPT & CONFIRM SYSTEM DIALOG
+// ===================================================================
+let activeM3SysDialogResolver = null;
+let activeM3SysDialogIsPrompt = false;
+
+function openM3SystemDialog({
+    title = 'Confirm Action',
+    message = '',
+    icon = 'ph-question',
+    isPrompt = false,
+    defaultValue = '',
+    placeholder = '',
+    confirmLabel = 'Confirm',
+    confirmIcon = 'ph-check',
+    danger = false
+} = {}) {
+    return new Promise((resolve) => {
+        activeM3SysDialogResolver = resolve;
+        activeM3SysDialogIsPrompt = Boolean(isPrompt);
+
+        const titleEl = document.getElementById('m3SysDlgTitle');
+        const msgEl = document.getElementById('m3SysDlgMessage');
+        const iconWrap = document.getElementById('m3SysDlgIconWrap');
+        const iconEl = document.getElementById('m3SysDlgIcon');
+        const inpWrap = document.getElementById('m3SysDlgInputWrap');
+        const inpEl = document.getElementById('m3SysDlgInput');
+        const confirmBtn = document.getElementById('m3SysDlgConfirmBtn');
+        const confirmLbl = document.getElementById('m3SysDlgConfirmLabel');
+        const confirmIconEl = document.getElementById('m3SysDlgConfirmIcon');
+
+        if (titleEl) titleEl.textContent = title;
+        if (msgEl) {
+            msgEl.textContent = message;
+            msgEl.classList.toggle('hidden', !message);
+        }
+        if (iconEl) iconEl.className = `ph-bold ${icon} text-xl`;
+        if (iconWrap) {
+            iconWrap.className = `w-11 h-11 m3-cookie-12 flex items-center justify-center shrink-0 ${danger ? 'm3-badge-error' : 'm3-primary-pill'}`;
+        }
+        if (confirmBtn) {
+            confirmBtn.className = `h-10 px-5 ${danger ? 'm3-btn-error' : 'm3-btn-filled'} text-xs flex items-center gap-1.5`;
+        }
+        if (confirmLbl) confirmLbl.textContent = confirmLabel;
+        if (confirmIconEl) confirmIconEl.className = `ph-bold ${confirmIcon} text-sm`;
+
+        if (inpWrap && inpEl) {
+            inpWrap.classList.toggle('hidden', !isPrompt);
+            if (isPrompt) {
+                inpEl.value = defaultValue || '';
+                inpEl.placeholder = placeholder || '';
+            }
+        }
+
+        animateModalOpen('m3SystemDialogModal');
+        if (isPrompt && inpEl) {
+            setTimeout(() => { inpEl.focus(); inpEl.select(); }, 90);
+        } else {
+            setTimeout(() => confirmBtn?.focus(), 90);
+        }
+    });
+}
+
+function openM3PromptDialog(opts) {
+    return openM3SystemDialog({ icon: 'ph-pencil-simple', confirmLabel: 'Save', ...opts, isPrompt: true });
+}
+
+function openM3ConfirmDialog(opts) {
+    return openM3SystemDialog({ icon: 'ph-warning-circle', confirmLabel: 'Confirm', ...opts, isPrompt: false });
+}
+
 
 // ===================================================================
 // MATERIAL 3 EXPRESSIVE INTERACTION SYSTEMS (v4.0):
@@ -3232,11 +3310,18 @@ function updateCloudStatusUI(status = 'idle', detail = '') {
     const syncBtn = document.getElementById('syncHeaderBtn');
     const icon = document.getElementById('cloudStatusIcon');
     const txt = document.getElementById('cloudStatusText');
+    const dot = document.getElementById('syncPendingDot');
     const infoEl = document.getElementById('cloudLastSyncInfo');
     const settingsCloudWave = document.getElementById('settingsCloudWavyBar');
     if (!syncBtn || !icon || !txt) return;
 
     const lastSync = localStorage.getItem('jee_cloud_last_sync') || '';
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const hasPending = Boolean(state.hasUnsyncedLocalChanges || state.hasPendingCloudPush || cloudSyncTimer);
+
+    if (dot) {
+        dot.classList.toggle('hidden', status === 'syncing' || (!hasPending && !isOffline));
+    }
 
     if (status === 'syncing') {
         setSyncButtonExpressiveProgress(true);
@@ -3245,20 +3330,36 @@ function updateCloudStatusUI(status = 'idle', detail = '') {
             renderM3WavyProgress(settingsCloudWave, 75);
         }
         txt.textContent = detail || 'Sync';
+        syncBtn.setAttribute('data-m3-tip', 'Syncing with GitHub Cloud...');
+    } else if (isOffline) {
+        setSyncButtonExpressiveProgress(false);
+        if (settingsCloudWave) settingsCloudWave.classList.add('hidden');
+        syncBtn.classList.remove('active-state');
+        icon.className = 'ph-bold ph-cloud-slash text-sm';
+        icon.style.color = 'var(--md-sys-color-warning)';
+        txt.textContent = hasPending ? 'Queued' : 'Offline';
+        syncBtn.setAttribute('data-m3-tip', hasPending
+            ? 'Offline — changes saved locally & will auto-sync when online'
+            : 'Offline — working from local IndexedDB cache');
     } else if (status === 'error') {
         setSyncButtonExpressiveProgress(false);
         if (settingsCloudWave) settingsCloudWave.classList.add('hidden');
         syncBtn.classList.remove('active-state');
-        icon.className = 'ph-bold ph-cloud-warning text-xs'; icon.style.color = 'var(--md-sys-color-error)';
+        icon.className = 'ph-bold ph-cloud-warning text-sm';
+        icon.style.color = 'var(--md-sys-color-error)';
         txt.textContent = 'Err';
+        syncBtn.setAttribute('data-m3-tip', detail ? `Cloud Sync Error: ${detail}` : 'Cloud Sync Error — tap to retry');
         if (infoEl && detail) infoEl.textContent = `Last Cloud Error: ${detail}`;
     } else {
         setSyncButtonExpressiveProgress(false);
         if (settingsCloudWave) settingsCloudWave.classList.add('hidden');
         syncBtn.classList.remove('active-state');
-        icon.className = 'ph-bold ph-cloud-check text-xs';
-        icon.style.color = 'var(--md-primary)';
+        icon.className = hasPending ? 'ph-bold ph-cloud-arrow-up text-sm' : 'ph-bold ph-cloud-check text-sm';
+        icon.style.color = hasPending ? 'var(--md-sys-color-warning)' : 'var(--md-primary)';
         txt.textContent = `${state.questions.length}`;
+        syncBtn.setAttribute('data-m3-tip', hasPending
+            ? 'Unsynced local edits queued — syncing shortly (tap to push now)'
+            : `All ${state.questions.length} questions synced with GitHub Cloud`);
         if (infoEl) {
             const lStats = (window.JEELocalChapterEngine || window.JEELocalVisionEngine)?.getLearningStats?.();
             const lNote = lStats?.totalCorrections ? ` • Learned: ${lStats.totalCorrections} rules` : '';
@@ -3354,19 +3455,33 @@ function sortAndRefreshQuestions(skipRender = false) {
 
 let cloudSyncTimer = null;
 function scheduleCloudAutoSync(skipFullRender = false, allowEmptyPush = false) {
+    state.hasUnsyncedLocalChanges = true;
     if (!skipFullRender) {
         sortAndRefreshQuestions();
     } else {
         scheduleLocalCacheSave(false);
         refreshCountsAndDrawerOnly();
     }
-    if (!getGithubToken() || !isCloudAutoSyncEnabled() || state.isExtracting) return;
+    if (!getGithubToken() || !isCloudAutoSyncEnabled() || state.isExtracting) {
+        updateCloudStatusUI(state.isSyncingCloud ? 'syncing' : 'idle');
+        return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        state.hasPendingCloudPush = true;
+        updateCloudStatusUI('idle');
+        return;
+    }
     if (state.pendingConflictContext) {
         state.hasPendingCloudPush = true;
+        updateCloudStatusUI('idle');
         return;
     }
     clearTimeout(cloudSyncTimer);
-    cloudSyncTimer = setTimeout(() => pushToCloudGist(false, allowEmptyPush), 1200);
+    cloudSyncTimer = setTimeout(() => {
+        cloudSyncTimer = null;
+        pushToCloudGist(false, allowEmptyPush);
+    }, 1200);
+    updateCloudStatusUI(state.isSyncingCloud ? 'syncing' : 'idle');
 }
 
 const sanitizePaperFilename = (p) => `jee_vault_paper_${String(p || 'Default_Paper').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 45) || 'Default'}.json`;
@@ -3556,6 +3671,7 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
             state.lastKnownCloudUpdatedAt = pushedManifest.updatedAt;
             localStorage.setItem('jee_cloud_updated_at', pushedManifest.updatedAt);
         }
+        state.hasUnsyncedLocalChanges = false;
         scheduleLocalCacheSave(true);
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         updateCloudStatusUI('idle');
@@ -3565,6 +3681,10 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
             toast(`Synced ${state.questions.length} questions${lNote} to GitHub Cloud!`, 'success');
         }
     } catch (err) {
+        state.hasUnsyncedLocalChanges = true;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            state.hasPendingCloudPush = true;
+        }
         updateCloudStatusUI('error', err.message);
         if (manualNotify) toast(`Cloud Push failed: ${err.message}`, 'warn');
     } finally {
@@ -3660,6 +3780,7 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
             state.lastKnownCloudUpdatedAt = finalPullTs;
             localStorage.setItem('jee_cloud_updated_at', finalPullTs);
         }
+        state.hasUnsyncedLocalChanges = false;
         await VaultIDBCache.save(state.questions, { lastKnownCloudUpdatedAt: state.lastKnownCloudUpdatedAt || null });
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         await runSynchronizedCloudPortalReveal();
@@ -5219,11 +5340,11 @@ function buildExpressiveBentoHtml(filteredList) {
                 </div>
             </div>
 
-            <!-- Compact Live Mastery Tile (Tap to Open Chapter or Vault Analytics) -->
-            <div onclick="window.app.openAnalyticsModal()" role="button" tabindex="0" class="m3-bento-mastery is-clickable" title="${state.chapter !== 'ALL' ? `Open ${state.chapter} Mastery, Target Pace &amp; Mistake Insights` : 'Open Mastery &amp; Mistake Analytics Dashboard'}">
+            <!-- Compact Live Mastery Tile (Tap to Open Chapter, Subject, or Vault Analytics) -->
+            <div onclick="window.app.openAnalyticsModal()" role="button" tabindex="0" class="m3-bento-mastery is-clickable" title="${state.chapter !== 'ALL' ? `Open ${escapeHtml(state.chapter)} Mastery, Target Pace &amp; Mistake Insights` : (state.subject !== 'ALL' ? `Open ${escapeHtml(state.subject)} Mastery, Weak Chapters &amp; Mistake Insights` : 'Open Mastery &amp; Mistake Analytics Dashboard')}">
                 <div class="min-w-0">
                     <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted flex items-center gap-1">
-                        <span>${state.chapter !== 'ALL' ? 'Chapter Mastery' : 'Mastery'}</span>
+                        <span>${state.chapter !== 'ALL' ? 'Chapter Mastery' : (state.subject !== 'ALL' ? `${escapeHtml(state.subject)} Mastery` : 'Mastery')}</span>
                         <i class="ph-bold ph-arrow-up-right text-[10px] opacity-75"></i>
                     </div>
                     <div class="flex items-baseline gap-2 mt-0.5">
@@ -5235,6 +5356,63 @@ function buildExpressiveBentoHtml(filteredList) {
             </div>
         </div>
     </section>
+    `;
+}
+
+function buildSearchMatchContextHtml(q) {
+    const rawQuery = String(state.search || '').trim();
+    if (!rawQuery) return '';
+    const tokens = normalizeForSearch(rawQuery).split(' ').filter(t => t.length >= 2);
+    if (tokens.length === 0) return '';
+
+    // If all tokens already match the visible header fields (Q.#, subject, chapter, tag), no snippet needed
+    const visibleHeader = normalizeForSearch(`q.${q.questionNumber} ${q.questionNumber} ${q.subject || ''} ${q.chapter || ''} ${q.noteTag || ''}`);
+    if (tokens.every(tk => visibleHeader.includes(tk))) return '';
+
+    const sources = [
+        { label: 'Note', icon: 'ph-note-pencil', text: q.mistakeNote || '' },
+        { label: 'Hint', icon: 'ph-lightbulb', text: q.hint || '' },
+        { label: 'Paper', icon: 'ph-files', text: q.paperName || '' },
+        { label: 'OCR', icon: 'ph-text-T', text: q.ocrText || `${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}` }
+    ];
+
+    let chosen = null;
+    let firstIdx = -1;
+    for (const src of sources) {
+        const cleanText = String(src.text || '').replace(/\s+/g, ' ').trim();
+        if (!cleanText) continue;
+        const low = cleanText.toLowerCase();
+        for (const tk of tokens) {
+            const idx = low.indexOf(tk);
+            if (idx !== -1) {
+                chosen = { ...src, text: cleanText };
+                firstIdx = idx;
+                break;
+            }
+        }
+        if (chosen) break;
+    }
+    if (!chosen) return '';
+
+    const start = Math.max(0, firstIdx - 28);
+    const end = Math.min(chosen.text.length, firstIdx + 64);
+    let snippet = (start > 0 ? '…' : '') + chosen.text.slice(start, end).trim() + (end < chosen.text.length ? '…' : '');
+    let safeSnippet = escapeHtml(snippet);
+
+    const sortedTokens = Array.from(new Set(tokens)).sort((a, b) => b.length - a.length);
+    for (const tk of sortedTokens) {
+        const escRx = tk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        safeSnippet = safeSnippet.replace(new RegExp(`(${escRx})`, 'gi'), '<mark class="m3-search-mark">$1</mark>');
+    }
+
+    return `
+        <div class="m3-search-context-bar" onclick="event.stopPropagation()">
+            <span class="inline-flex items-center gap-1 font-extrabold shrink-0" style="color: var(--md-sys-color-primary);">
+                <i class="ph-bold ${chosen.icon} text-[11px]"></i>
+                <span>${chosen.label}:</span>
+            </span>
+            <span class="truncate">${safeSnippet}</span>
+        </div>
     `;
 }
 
@@ -5322,6 +5500,8 @@ function buildCardHtml(q) {
                     </button>
                 </div>` : ''}
             </div>
+
+            ${buildSearchMatchContextHtml(q)}
 
             ${hasPeek ? `
             <div class="m3-card-peek-footer" onclick="event.stopPropagation()">
@@ -5966,6 +6146,17 @@ function refreshWhiteboardPageIndicator() {
     }
 }
 
+function updateWhiteboardUndoRedoUI() {
+    const undoBtn = document.getElementById('wbUndoBtn');
+    const redoBtn = document.getElementById('wbRedoBtn');
+    if (!undoBtn && !redoBtn) return;
+    const board = getActiveBoard();
+    const canUndo = !state.wbIsLoading && Array.isArray(board?.undoStack) && board.undoStack.length > 0;
+    const canRedo = !state.wbIsLoading && Array.isArray(board?.redoStack) && board.redoStack.length > 0;
+    if (undoBtn) undoBtn.disabled = !canUndo;
+    if (redoBtn) redoBtn.disabled = !canRedo;
+}
+
 function setWhiteboardLoadingLock(isLoading) {
     state.wbIsLoading = Boolean(isLoading);
     const badge = document.getElementById('wbLoadingBadge');
@@ -5976,6 +6167,7 @@ function setWhiteboardLoadingLock(isLoading) {
     document.querySelectorAll('.wb-mod-btn').forEach(btn => {
         btn.disabled = state.wbIsLoading;
     });
+    updateWhiteboardUndoRedoUI();
     if (state.wbIsLoading) ensureM3MorphLoopRunning();
 }
 
@@ -7183,6 +7375,7 @@ function renderWhiteboardCanvas() {
     const zoomBadge = document.getElementById('wbZoomBadge');
     if (zoomBadge) zoomBadge.textContent = `${Math.round(state.wbScale * 100)}%`;
     updateSelectionHudVisibility();
+    updateWhiteboardUndoRedoUI();
 }
 
 let isSpacePressedGlobal = false;
@@ -9696,41 +9889,109 @@ window.app = {
         });
     },
     openInkStyleMenu(anchorEl) {
-        if (state.wbIsLoading) return;
-        if (state.wbTool === 'HIGHLIGHTER') {
-            const opts = HIGHLIGHTER_COLORS.map(c => ({ value: c.value, label: `Highlight: ${c.label}`, colorDot: c.value }));
-            openCustomDropdown(anchorEl, opts, state.highlighterColor, (col) => {
-                state.highlighterColor = col;
-                const dot = document.getElementById('activeInkColorDot');
-                if (dot) dot.style.background = col;
-            });
+        if (state.wbIsLoading || !anchorEl) return;
+        const menu = document.getElementById('customDropdownMenu');
+        const backdrop = document.getElementById('customDropdownBackdrop');
+        if (!menu || !backdrop) return;
+
+        if (activeDropdownAnchorEl === anchorEl && !menu.classList.contains('hidden')) {
+            closeCustomDropdown();
             return;
         }
-        const opts = [
-            ...WHITEBOARD_COLORS.map(c => ({ value: `COLOR:${c.value}`, label: c.label, colorDot: c.value })),
-            ...STROKE_WIDTHS.map(w => ({ value: `WIDTH:${w.value}`, label: `Thickness: ${w.label}` }))
-        ];
-        const currKey = `COLOR:${state.inkColor}`;
-        openCustomDropdown(anchorEl, opts, currKey, (val) => {
-            if (String(val).startsWith('COLOR:')) {
-                const col = val.replace('COLOR:', '');
-                this.setInk(col);
-            } else if (String(val).startsWith('WIDTH:')) {
-                const w = Number(val.replace('WIDTH:', ''));
-                this.setStrokeWidth(w);
-            }
-        });
+        if (activeDropdownAnchorEl) activeDropdownAnchorEl.classList.remove('is-dropdown-open');
+        activeDropdownAnchorEl = anchorEl;
+        anchorEl.classList.add('is-dropdown-open');
+
+        const isHighlighter = state.wbTool === 'HIGHLIGHTER';
+        const palette = isHighlighter ? HIGHLIGHTER_COLORS : WHITEBOARD_COLORS;
+        const activeCol = isHighlighter ? state.highlighterColor : state.inkColor;
+
+        const renderInkPopoverBody = () => {
+            const curCol = isHighlighter ? state.highlighterColor : state.inkColor;
+            menu.classList.remove('has-rich-rows');
+            menu.classList.add('is-ink-popover');
+            menu.innerHTML = `
+                <div class="space-y-1.5">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted px-0.5">${isHighlighter ? 'Highlighter Color' : 'Pen Ink Color'}</div>
+                    <div class="m3-ink-swatch-grid ${isHighlighter ? 'is-five' : ''}">
+                        ${palette.map(c => {
+                            const sel = String(c.value).toLowerCase() === String(curCol).toLowerCase();
+                            const checkColor = isHighlighter ? '#0f172a' : '#ffffff';
+                            return `
+                                <button type="button" data-ink-col="${c.value}" title="${escapeHtml(c.label)}" class="m3-ink-swatch-btn ${sel ? 'is-selected' : ''}" style="background:${c.value};">
+                                    ${sel ? `<i class="ph-bold ph-check text-xs" style="color:${checkColor};"></i>` : ''}
+                                </button>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+                ${!isHighlighter ? `
+                <div class="space-y-1.5">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted px-0.5">Stroke Thickness</div>
+                    <div class="m3-ink-width-row">
+                        ${STROKE_WIDTHS.map(w => {
+                            const sel = Math.abs(Number(state.strokeWidth) - Number(w.value)) < 0.15;
+                            const dotPx = w.value <= 2.5 ? 4 : (w.value <= 4 ? 6 : 9);
+                            return `
+                                <button type="button" data-ink-w="${w.value}" class="m3-ink-width-pill ${sel ? 'is-selected' : ''}" title="${escapeHtml(w.label)}">
+                                    <span class="m3-ink-width-dot" style="width:${dotPx}px; height:${dotPx}px;"></span>
+                                    <span>${escapeHtml(w.short)}</span>
+                                </button>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>` : ''}
+            `;
+
+            menu.querySelectorAll('[data-ink-col]').forEach(btn => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    const col = btn.getAttribute('data-ink-col');
+                    if (isHighlighter) {
+                        state.highlighterColor = col;
+                        const dot = document.getElementById('activeInkColorDot');
+                        if (dot) dot.style.background = col;
+                    } else {
+                        this.setInk(col);
+                    }
+                    renderInkPopoverBody();
+                };
+            });
+            menu.querySelectorAll('[data-ink-w]').forEach(btn => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    this.setStrokeWidth(Number(btn.getAttribute('data-ink-w')));
+                    renderInkPopoverBody();
+                };
+            });
+        };
+
+        renderInkPopoverBody();
+        backdrop.classList.remove('hidden');
+        menu.classList.remove('hidden');
+
+        const rect = anchorEl.getBoundingClientRect();
+        const targetW = isHighlighter ? 220 : 244;
+        menu.style.width = `${targetW}px`;
+        const menuW = menu.offsetWidth || targetW;
+        const menuH = menu.offsetHeight || 130;
+        let left = rect.left + (rect.width - menuW) / 2;
+        left = Math.max(10, Math.min(window.innerWidth - menuW - 10, left));
+        let top = rect.top - menuH - 10;
+        if (top < 12) top = Math.min(window.innerHeight - menuH - 12, rect.bottom + 8);
+        menu.style.left = `${Math.round(left)}px`;
+        menu.style.top = `${Math.round(top)}px`;
     },
     openWhiteboardMoreMenu(anchorEl) {
         const container = getActiveBoardContainer();
         const opts = [
-            { value: 'GRID', label: `Switch Grid (${state.wbGridMode})` },
-            { value: 'EXPORT_FULL_PDF', label: `Export Solution PDF (${container.pages.length}p)` },
-            { value: 'EXPORT_FULL_PNG', label: `Export Full Solution PNG` },
-            { value: 'EXPORT_PNG', label: 'Current View PNG' },
-            { value: 'ADD_PAGE', label: `Add Blank Page (${container.pages.length})` },
-            ...(container.pages.length > 1 ? [{ value: 'DEL_PAGE', label: `Delete Page ${container.currentPage + 1}` }] : []),
-            { value: 'CLEAR_PAGE', label: 'Clear Page Ink' }
+            { value: 'GRID', label: `Switch Grid (${state.wbGridMode})`, icon: 'ph-grid-four' },
+            { value: 'ADD_PAGE', label: `Add Blank Page (${container.pages.length})`, icon: 'ph-file-plus' },
+            { value: 'EXPORT_FULL_PDF', label: `Export Solution PDF (${container.pages.length}p)`, icon: 'ph-file-pdf', dividerTop: true },
+            { value: 'EXPORT_FULL_PNG', label: 'Export Full Solution PNG', icon: 'ph-images' },
+            { value: 'EXPORT_PNG', label: 'Current View PNG', icon: 'ph-image' },
+            ...(container.pages.length > 1 ? [{ value: 'DEL_PAGE', label: `Delete Page ${container.currentPage + 1}`, icon: 'ph-trash', danger: true, dividerTop: true }] : []),
+            { value: 'CLEAR_PAGE', label: 'Clear Page Ink', icon: 'ph-eraser', danger: true, dividerTop: container.pages.length <= 1 }
         ];
         openCustomDropdown(anchorEl, opts, '', (action) => {
             if (action === 'GRID') this.cycleWhiteboardGrid();
@@ -9849,16 +10110,16 @@ window.app = {
     },
     openCloudSplitMenu(anchorEl) {
         const opts = [
-            { value: 'PUSH', label: 'Push to Cloud' },
-            { value: 'PULL', label: 'Pull from Cloud' },
-            { value: 'BULK_AK', label: 'Bulk Answer Key Importer' },
-            { value: 'SELECT', label: state.multiSelectMode ? 'Exit Multi-Select' : 'Select Questions' },
-            { value: 'PAPERS', label: 'Manage Papers' },
-            { value: 'PDF', label: 'Export as PDF' },
-            { value: 'EXPORT', label: 'Export JSON' },
-            { value: 'DEDUP', label: 'Remove Duplicates' },
-            { value: 'OCR', label: 'Re-Index OCR' },
-            { value: 'SHORTCUTS', label: 'Keyboard Shortcuts (?)' }
+            { value: 'PUSH', label: 'Push to Cloud', icon: 'ph-cloud-arrow-up' },
+            { value: 'PULL', label: 'Pull from Cloud', icon: 'ph-cloud-arrow-down' },
+            { value: 'BULK_AK', label: 'Bulk Answer Key Importer', icon: 'ph-key', dividerTop: true },
+            { value: 'PAPERS', label: 'Manage Papers', icon: 'ph-files' },
+            { value: 'SELECT', label: state.multiSelectMode ? 'Exit Multi-Select' : 'Select Questions', icon: state.multiSelectMode ? 'ph-x-circle' : 'ph-checks' },
+            { value: 'PDF', label: 'Export Revision PDF', icon: 'ph-file-pdf', dividerTop: true },
+            { value: 'EXPORT', label: 'Export JSON Backup', icon: 'ph-download-simple' },
+            { value: 'DEDUP', label: 'Remove Duplicates', icon: 'ph-stack', dividerTop: true },
+            { value: 'OCR', label: 'Re-Index OCR', icon: 'ph-text-T' },
+            { value: 'SHORTCUTS', label: 'Keyboard Shortcuts (?)', icon: 'ph-keyboard', dividerTop: true }
         ];
         openCustomDropdown(anchorEl, opts, '', (act) => {
             if (act === 'PUSH') this.pushToCloudGist(true);
@@ -11186,19 +11447,168 @@ window.app = {
     // =========================================================================
     openAnalyticsModal(forceScope = null) {
         closeCustomDropdown();
-        const hasActiveChapter = state.chapter && state.chapter !== 'ALL';
-        if (forceScope === 'GLOBAL' || forceScope === 'CHAPTER') {
-            state.analyticsScope = (forceScope === 'CHAPTER' && hasActiveChapter) ? 'CHAPTER' : 'GLOBAL';
+        const hasActiveChapter = Boolean(state.chapter && state.chapter !== 'ALL');
+        const hasActiveSubject = Boolean(state.subject && state.subject !== 'ALL');
+
+        if (forceScope === 'GLOBAL') {
+            state.analyticsScope = 'GLOBAL';
+        } else if (forceScope === 'SUBJECT' && hasActiveSubject) {
+            state.analyticsScope = 'SUBJECT';
+        } else if (forceScope === 'CHAPTER' && hasActiveChapter) {
+            state.analyticsScope = 'CHAPTER';
         } else {
-            state.analyticsScope = hasActiveChapter ? 'CHAPTER' : 'GLOBAL';
+            state.analyticsScope = hasActiveChapter ? 'CHAPTER' : (hasActiveSubject ? 'SUBJECT' : 'GLOBAL');
         }
         this.renderAnalyticsModalContent();
         animateModalOpen('analyticsModal');
     },
     toggleAnalyticsScope() {
-        if (!state.chapter || state.chapter === 'ALL') return;
-        state.analyticsScope = state.analyticsScope === 'CHAPTER' ? 'GLOBAL' : 'CHAPTER';
+        const hasActiveChapter = Boolean(state.chapter && state.chapter !== 'ALL');
+        const hasActiveSubject = Boolean(state.subject && state.subject !== 'ALL');
+        if (!hasActiveChapter && !hasActiveSubject) return;
+
+        if (state.analyticsScope === 'CHAPTER') {
+            state.analyticsScope = hasActiveSubject ? 'SUBJECT' : 'GLOBAL';
+        } else if (state.analyticsScope === 'SUBJECT') {
+            state.analyticsScope = 'GLOBAL';
+        } else {
+            state.analyticsScope = hasActiveChapter ? 'CHAPTER' : 'SUBJECT';
+        }
         this.renderAnalyticsModalContent();
+    },
+    computeWeakestChaptersList(questionsList, limit = 6) {
+        const chapMap = new Map();
+        (questionsList || []).forEach(q => {
+            const subj = q.subject || 'Physics';
+            const chap = q.chapter || 'General';
+            const key = `${subj}|||${chap}`;
+            if (!chapMap.has(key)) {
+                chapMap.set(key, {
+                    subject: subj,
+                    chapter: chap,
+                    total: 0,
+                    solved: 0,
+                    unsolved: 0,
+                    attempted: 0,
+                    starred: 0,
+                    tagged: 0,
+                    highSeverityTags: 0,
+                    notes: 0,
+                    overTarget: 0,
+                    timeSum: 0,
+                    timed: 0,
+                    targetSec: getChapterTargetAvgSeconds(subj, chap)
+                });
+            }
+            const st = chapMap.get(key);
+            st.total++;
+            if (q.solved) st.solved++;
+            else st.unsolved++;
+
+            const tSec = Number(q.timeSpent) || 0;
+            const hasNote = Boolean(q.mistakeNote && String(q.mistakeNote).trim().length > 0);
+            const hasTag = Boolean(q.noteTag && String(q.noteTag).trim().length > 0);
+            const hasElim = Array.isArray(q.eliminatedOptions) && q.eliminatedOptions.length > 0;
+            const hasRough = questionHasSavedWork(q);
+
+            if (q.solved || tSec > 0 || q.starred || hasTag || hasNote || hasRough || hasElim) {
+                st.attempted++;
+            }
+            if (q.starred) st.starred++;
+            if (hasTag) {
+                st.tagged++;
+                if (q.noteTag === 'Trap' || q.noteTag === 'Redo' || q.noteTag === 'Concept') {
+                    st.highSeverityTags++;
+                }
+            }
+            if (hasNote) st.notes++;
+            if (tSec > 0) {
+                st.timeSum += tSec;
+                st.timed++;
+                if (tSec > st.targetSec) st.overTarget++;
+            }
+        });
+
+        const allChaps = Array.from(chapMap.values()).map(c => {
+            const avgSec = c.timed > 0 ? Math.round(c.timeSum / c.timed) : 0;
+            const isSlowAvg = c.timed > 0 && avgSec > c.targetSec;
+            const signalCount = c.starred + c.tagged + c.notes + c.overTarget;
+            const weaknessScore =
+                (c.starred * 4) +
+                (c.tagged * 4) +
+                (c.highSeverityTags * 2) +
+                (c.notes * 3.5) +
+                (c.overTarget * 2.5) +
+                (isSlowAvg ? 3 : 0);
+            return { ...c, avgSec, isSlowAvg, signalCount, weaknessScore };
+        });
+
+        // Primary: ONLY chapters with real struggle signals (stars, mistake tags, notes, or slow over-target solves)
+        const struggled = allChaps
+            .filter(c => c.signalCount > 0)
+            .sort((a, b) => {
+                if (b.weaknessScore !== a.weaknessScore) return b.weaknessScore - a.weaknessScore;
+                if (b.signalCount !== a.signalCount) return b.signalCount - a.signalCount;
+                const paceA = a.timed ? (a.avgSec / a.targetSec) : 0;
+                const paceB = b.timed ? (b.avgSec / b.targetSec) : 0;
+                if (paceB !== paceA) return paceB - paceA;
+                return b.unsolved - a.unsolved;
+            });
+
+        if (struggled.length > 0) {
+            return { items: struggled.slice(0, limit), mode: 'SIGNALS' };
+        }
+
+        // Secondary fallback: attempted chapters that still have unsolved work (still never untouched 0% chapters)
+        const inProgress = allChaps
+            .filter(c => c.attempted > 0 && c.unsolved > 0)
+            .sort((a, b) => {
+                const rA = a.solved / a.total, rB = b.solved / b.total;
+                if (rA !== rB) return rA - rB;
+                return b.attempted - a.attempted;
+            });
+
+        if (inProgress.length > 0) {
+            return { items: inProgress.slice(0, limit), mode: 'IN_PROGRESS' };
+        }
+
+        return { items: [], mode: 'NONE' };
+    },
+    buildWeakestChaptersHtml(weakResult, showSubjectBadge = true) {
+        const items = weakResult?.items || [];
+        if (items.length === 0) {
+            return `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center leading-relaxed">No weak chapters flagged yet. Star tricky questions, add mistake tags (<strong class="font-bold">Trap / Concept / Redo</strong>), or log timed attempts — untouched chapters are never flagged here.</div>`;
+        }
+        return `<div class="m3-group-list">${items.map(c => {
+            const pct = Math.round((c.solved / Math.max(1, c.total)) * 100);
+            const paceColor = !c.timed ? '' : (c.avgSec <= c.targetSec ? 'style="color: var(--md-sys-color-success);"' : 'style="color: var(--md-sys-color-warning);"');
+            const avgPart = c.timed ? `<span ${paceColor}>Avg ${formatTimeSeconds(c.avgSec)}</span> • ` : '';
+            const safeChap = c.chapter.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+            const signalPills = [];
+            if (c.starred > 0) signalPills.push(`<span class="px-1.5 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold">★${c.starred}</span>`);
+            if (c.tagged > 0) signalPills.push(`<span class="px-1.5 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold">${c.tagged} tag${c.tagged === 1 ? '' : 's'}</span>`);
+            if (c.notes > 0) signalPills.push(`<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-extrabold">${c.notes} note${c.notes === 1 ? '' : 's'}</span>`);
+            if (c.overTarget > 0) signalPills.push(`<span class="px-1.5 py-0.5 rounded-full m3-badge-error text-[9.5px] font-extrabold">${c.overTarget} slow</span>`);
+            if (signalPills.length === 0) signalPills.push(`<span class="px-1.5 py-0.5 rounded-full m3-surface-highest text-[9.5px] font-bold m3-text-muted">${c.attempted} tried</span>`);
+
+            return `
+                <button type="button" onclick="window.app.jumpToAnalyticsFilter('WEAK_CHAPTER', '${escapeHtml(c.subject)}', '${safeChap}')" class="w-full p-3.5 m3-group-item flex items-center justify-between gap-3 text-left cursor-pointer">
+                    <div class="min-w-0 flex-1 space-y-1.5">
+                        <div class="flex items-center gap-2 min-w-0">
+                            ${showSubjectBadge ? `<span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(c.subject)} text-[9.5px] font-extrabold shrink-0">${c.subject === 'Mathematics' ? 'Maths' : escapeHtml(c.subject)}</span>` : ''}
+                            <span class="text-xs font-extrabold truncate">${escapeHtml(c.chapter)}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1">${signalPills.join('')}</div>
+                        <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${pct}%;"></div></div>
+                    </div>
+                    <div class="text-right shrink-0 font-mono text-[10px] space-y-0.5">
+                        <div class="font-extrabold text-[10.5px]" style="color: var(--md-sys-color-primary);">${c.solved}/${c.total} • ${pct}%</div>
+                        <div class="m3-text-muted">${avgPart}Target ${formatTimeSeconds(c.targetSec)}</div>
+                    </div>
+                </button>
+            `;
+        }).join('')}</div>`;
     },
     renderAnalyticsModalContent() {
         const body = document.getElementById('analyticsModalBody');
@@ -11210,17 +11620,27 @@ window.app = {
         if (!body) return;
 
         const hasActiveChapter = Boolean(state.chapter && state.chapter !== 'ALL');
+        const hasActiveSubject = Boolean(state.subject && state.subject !== 'ALL');
         const isChapterMode = hasActiveChapter && state.analyticsScope === 'CHAPTER';
+        const isSubjectMode = hasActiveSubject && state.analyticsScope === 'SUBJECT';
 
         if (scopeBtn && scopeLbl) {
-            scopeBtn.classList.toggle('hidden', !hasActiveChapter);
-            scopeBtn.classList.toggle('inline-flex', hasActiveChapter);
-            scopeLbl.textContent = isChapterMode ? 'All Vault' : 'This Chapter';
+            const showToggle = hasActiveChapter || hasActiveSubject;
+            scopeBtn.classList.toggle('hidden', !showToggle);
+            scopeBtn.classList.toggle('inline-flex', showToggle);
+            if (isChapterMode) {
+                scopeLbl.textContent = hasActiveSubject ? state.subject : 'All Vault';
+            } else if (isSubjectMode) {
+                scopeLbl.textContent = 'All Vault';
+            } else {
+                scopeLbl.textContent = hasActiveChapter ? 'This Chapter' : (hasActiveSubject ? state.subject : 'All Vault');
+            }
         }
 
         if (isChapterMode) {
             // =================================================================
-            // CHAPTER-SPECIFIC MASTERY & SPEED DEEP-DIVE
+            // CHAPTER-SPECIFIC MASTERY, SPEED & ORDERED QUESTION LIST
+            // Order: 1. Attempted (Timed) -> 2. Attempted (No Timer) -> 3. Unattempted
             // =================================================================
             const chapName = state.chapter;
             const chapQs = state.questions.filter(q =>
@@ -11259,7 +11679,6 @@ window.app = {
                 }
             }
 
-            // Paper & Practice Coverage
             const paperMap = new Map();
             chapQs.forEach(q => {
                 const p = q.paperName || 'General';
@@ -11277,7 +11696,6 @@ window.app = {
                 sub.textContent = `${activeSubj} • ${solved}/${total} solved • Study Time: ${formatTimeSeconds(totalTime)} • Target Avg: ${formatTimeSeconds(targetSec)}`;
             }
 
-            // Top 3 Chapter Insight Cards
             const topCardsHtml = `
                 <div class="p-4 rounded-[24px] m3-surface-container flex items-center justify-between gap-3">
                     <div class="min-w-0">
@@ -11327,67 +11745,119 @@ window.app = {
                 `;
             }).join('');
 
-            // Right: Chapter Focus Queue (Unsolved -> Starred/Trap/Redo -> Slowest over target)
-            const focusQueue = [...chapQs]
-                .sort((a, b) => {
-                    const score = (q) => {
-                        let s = 0;
-                        if (!q.solved) s += 1000;
-                        if (q.noteTag === 'Redo' || q.noteTag === 'Trap') s += 300;
-                        if (q.starred) s += 180;
-                        const t = Number(q.timeSpent) || 0;
-                        if (t > targetSec) s += 120 + Math.min(200, Math.round((t - targetSec) / 2));
-                        return s;
-                    };
-                    const diff = score(b) - score(a);
-                    if (diff !== 0) return diff;
-                    return (Number(b.timeSpent) || 0) - (Number(a.timeSpent) || 0);
-                })
-                .slice(0, 7);
+            // Right: All Chapter Questions in Strict Order:
+            // 1) Attempted with Timer -> 2) Attempted without Timer -> 3) Unattempted
+            const qNumVal = (q) => parseFloat(String(q.questionNumber || '').replace(/[^\d.]/g, '')) || 9999;
+            const timedAttempted = [];
+            const untimedAttempted = [];
+            const unattempted = [];
 
-            const focusHtml = focusQueue.length === 0
+            chapQs.forEach(q => {
+                const tSec = Number(q.timeSpent) || 0;
+                const hasNote = Boolean(q.mistakeNote && String(q.mistakeNote).trim().length > 0);
+                const hasTag = Boolean(q.noteTag && String(q.noteTag).trim().length > 0);
+                const hasElim = Array.isArray(q.eliminatedOptions) && q.eliminatedOptions.length > 0;
+                const hasRough = questionHasSavedWork(q);
+
+                if (tSec > 0) {
+                    timedAttempted.push(q);
+                } else if (q.solved || hasRough || q.starred || hasTag || hasNote || hasElim) {
+                    untimedAttempted.push(q);
+                } else {
+                    unattempted.push(q);
+                }
+            });
+
+            // Sort Timed Attempts: slowest/highest time first, tie-break by Q.#
+            timedAttempted.sort((a, b) => {
+                const td = (Number(b.timeSpent) || 0) - (Number(a.timeSpent) || 0);
+                return td !== 0 ? td : qNumVal(a) - qNumVal(b);
+            });
+            // Sort Untimed Attempts: starred/tagged/noted first, then solved, then Q.#
+            untimedAttempted.sort((a, b) => {
+                const rank = (q) => (q.starred ? 4 : 0) + (q.noteTag ? 3 : 0) + (q.mistakeNote?.trim() ? 2 : 0) + (q.solved ? 1 : 0);
+                const rd = rank(b) - rank(a);
+                return rd !== 0 ? rd : qNumVal(a) - qNumVal(b);
+            });
+            // Sort Unattempted: natural Q.# order
+            unattempted.sort((a, b) => qNumVal(a) - qNumVal(b));
+
+            const renderChapterQuestionRow = (q, bucketKind) => {
+                const tSec = Number(q.timeSpent) || 0;
+                const isOver = tSec > targetSec;
+                const hasRough = questionHasSavedWork(q);
+                const statusBadge = bucketKind === 'UNATTEMPTED'
+                    ? `<span class="px-2 py-0.5 rounded-full m3-surface-highest text-[9.5px] font-bold m3-text-muted shrink-0">Unattempted</span>`
+                    : (q.solved
+                        ? `<span class="px-2 py-0.5 rounded-full m3-badge-success text-[9.5px] font-extrabold shrink-0">Solved</span>`
+                        : `<span class="px-2 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold shrink-0">Tried</span>`);
+                const starBadge = q.starred
+                    ? `<span class="px-1.5 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">★</span>`
+                    : '';
+                const tagBadge = q.noteTag
+                    ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-extrabold shrink-0">${escapeHtml(q.noteTag)}</span>`
+                    : '';
+                const roughIcon = hasRough
+                    ? `<i class="ph-fill ph-pencil-line text-[11px] shrink-0" style="color: var(--md-sys-color-primary);" title="Saved whiteboard work"></i>`
+                    : '';
+
+                let rightLabel = `<span class="font-mono m3-text-muted">—</span>`;
+                if (bucketKind === 'TIMED') {
+                    rightLabel = `<span class="font-mono font-extrabold" style="color: var(${isOver ? '--md-sys-color-warning' : '--md-sys-color-success'});">${formatTimeSeconds(tSec)}</span>`;
+                } else if (bucketKind === 'UNTIMED') {
+                    rightLabel = `<span class="font-mono m3-text-muted">No timer</span>`;
+                }
+
+                return `
+                    <button type="button" onclick="window.app.openQuestionFromAnalytics(${q.id})" class="w-full px-3.5 py-2.5 m3-group-item flex items-center justify-between gap-2 text-left cursor-pointer">
+                        <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                            <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(q.subject)} font-mono text-[10.5px] font-extrabold shrink-0">Q.${escapeHtml(q.questionNumber)}</span>
+                            ${statusBadge}
+                            ${starBadge}
+                            ${tagBadge}
+                            ${roughIcon}
+                            <span class="text-[11px] m3-text-muted truncate">${escapeHtml(q.paperName || 'Vault')}</span>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0 text-[10.5px]">
+                            ${rightLabel}
+                            <i class="ph-bold ph-arrow-right text-xs m3-text-muted"></i>
+                        </div>
+                    </button>
+                `;
+            };
+
+            const buckets = [
+                { key: 'TIMED', title: 'Attempted with Timer', icon: 'ph-timer', color: 'var(--md-sys-color-success)', list: timedAttempted },
+                { key: 'UNTIMED', title: 'Attempted without Timer', icon: 'ph-check-circle', color: 'var(--md-sys-color-primary)', list: untimedAttempted },
+                { key: 'UNATTEMPTED', title: 'Unattempted', icon: 'ph-circle', color: 'var(--md-sys-color-on-surface-variant)', list: unattempted }
+            ].filter(b => b.list.length > 0);
+
+            const focusHtml = buckets.length === 0
                 ? `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center">No questions in this chapter yet.</div>`
-                : `<div class="m3-group-list">${focusQueue.map(q => {
-                    const tSec = Number(q.timeSpent) || 0;
-                    const isOver = tSec > targetSec;
-                    const statusBadge = !q.solved
-                        ? `<span class="px-2 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold shrink-0">Unsolved</span>`
-                        : (q.starred
-                            ? `<span class="px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">★ Starred</span>`
-                            : `<span class="px-2 py-0.5 rounded-full m3-badge-success text-[9.5px] font-extrabold shrink-0">Solved</span>`);
-                    const timeStr = tSec > 0
-                        ? `<span class="font-mono font-extrabold" style="color: var(${isOver ? '--md-sys-color-warning' : '--md-sys-color-success'});">${formatTimeSeconds(tSec)}</span>`
-                        : `<span class="font-mono m3-text-muted">Untimed</span>`;
-                    return `
-                        <button type="button" onclick="window.app.openQuestionFromAnalytics(${q.id})" class="w-full px-3.5 py-2.5 m3-group-item flex items-center justify-between gap-2.5 text-left cursor-pointer">
-                            <div class="flex items-center gap-2 min-w-0 flex-1">
-                                <span class="px-2 py-0.5 rounded-full m3-primary-pill font-mono text-[10.5px] font-extrabold shrink-0">Q.${q.questionNumber}</span>
-                                ${statusBadge}
-                                ${q.noteTag ? `<span class="px-2 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-extrabold shrink-0">${q.noteTag}</span>` : ''}
-                                <span class="text-[11px] m3-text-muted truncate">${q.paperName || 'Vault'}</span>
-                            </div>
-                            <div class="flex items-center gap-2 shrink-0 text-[10.5px]">
-                                ${timeStr}
-                                <i class="ph-bold ph-arrow-right text-xs m3-text-muted"></i>
-                            </div>
-                        </button>
-                    `;
-                }).join('')}</div>`;
+                : `<div class="max-h-[360px] overflow-y-auto pr-1 space-y-3">${buckets.map(b => `
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between px-1 text-[10px] font-extrabold uppercase tracking-wider" style="color: ${b.color};">
+                            <span class="inline-flex items-center gap-1"><i class="ph-bold ${b.icon} text-xs"></i><span>${b.title}</span></span>
+                            <span class="font-mono">${b.list.length}</span>
+                        </div>
+                        <div class="m3-group-list">${b.list.map(q => renderChapterQuestionRow(q, b.key)).join('')}</div>
+                    </div>
+                `).join('')}</div>`;
 
-            // Optional compact Paper Breakdown strip if chapter spans multiple papers
             const paperChipsHtml = paperEntries.length > 0 ? `
                 <div class="space-y-1.5">
                     <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Sources in This Chapter</div>
                     <div class="flex flex-wrap gap-1.5">
                         ${paperEntries.slice(0, 6).map(([pName, st]) => {
                             const safeP = pName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                            return `<button type="button" onclick="window.app.jumpToAnalyticsFilter('PAPER', '${safeP}')" class="px-3 py-1.5 rounded-full m3-surface-container m3-interactive text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"><i class="ph-bold ph-files text-xs" style="color: var(--md-sys-color-primary);"></i><span class="max-w-[180px] truncate">${pName}</span><span class="font-mono text-[10px] m3-text-muted">${st.solved}/${st.total}</span></button>`;
+                            return `<button type="button" onclick="window.app.jumpToAnalyticsFilter('PAPER', '${safeP}')" class="px-3 py-1.5 rounded-full m3-surface-container m3-interactive text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"><i class="ph-bold ph-files text-xs" style="color: var(--md-sys-color-primary);"></i><span class="max-w-[180px] truncate">${escapeHtml(pName)}</span><span class="font-mono text-[10px] m3-text-muted">${st.solved}/${st.total}</span></button>`;
                         }).join('')}
                     </div>
                 </div>
             ` : '';
 
             this._chapterDrillAction = unsolved > 0 ? 'UNSOLVED' : (starred > 0 ? 'STARRED' : 'CBT');
+            this._weakestChapterTarget = null;
             if (drillBtn) {
                 drillBtn.disabled = total === 0;
                 const btnSpan = drillBtn.querySelector('span');
@@ -11407,7 +11877,7 @@ window.app = {
                     </div>
                     <div class="md:col-span-7 space-y-2">
                         <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
-                            <span>Chapter Focus Queue</span>
+                            <span>Chapter Questions (${total})</span>
                             <span class="font-mono text-[10px] normal-case font-bold">Target: ${formatTimeSeconds(targetSec)} / Q</span>
                         </div>
                         ${focusHtml}
@@ -11418,8 +11888,144 @@ window.app = {
             return;
         }
 
+        if (isSubjectMode) {
+            // =================================================================
+            // INDIVIDUAL SUBJECT ANALYTICS (Physics / Chemistry / Mathematics)
+            // =================================================================
+            const subjName = state.subject;
+            const subjQs = state.questions.filter(q => q.subject === subjName);
+            const total = subjQs.length;
+            const solved = subjQs.filter(q => q.solved).length;
+            const unsolved = total - solved;
+            const starred = subjQs.filter(q => q.starred).length;
+            const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+
+            const timedQs = subjQs.filter(q => (Number(q.timeSpent) || 0) > 0);
+            const totalTime = timedQs.reduce((a, q) => a + (Number(q.timeSpent) || 0), 0);
+            const avgSec = timedQs.length > 0 ? Math.round(totalTime / timedQs.length) : 0;
+
+            // Weighted AIR <100 target pace across this subject's timed (or all) questions
+            const targetBasis = timedQs.length > 0 ? timedQs : subjQs;
+            const subjTargetSec = targetBasis.length > 0
+                ? Math.round(targetBasis.reduce((acc, q) => acc + getChapterTargetAvgSeconds(subjName, q.chapter), 0) / targetBasis.length)
+                : getChapterTargetAvgSeconds(subjName, '');
+
+            let paceBadgeCls = 'm3-surface-highest m3-text-muted';
+            let paceBadgeText = 'Untimed';
+            let paceNote = `Target ${formatTimeSeconds(subjTargetSec)} / Q (AIR <100)`;
+            if (timedQs.length > 0) {
+                if (avgSec <= Math.round(subjTargetSec * 0.88)) {
+                    paceBadgeCls = 'm3-badge-success';
+                    paceBadgeText = 'Fast Pace';
+                    paceNote = `-${formatTimeSeconds(subjTargetSec - avgSec)} faster than target`;
+                } else if (avgSec <= subjTargetSec) {
+                    paceBadgeCls = 'm3-badge-success';
+                    paceBadgeText = 'On Target';
+                    paceNote = `Within AIR <100 target (${formatTimeSeconds(subjTargetSec)})`;
+                } else {
+                    const overSec = avgSec - subjTargetSec;
+                    paceBadgeCls = overSec <= Math.round(subjTargetSec * 0.35) ? 'm3-badge-warn' : 'm3-badge-error';
+                    paceBadgeText = `+${formatTimeSeconds(overSec)} over`;
+                    paceNote = `AIR <100 Target: ${formatTimeSeconds(subjTargetSec)} / Q`;
+                }
+            }
+
+            const taggedCount = subjQs.filter(q => q.noteTag && String(q.noteTag).trim()).length;
+            const notesCount = subjQs.filter(q => q.mistakeNote && String(q.mistakeNote).trim()).length;
+            const roughCount = subjQs.filter(questionHasSavedWork).length;
+            const totalFlagged = subjQs.filter(q => q.starred || (q.noteTag && q.noteTag.trim()) || (q.mistakeNote && q.mistakeNote.trim())).length;
+
+            if (titleEl) titleEl.textContent = `${subjName} • Mastery & Mistakes`;
+            if (sub) {
+                sub.textContent = `${solved}/${total} solved • Study Time: ${formatTimeSeconds(totalTime)} • Avg/Timed Q: ${timedQs.length ? formatTimeSeconds(avgSec) : '—'}`;
+            }
+
+            const topCardsHtml = `
+                <div class="p-4 rounded-[24px] m3-surface-container flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">${escapeHtml(subjName)} Mastery</div>
+                        <div class="font-mono font-extrabold text-xl mt-0.5" style="color: var(--md-sys-color-primary);">${pct}%</div>
+                        <div class="text-[11px] font-mono m3-text-muted truncate">${solved}/${total} • ${unsolved} left • ★${starred}</div>
+                    </div>
+                    ${buildM3WavyCircularProgressSvg(pct)}
+                </div>
+
+                <div class="p-4 rounded-[24px] m3-surface-container flex flex-col justify-between gap-1.5">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Avg Speed vs Target</span>
+                        <span class="m3-analytics-pace-pill ${paceBadgeCls}">${paceBadgeText}</span>
+                    </div>
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-mono font-extrabold text-xl leading-none" style="color: var(--md-sys-color-primary);">${timedQs.length > 0 ? formatTimeSeconds(avgSec) : '—'}</span>
+                        <span class="text-[11px] font-mono font-bold m3-text-muted">/ ${formatTimeSeconds(subjTargetSec)}</span>
+                    </div>
+                    <div class="text-[10.5px] m3-text-muted truncate">${paceNote}</div>
+                </div>
+
+                <div class="p-4 rounded-[24px] m3-surface-container flex flex-col justify-between gap-1.5">
+                    <div class="text-[10px] font-extrabold uppercase tracking-wider m3-text-muted">Mistakes &amp; Review Signals</div>
+                    <div class="flex items-baseline gap-2">
+                        <span class="font-mono font-extrabold text-xl leading-none" style="color: var(--md-sys-color-primary);">${totalFlagged}</span>
+                        <span class="text-[11px] font-bold m3-text-muted">Flagged Qs</span>
+                    </div>
+                    <div class="text-[10.5px] font-mono m3-text-muted truncate">★${starred} • Tags: ${taggedCount} • Notes: ${notesCount} • Boards: ${roughCount}</div>
+                </div>
+            `;
+
+            const tags = ['Trap', 'Concept', 'Formula', 'Calc', 'Redo'];
+            const maxTagCount = Math.max(1, ...tags.map(t => subjQs.filter(q => q.noteTag === t).length));
+            const tagRowsHtml = tags.map(t => {
+                const cnt = subjQs.filter(q => q.noteTag === t).length;
+                const wPct = Math.round((cnt / maxTagCount) * 100);
+                return `
+                    <button type="button" onclick="window.app.jumpToAnalyticsFilter('TAG', '${t}')" class="w-full p-3 m3-group-item flex flex-col gap-1.5 text-left cursor-pointer">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-extrabold">${t}</span>
+                            <span class="font-mono text-[11px] font-bold m3-text-muted">${cnt} question${cnt === 1 ? '' : 's'}</span>
+                        </div>
+                        <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${wPct}%;"></div></div>
+                    </button>
+                `;
+            }).join('');
+
+            const weakResult = this.computeWeakestChaptersList(subjQs, 6);
+            this._weakestChapterTarget = weakResult.items[0] || null;
+            this._chapterDrillAction = null;
+            if (drillBtn) {
+                drillBtn.disabled = total === 0 || (!this._weakestChapterTarget && unsolved === 0);
+                const btnSpan = drillBtn.querySelector('span');
+                if (btnSpan) {
+                    if (this._weakestChapterTarget) btnSpan.textContent = `Drill: ${this._weakestChapterTarget.chapter}`;
+                    else if (unsolved > 0) btnSpan.textContent = `Practice ${unsolved} Unsolved in ${subjName}`;
+                    else btnSpan.textContent = `${subjName} Mastered!`;
+                }
+            }
+
+            const weakHeading = weakResult.mode === 'SIGNALS'
+                ? `Weakest ${subjName} Chapters (Stars & Mistakes)`
+                : `Active ${subjName} Chapters`;
+
+            body.innerHTML = `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${topCardsHtml}</div>
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+                    <div class="md:col-span-5 space-y-2">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">${escapeHtml(subjName)} Mistake Tags</div>
+                        <div class="m3-group-list">${tagRowsHtml}</div>
+                    </div>
+                    <div class="md:col-span-7 space-y-2">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
+                            <span>${escapeHtml(weakHeading)}</span>
+                            <span class="font-mono text-[10px] normal-case font-bold">AIR &lt;100 Pace</span>
+                        </div>
+                        ${this.buildWeakestChaptersHtml(weakResult, false)}
+                    </div>
+                </div>
+            `;
+            return;
+        }
+
         // =====================================================================
-        // GLOBAL VAULT OVERVIEW (Unchanged layout + AIR <100 Target Avg per Chapter)
+        // GLOBAL VAULT OVERVIEW (All Subjects + Weakest Ranked by Stars/Mistakes)
         // =====================================================================
         const all = state.questions;
         const totalSolved = all.filter(q => q.solved).length;
@@ -11452,7 +12058,6 @@ window.app = {
             `;
         }).join('');
 
-        // Mistake Tag Breakdown
         const tags = ['Trap', 'Concept', 'Formula', 'Calc', 'Redo'];
         const maxTagCount = Math.max(1, ...tags.map(t => all.filter(q => q.noteTag === t).length));
         const tagRowsHtml = tags.map(t => {
@@ -11469,62 +12074,19 @@ window.app = {
             `;
         }).join('');
 
-        // Weakest Chapters (with realistic AIR < 100 Target Avg Time on each row)
-        const chapStats = new Map();
-        all.forEach(q => {
-            const key = `${q.subject}|||${q.chapter || 'General'}`;
-            if (!chapStats.has(key)) chapStats.set(key, { subject: q.subject, chapter: q.chapter || 'General', total: 0, solved: 0, unsolved: 0, traps: 0, timeSum: 0, timed: 0 });
-            const st = chapStats.get(key);
-            st.total++;
-            if (q.solved) st.solved++;
-            else st.unsolved++;
-            if (q.noteTag === 'Trap' || q.noteTag === 'Redo' || q.starred) st.traps++;
-            if ((Number(q.timeSpent) || 0) > 0) { st.timeSum += Number(q.timeSpent); st.timed++; }
-        });
-
-        const weakest = Array.from(chapStats.values())
-            .filter(c => c.unsolved > 0)
-            .sort((a, b) => {
-                const rA = a.solved / a.total, rB = b.solved / b.total;
-                if (rA !== rB) return rA - rB;
-                return b.unsolved - a.unsolved;
-            })
-            .slice(0, 6);
-
-        this._weakestChapterTarget = weakest[0] || null;
+        const weakResult = this.computeWeakestChaptersList(all, 6);
+        this._weakestChapterTarget = weakResult.items[0] || null;
         this._chapterDrillAction = null;
         if (drillBtn) {
             drillBtn.disabled = !this._weakestChapterTarget;
             drillBtn.querySelector('span').textContent = this._weakestChapterTarget
                 ? `Drill: ${this._weakestChapterTarget.chapter}`
-                : 'All Chapters Mastered!';
+                : 'No Weak Chapters Flagged';
         }
 
-        const weakHtml = weakest.length === 0
-            ? `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center">Every chapter is 100% solved! Incredible work.</div>`
-            : `<div class="m3-group-list">${weakest.map(c => {
-                const pct = Math.round((c.solved / c.total) * 100);
-                const avgSecChap = c.timed ? Math.round(c.timeSum / c.timed) : 0;
-                const targetSecChap = getChapterTargetAvgSeconds(c.subject, c.chapter);
-                const paceColor = !c.timed ? '' : (avgSecChap <= targetSecChap ? 'style="color: var(--md-sys-color-success);"' : 'style="color: var(--md-sys-color-warning);"');
-                const avgPart = c.timed ? `<span ${paceColor}>Avg ${formatTimeSeconds(avgSecChap)}</span> • ` : '';
-                const safeChap = c.chapter.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                return `
-                    <button type="button" onclick="window.app.jumpToAnalyticsFilter('CHAPTER', '${c.subject}', '${safeChap}')" class="w-full p-3.5 m3-group-item flex items-center justify-between gap-3 text-left cursor-pointer">
-                        <div class="min-w-0 flex-1 space-y-1">
-                            <div class="flex items-center gap-2">
-                                <span class="px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${c.subject === 'Mathematics' ? 'Maths' : c.subject}</span>
-                                <span class="text-xs font-extrabold truncate">${c.chapter}</span>
-                            </div>
-                            <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${pct}%;"></div></div>
-                        </div>
-                        <div class="text-right shrink-0 font-mono text-[10px]">
-                            <div class="font-extrabold text-[10.5px]" style="color: var(--md-sys-color-primary);">${c.unsolved} left • ${pct}%</div>
-                            <div class="m3-text-muted">${avgPart}Target ${formatTimeSeconds(targetSecChap)}</div>
-                        </div>
-                    </button>
-                `;
-            }).join('')}</div>`;
+        const weakHeading = weakResult.mode === 'SIGNALS'
+            ? 'Weakest Chapters (Stars & Mistakes)'
+            : 'In-Progress Chapters';
 
         body.innerHTML = `
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${subjCardsHtml}</div>
@@ -11535,10 +12097,10 @@ window.app = {
                 </div>
                 <div class="md:col-span-7 space-y-2">
                     <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
-                        <span>Focus Areas (Weakest Chapters)</span>
+                        <span>${weakHeading}</span>
                         <span class="font-mono text-[10px] normal-case font-bold">AIR &lt;100 Pace</span>
                     </div>
-                    ${weakHtml}
+                    ${this.buildWeakestChaptersHtml(weakResult, true)}
                 </div>
             </div>
         `;
@@ -11557,6 +12119,10 @@ window.app = {
         this.closeAnalyticsModal();
         if (mode === 'SUBJECT') {
             this.selectSubjectChapter(arg1, 'ALL');
+        } else if (mode === 'WEAK_CHAPTER') {
+            state.status = 'ALL';
+            state.tagFilter = 'ALL';
+            this.selectSubjectChapter(arg1, arg2);
         } else if (mode === 'CHAPTER') {
             state.status = 'UNSOLVED';
             this.selectSubjectChapter(arg1, arg2);
@@ -11576,8 +12142,14 @@ window.app = {
             else if (act === 'CBT') setTimeout(() => this.openCbtSetupModal(), 120);
             return;
         }
-        if (!this._weakestChapterTarget) return;
-        this.jumpToAnalyticsFilter('CHAPTER', this._weakestChapterTarget.subject, this._weakestChapterTarget.chapter);
+        if (this._weakestChapterTarget) {
+            this.jumpToAnalyticsFilter('WEAK_CHAPTER', this._weakestChapterTarget.subject, this._weakestChapterTarget.chapter);
+            return;
+        }
+        if (state.analyticsScope === 'SUBJECT' && state.subject !== 'ALL') {
+            this.closeAnalyticsModal();
+            this.setStatus('UNSOLVED');
+        }
     },
 
     // =========================================================================
@@ -12273,8 +12845,11 @@ window.app = {
         document.getElementById('cbtSummaryStage')?.classList.add('hidden');
         document.getElementById('cbtSubmitTopBtn')?.classList.remove('hidden');
         const modal = document.getElementById('cbtExamModal');
-        modal?.classList.remove('hidden');
-        modal?.classList.add('flex');
+        if (modal) {
+            modal.classList.remove('hidden', 'wb-exit-anim');
+            modal.classList.add('flex', 'wb-enter-anim');
+            setTimeout(() => modal.classList.remove('wb-enter-anim'), 400);
+        }
 
         this.cbtRenderCurrent();
         clearInterval(state.cbtSession.timerId);
@@ -12592,9 +13167,17 @@ window.app = {
         if (state.cbtSession?.timerId) clearInterval(state.cbtSession.timerId);
         state.cbtSession = null;
         const modal = document.getElementById('cbtExamModal');
-        modal?.classList.add('hidden');
-        modal?.classList.remove('flex');
-        renderAll();
+        if (modal && !modal.classList.contains('hidden')) {
+            modal.classList.remove('wb-enter-anim');
+            modal.classList.add('wb-exit-anim');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex', 'wb-exit-anim');
+                renderAll();
+            }, 190);
+        } else {
+            renderAll();
+        }
     },
 
     // =========================================================================
@@ -12765,8 +13348,15 @@ window.app = {
             `;
         }).join('')}</div>`;
     },
-    renamePaperPrompt(oldName) {
-        const nextName = window.prompt(`Rename paper "${oldName}" to:`, oldName);
+    async renamePaperPrompt(oldName) {
+        const nextName = await openM3PromptDialog({
+            title: 'Rename Paper',
+            message: `Enter a new title for "${oldName}". All questions in this paper will update together.`,
+            defaultValue: oldName,
+            placeholder: 'e.g. Allen Major Test 4',
+            confirmLabel: 'Rename',
+            confirmIcon: 'ph-check'
+        });
         if (!nextName || !nextName.trim() || nextName.trim() === oldName) return;
         const clean = nextName.trim();
         let changed = 0;
@@ -13413,6 +14003,17 @@ window.app = {
     },
     closeShortcutsModal() {
         animateModalClose('shortcutsModal');
+    },
+    resolveM3SystemDialog(confirmed) {
+        const resolver = activeM3SysDialogResolver;
+        const isPrompt = activeM3SysDialogIsPrompt;
+        const inpVal = document.getElementById('m3SysDlgInput')?.value ?? '';
+        activeM3SysDialogResolver = null;
+        activeM3SysDialogIsPrompt = false;
+        animateModalClose('m3SystemDialogModal');
+        if (typeof resolver === 'function') {
+            resolver(confirmed ? (isPrompt ? inpVal : true) : (isPrompt ? null : false));
+        }
     }
 };
 window.addEventListener('paste', (e) => {
@@ -13530,6 +14131,7 @@ window.addEventListener('keydown', (e) => {
         window.app.closeQuickEditQuestionModal();
         window.app.closeBulkAnswerKeyModal();
         window.app.closeShortcutsModal();
+        if (activeM3SysDialogResolver) window.app.resolveM3SystemDialog(false);
         window.app.toggleFabMenu(false);
         window.app.closeSolverModal();
         window.app.toggleFormulaDrawer(false);
@@ -13842,6 +14444,33 @@ function initFeedCardSwipeAndLongPress() {
     feed.addEventListener('pointerup', onUp, { passive: true });
     feed.addEventListener('pointercancel', resetSwipe, { passive: true });
 }
+
+// v8.3 #10: Live Online / Offline Status & Automatic Cloud Retry on Reconnect
+window.addEventListener('offline', () => {
+    updateCloudStatusUI('idle');
+    toast('Offline — edits save locally and will sync when back online', 'info');
+});
+window.addEventListener('online', () => {
+    updateCloudStatusUI('idle');
+    if (getGithubToken() && isCloudAutoSyncEnabled() && (state.hasUnsyncedLocalChanges || state.hasPendingCloudPush) && !state.isSyncingCloud && !state.pendingConflictContext) {
+        toast('Back online — syncing queued changes to Cloud...', 'info');
+        pushToCloudGist(false);
+    }
+});
+
+// v8.3 #12: Tab-Close Guard ONLY while Extraction, AI Solver, or Cloud Push is Active/Queued
+window.addEventListener('beforeunload', (e) => {
+    const hasActiveWork = Boolean(
+        state.isExtracting ||
+        state.isRunningBackgroundSolver ||
+        state.isSyncingCloud ||
+        cloudSyncTimer ||
+        state.hasPendingCloudPush
+    );
+    if (!hasActiveWork) return;
+    e.preventDefault();
+    e.returnValue = '';
+});
 
 // v8.0 #6: Auto-Pause Question & Whiteboard Timers on Tab Switch / Screen Lock
 document.addEventListener('visibilitychange', () => {
