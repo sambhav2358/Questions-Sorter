@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.4.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.5.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -11476,7 +11476,7 @@ window.app = {
         }
         this.renderAnalyticsModalContent();
     },
-    computeWeakestChaptersList(questionsList, limit = 6) {
+    computeWeakestChaptersList(questionsList, limit = 15) {
         const chapMap = new Map();
         (questionsList || []).forEach(q => {
             const subj = q.subject || 'Physics';
@@ -11834,7 +11834,7 @@ window.app = {
 
             const focusHtml = buckets.length === 0
                 ? `<div class="p-4 rounded-[20px] m3-surface-container text-xs m3-text-muted text-center">No questions in this chapter yet.</div>`
-                : `<div class="max-h-[360px] overflow-y-auto pr-1 space-y-3">${buckets.map(b => `
+                : `<div class="md:flex-1 md:min-h-0 max-h-[46vh] md:max-h-none overflow-y-auto pr-1 space-y-3" style="overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;">${buckets.map(b => `
                     <div class="space-y-1.5">
                         <div class="flex items-center justify-between px-1 text-[10px] font-extrabold uppercase tracking-wider" style="color: ${b.color};">
                             <span class="inline-flex items-center gap-1"><i class="ph-bold ${b.icon} text-xs"></i><span>${b.title}</span></span>
@@ -11845,7 +11845,7 @@ window.app = {
                 `).join('')}</div>`;
 
             const paperChipsHtml = paperEntries.length > 0 ? `
-                <div class="space-y-1.5">
+                <div class="space-y-1.5 shrink-0">
                     <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Sources in This Chapter</div>
                     <div class="flex flex-wrap gap-1.5">
                         ${paperEntries.slice(0, 6).map(([pName, st]) => {
@@ -11869,14 +11869,14 @@ window.app = {
             }
 
             body.innerHTML = `
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${topCardsHtml}</div>
-                <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
-                    <div class="md:col-span-5 space-y-2">
-                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Chapter Mistake Tags</div>
-                        <div class="m3-group-list">${tagRowsHtml}</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">${topCardsHtml}</div>
+                <div class="flex flex-col md:flex-row gap-4 md:flex-1 md:min-h-0">
+                    <div class="w-full md:w-[41%] flex flex-col gap-2 md:min-h-0 shrink-0">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 shrink-0">Chapter Mistake Tags</div>
+                        <div class="m3-group-list md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-0.5" style="overscroll-behavior: contain;">${tagRowsHtml}</div>
                     </div>
-                    <div class="md:col-span-7 space-y-2">
-                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
+                    <div class="w-full md:w-[59%] flex flex-col gap-2 md:min-h-0 flex-1">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between shrink-0">
                             <span>Chapter Questions (${total})</span>
                             <span class="font-mono text-[10px] normal-case font-bold">Target: ${formatTimeSeconds(targetSec)} / Q</span>
                         </div>
@@ -11988,7 +11988,7 @@ window.app = {
                 `;
             }).join('');
 
-            const weakResult = this.computeWeakestChaptersList(subjQs, 6);
+            const weakResult = this.computeWeakestChaptersList(subjQs, 15);
             this._weakestChapterTarget = weakResult.items[0] || null;
             this._chapterDrillAction = null;
             if (drillBtn) {
@@ -12006,18 +12006,20 @@ window.app = {
                 : `Active ${subjName} Chapters`;
 
             body.innerHTML = `
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${topCardsHtml}</div>
-                <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
-                    <div class="md:col-span-5 space-y-2">
-                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">${escapeHtml(subjName)} Mistake Tags</div>
-                        <div class="m3-group-list">${tagRowsHtml}</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">${topCardsHtml}</div>
+                <div class="flex flex-col md:flex-row gap-4 md:flex-1 md:min-h-0">
+                    <div class="w-full md:w-[41%] flex flex-col gap-2 md:min-h-0 shrink-0">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 shrink-0">${escapeHtml(subjName)} Mistake Tags</div>
+                        <div class="m3-group-list md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-0.5" style="overscroll-behavior: contain;">${tagRowsHtml}</div>
                     </div>
-                    <div class="md:col-span-7 space-y-2">
-                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
+                    <div class="w-full md:w-[59%] flex flex-col gap-2 md:min-h-0 flex-1">
+                        <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between shrink-0">
                             <span>${escapeHtml(weakHeading)}</span>
                             <span class="font-mono text-[10px] normal-case font-bold">AIR &lt;100 Pace</span>
                         </div>
-                        ${this.buildWeakestChaptersHtml(weakResult, false)}
+                        <div class="md:flex-1 md:min-h-0 max-h-[46vh] md:max-h-none overflow-y-auto pr-1" style="overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;">
+                            ${this.buildWeakestChaptersHtml(weakResult, false)}
+                        </div>
                     </div>
                 </div>
             `;
@@ -12074,7 +12076,7 @@ window.app = {
             `;
         }).join('');
 
-        const weakResult = this.computeWeakestChaptersList(all, 6);
+        const weakResult = this.computeWeakestChaptersList(all, 15);
         this._weakestChapterTarget = weakResult.items[0] || null;
         this._chapterDrillAction = null;
         if (drillBtn) {
@@ -12089,18 +12091,20 @@ window.app = {
             : 'In-Progress Chapters';
 
         body.innerHTML = `
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">${subjCardsHtml}</div>
-            <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
-                <div class="md:col-span-5 space-y-2">
-                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1">Mistake Tag Breakdown</div>
-                    <div class="m3-group-list">${tagRowsHtml}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">${subjCardsHtml}</div>
+            <div class="flex flex-col md:flex-row gap-4 md:flex-1 md:min-h-0">
+                <div class="w-full md:w-[41%] flex flex-col gap-2 md:min-h-0 shrink-0">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 shrink-0">Mistake Tag Breakdown</div>
+                    <div class="m3-group-list md:flex-1 md:min-h-0 md:overflow-y-auto md:pr-0.5" style="overscroll-behavior: contain;">${tagRowsHtml}</div>
                 </div>
-                <div class="md:col-span-7 space-y-2">
-                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between">
+                <div class="w-full md:w-[59%] flex flex-col gap-2 md:min-h-0 flex-1">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider m3-text-muted px-1 flex items-center justify-between shrink-0">
                         <span>${weakHeading}</span>
                         <span class="font-mono text-[10px] normal-case font-bold">AIR &lt;100 Pace</span>
                     </div>
-                    ${this.buildWeakestChaptersHtml(weakResult, true)}
+                    <div class="md:flex-1 md:min-h-0 max-h-[46vh] md:max-h-none overflow-y-auto pr-1" style="overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;">
+                        ${this.buildWeakestChaptersHtml(weakResult, true)}
+                    </div>
                 </div>
             </div>
         `;
