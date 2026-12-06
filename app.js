@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.9.1 (Segregated Architecture + M3E Power Suite)
+ * Version: 9.0.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -200,14 +200,15 @@ function unpackStemIntoQuestions(stemQ) {
 }
 
 // Auto-detect & pack JEE Question Stems / Paragraphs / Comprehensions right after PDF extraction
-// Uses BOTH first-class vector `isStemBlock` metadata from local-vision-engine.js v4.1+ AND OCR fallback for scanned PDFs!
+// Uses 1) Deterministic `stemGroupId` from local-vision-engine.js v5.0 StemGroupLinker,
+//      2) Explicit `isStemBlock` + Q-range metadata, and 3) OCR fallback for scanned PDFs!
 function autoPackQuestionStemsInBatch(batchQuestions, opts = {}) {
     if (!Array.isArray(batchQuestions) || batchQuestions.length < 2) return { list: batchQuestions, packedCount: 0 };
 
-    const STEM_HEADER_RX = /(?:^|\b)(?:question\s*stem|paragraph\s*(?:for|type|no\.?|#|-|–|:|\"|'|“|[IVX\dA-Z]\b)|linked\s*comprehension|comprehension(?:\s*(?:for|no\.?|#|-|–|:|\(|[IVX\dA-Z]\b))?|common\s*data(?:\s*questions?)?|passage\s*(?:for|no\.?|#|-|–|:|\(|[IVX\dA-Z]\b)|direction[s]?\s*(?:for\b|\(\s*q)|read\s+the\s+following\s+(?:passage|paragraph|comprehension|data|information|stem))/i;
+    const STEM_HEADER_RX = /(?:^|\b)(?:question\s*stem|paragraph\s*(?:for|type|no\.?|#|-|–|:|\"|'|“|[IVX\dA-Z]\b)|linked\s*comprehension|comprehension(?:\s*(?:for|no\.?|#|-|–|:|\(|[IVX\dA-Z]\b))?|common\s*(?:data|content|information|paragraph|passage)(?:\s*(?:for|questions?))?|passage\s*(?:for|no\.?|#|-|–|:|\(|[IVX\dA-Z]\b)|direction[s]?\s*(?:for\b|\(\s*q)|read\s+the\s+following\s+(?:passage|paragraph|comprehension|data|information|stem))/i;
     const RANGE_RX = /(?:question(?:\s*nos?\.?|s)?|q\.?\s*nos?\.?|q\.?)\s*(\d{1,3})(?:\s*,\s*(?:q\.?\s*)?(\d{1,3}))*\s*(?:to|\-|–|—|&|and|,)\s*(?:q\.?\s*)?(\d{1,3})/i;
     const BARE_RANGE_RX = /\(\s*(\d{1,3})\s*(?:to|\-|–|—|&|and)\s*(\d{1,3})\s*\)/i;
-    const FOLLOWUP_REF_RX = /\b(?:above\s+(?:passage|paragraph|data|information|experiment|process|system|reaction|circuit|figure)|previous\s+question|in\s+this\s+(?:process|case|experiment|system|reaction|arrangement)|for\s+the\s+above)\b/i;
+    const FOLLOWUP_REF_RX = /\b(?:above\s+(?:passage|paragraph|data|information|experiment|process|system|reaction|circuit|figure|table|stem)|previous\s+question|in\s+this\s+(?:process|case|experiment|system|reaction|arrangement)|for\s+the\s+above)\b/i;
 
     const parseQInt = (qNumStr) => {
         const m = String(qNumStr || '').match(/(\d+)/);
@@ -223,13 +224,65 @@ function autoPackQuestionStemsInBatch(batchQuestions, opts = {}) {
         return STEM_HEADER_RX.test(lead) && !hasOptions;
     };
 
+    const reclassifyPackedStem = (cur, children) => {
+        const chapEng = window.JEELocalVisionEngine || window.JEELocalChapterEngine;
+        const combinedFullText = cleanQuestionTextOnly(
+            `${cur.ocrText || ''} ${children.map(c => c.ocrText || '').join(' ')}`
+        );
+        if (chapEng && typeof chapEng.classifyQuestion === 'function' && combinedFullText.length >= 20) {
+            const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(cur.subject) ? cur.subject : null;
+            const reClass = chapEng.classifyQuestion(combinedFullText, {
+                paperName: cur.paperName || opts.paperName || '',
+                subjectOverride: cur._subjectOverride || validSubj,
+                hardLockSubject: Boolean(opts.defaultSubject && opts.defaultSubject !== 'AUTO'),
+                defaultSubject: opts.defaultSubject || 'AUTO',
+                documentPrior: cur._reviewMeta?.subjectPrior || null,
+                allowedChapters: cur._reviewMeta?.allowedChapters || opts.allowedChapters || null
+            });
+            if (reClass && reClass.chapter) {
+                cur.subject = reClass.subject;
+                cur.chapter = reClass.chapter;
+                if (cur._reviewMeta) {
+                    cur._reviewMeta.confidence = Math.max(cur._reviewMeta.confidence || 0, reClass.confidence || 0.78);
+                    cur._reviewMeta.needsReview = cur._reviewMeta.confidence < 0.75;
+                    cur._reviewMeta.chapterReasoning = reClass.reasoning || cur._reviewMeta.chapterReasoning;
+                }
+            }
+        }
+        const subNums = cur.subQuestions.map(sq => `Q.${sq.questionNumber}`).join(', ');
+        if (cur._reviewMeta) {
+            cur._reviewMeta.borderNote = `Auto-packed Question Stem + ${cur.subQuestions.length} Subquestions (${subNums})`;
+        }
+    };
+
     const out = [];
+    const consumedIds = new Set();
     let packedCount = 0;
-    let i = 0;
 
-    while (i < batchQuestions.length) {
+    for (let i = 0; i < batchQuestions.length; i++) {
         const cur = batchQuestions[i];
+        if (!cur || consumedIds.has(cur.id)) continue;
 
+        // PRIORITY 1: Deterministic `stemGroupId` pre-linked by local-vision-engine.js v5.0 StemGroupLinker!
+        if (cur.isStemBlock && cur.stemGroupId) {
+            const linkedChildren = [];
+            for (let j = i + 1; j < batchQuestions.length; j++) {
+                const cand = batchQuestions[j];
+                if (cand && !consumedIds.has(cand.id) && cand.stemGroupId === cur.stemGroupId && !cand.isStemBlock) {
+                    linkedChildren.push(cand);
+                }
+            }
+            if (linkedChildren.length >= 1) {
+                packQuestionsIntoStem(cur, linkedChildren);
+                linkedChildren.forEach(c => consumedIds.add(c.id));
+                reclassifyPackedStem(cur, linkedChildren);
+                out.push(cur);
+                packedCount++;
+                continue;
+            }
+        }
+
+        // PRIORITY 2: Range / Header Heuristic Fallback (for scanned PDFs or manual crops)
         if (looksLikeStandaloneStem(cur) && i + 1 < batchQuestions.length) {
             const txt = `${cur.stemTitle || ''} ${cur.firstLineSnippet || ''} ${cur.ocrText || ''}`.trim();
             let fromQ = Number.isFinite(Number(cur.stemFromQ)) && Number(cur.stemFromQ) > 0 ? Number(cur.stemFromQ) : null;
@@ -255,11 +308,10 @@ function autoPackQuestionStemsInBatch(batchQuestions, opts = {}) {
             const maxCap = expectedFollowups > 0 ? expectedFollowups : 3;
 
             const children = [];
-            let j = i + 1;
-            while (j < batchQuestions.length && children.length < maxCap) {
+            for (let j = i + 1; j < batchQuestions.length && children.length < maxCap; j++) {
                 const cand = batchQuestions[j];
+                if (!cand || consumedIds.has(cand.id)) continue;
                 if (looksLikeStandaloneStem(cand)) break;
-                // Stop if we crossed into a clearly different section/subject (unless exact Q-range still matches)
                 const candNum = parseQInt(cand.questionNumber);
                 const matchesExactRange = hasExplicitRange && Number.isFinite(candNum) && candNum >= fromQ && candNum <= toQ;
 
@@ -267,59 +319,24 @@ function autoPackQuestionStemsInBatch(batchQuestions, opts = {}) {
                     if (hasExplicitRange && Number.isFinite(candNum) && candNum > toQ && children.length >= 1) break;
                     if (cand.subject && cur.subject && cand.subject !== cur.subject && children.length >= 1) break;
                     if (cand.section && cur.section && cand.section !== cur.section && children.length >= 1) break;
-                    // For unmarked stems (no explicit count in header), take 2 by default; only take a 3rd if it references the passage
                     if (expectedFollowups === 0 && children.length >= 2) {
                         const candTxt = `${cand.firstLineSnippet || ''} ${cand.ocrText || ''}`;
                         if (!FOLLOWUP_REF_RX.test(candTxt)) break;
                     }
                 }
-
                 children.push(cand);
-                j++;
             }
 
-            // Pack if we found >= 2 follow-ups (or >= 1 when explicitly detected as a vector stem block)
             if (children.length >= 2 || (cur.isStemBlock && children.length >= 1)) {
                 packQuestionsIntoStem(cur, children);
-
-                // Re-classify packed Stem using FULL combined context (Stem passage + all follow-up subquestions!)
-                const chapEng = window.JEELocalVisionEngine || window.JEELocalChapterEngine;
-                const combinedFullText = cleanQuestionTextOnly(
-                    `${cur.ocrText || ''} ${children.map(c => c.ocrText || '').join(' ')}`
-                );
-                if (chapEng && typeof chapEng.classifyQuestion === 'function' && combinedFullText.length >= 20) {
-                    const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(cur.subject) ? cur.subject : null;
-                    const reClass = chapEng.classifyQuestion(combinedFullText, {
-                        paperName: cur.paperName || opts.paperName || '',
-                        subjectOverride: cur._subjectOverride || validSubj,
-                        hardLockSubject: Boolean(opts.defaultSubject && opts.defaultSubject !== 'AUTO'),
-                        defaultSubject: opts.defaultSubject || 'AUTO',
-                        documentPrior: cur._reviewMeta?.subjectPrior || null,
-                        allowedChapters: cur._reviewMeta?.allowedChapters || opts.allowedChapters || null
-                    });
-                    if (reClass && reClass.chapter) {
-                        cur.subject = reClass.subject;
-                        cur.chapter = reClass.chapter;
-                        if (cur._reviewMeta) {
-                            cur._reviewMeta.confidence = Math.max(cur._reviewMeta.confidence || 0, reClass.confidence || 0.78);
-                            cur._reviewMeta.needsReview = cur._reviewMeta.confidence < 0.75;
-                            cur._reviewMeta.chapterReasoning = reClass.reasoning || cur._reviewMeta.chapterReasoning;
-                        }
-                    }
-                }
-
-                const subNums = cur.subQuestions.map(sq => `Q.${sq.questionNumber}`).join(', ');
-                if (cur._reviewMeta) {
-                    cur._reviewMeta.borderNote = `Auto-packed Question Stem + ${cur.subQuestions.length} Subquestions (${subNums})`;
-                }
+                children.forEach(c => consumedIds.add(c.id));
+                reclassifyPackedStem(cur, children);
                 out.push(cur);
                 packedCount++;
-                i = j;
                 continue;
             }
         }
         out.push(cur);
-        i++;
     }
     return { list: out, packedCount };
 }
@@ -416,7 +433,7 @@ function inferQuestionTypeFromRecord(q) {
         const optOnly = ans.replace(/[\(\)\[\]\s,;]/g, '');
         if (/^[A-D]{2,4}$/.test(optOnly)) return 'MULTI';
         if (/^[A-D]$/.test(optOnly)) return 'SINGLE';
-        if (/^-?\d+(\.\d+)?$/.test(ans.replace(/[\(\)]/g, ''))) return 'NUMERICAL';
+        if (/^-?\d+(?:\.\d+)?(?:\s*(?:TO|[-–—\/])\s*-?\d+(?:\.\d+)?)?$/i.test(ans.replace(/[\(\)]/g, ''))) return 'NUMERICAL';
     }
     const ocr = String(q?.ocrText || '') + ' ' + String(q?.firstLineSnippet || '') + ' ' + String(q?.lastLineSnippet || '');
     const optHits = (ocr.match(/(?:\([A-D]\)|\b[A-D]\)\s)/g) || []).length;
@@ -429,10 +446,11 @@ function inferQuestionTypeFromRecord(q) {
 function classifyAnswerStringType(ansRaw) {
     const s = String(ansRaw || '').trim().toUpperCase().replace(/^[\(\[]+|[\)\]]+$/g, '').trim();
     if (!s) return 'UNKNOWN';
+    if (/^(?:BONUS|MTA|DROPPED|ALL)$/i.test(s)) return 'OTHER';
     const compact = s.replace(/[\s,;]+/g, '');
     if (/^[A-D]{2,4}$/.test(compact)) return 'MULTI';
     if (/^[A-D]$/.test(compact)) return 'SINGLE';
-    if (/^-?\d+(\.\d+)?$/.test(s)) return 'NUMERICAL';
+    if (/^-?\d+(?:\.\d+)?(?:\s*(?:TO|[-–—\/]|OR)\s*-?\d+(?:\.\d+)?)?$/i.test(s)) return 'NUMERICAL';
     return 'OTHER';
 }
 
@@ -444,14 +462,74 @@ function normalizeDisplayAnswer(ansRaw) {
         return Array.from(new Set(compact.split(''))).sort().join(', ');
     }
     if (/^[A-D]$/.test(compact)) return compact;
+    const rangeM = s.match(/^(-?\d+(?:\.\d+)?)\s*(?:to|[-–—])\s*(-?\d+(?:\.\d+)?)$/i);
+    if (rangeM) return `${rangeM[1]} to ${rangeM[2]}`;
     return s;
 }
 
+/**
+ * Splits questions sharing the same `paperName` into distinct Import Batches
+ * using `importBatchId` OR `createdAt` timestamp clustering (>3 min gap).
+ * Works retroactively on existing collided papers!
+ */
+function detectImportBatchesForPaper(paperName) {
+    const list = state.questions.filter(q => (q.paperName || 'Default Paper') === paperName);
+    if (list.length === 0) return [];
+
+    // 1. If explicit importBatchId tags exist on all/some items, cluster by ID + time gaps for untagged legacy items
+    const sorted = [...list].sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+    const batches = [];
+    const GAP_MS = 3 * 60 * 1000; // 3 minutes between separate PDF imports
+
+    for (const q of sorted) {
+        const ts = Number(q.createdAt) || 0;
+        const bid = q.importBatchId || '';
+        const last = batches[batches.length - 1];
+        const sameExplicitBatch = last && bid && last.explicitBatchId && bid === last.explicitBatchId;
+        const sameTimeCluster = last && (!bid || !last.explicitBatchId) && (ts - last.maxTs <= GAP_MS);
+
+        if (last && (sameExplicitBatch || sameTimeCluster)) {
+            last.questions.push(q);
+            last.maxTs = Math.max(last.maxTs, ts);
+            if (!last.explicitBatchId && bid) last.explicitBatchId = bid;
+        } else {
+            batches.push({
+                batchIndex: batches.length + 1,
+                explicitBatchId: bid,
+                minTs: ts,
+                maxTs: ts,
+                questions: [q]
+            });
+        }
+    }
+
+    batches.forEach((b, idx) => {
+        b.batchIndex = idx + 1;
+        b.questionCount = b.questions.length;
+        b.totalUnitCount = b.questions.reduce((acc, q) => acc + (isStemQuestion(q) ? q.subQuestions.length : 1), 0);
+        b.mappedKeyCount = b.questions.reduce((acc, q) => {
+            if (isStemQuestion(q)) {
+                return acc + q.subQuestions.filter(sq => sq.answerKey && sq.answerKey !== 'Not solved yet' && String(sq.answerKey).trim()).length;
+            }
+            return acc + (q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim() ? 1 : 0);
+        }, 0);
+        const d = b.minTs > 1000000000 ? new Date(b.minTs) : null;
+        b.dateLabel = d
+            ? d.toLocaleDateString([], { day: '2-digit', month: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : `Import #${idx + 1}`;
+        b.ids = b.questions.map(q => q.id);
+    });
+    return batches;
+}
+
+/**
+ * Reconstructs exact PDF reading order AND expands packed Stem subquestions
+ * into individual answerable rows so Bulk Answer Key NEVER shifts off-by-1!
+ */
 function reconstructPaperStructure(paperName) {
     const rawList = state.questions.filter(q => (q.paperName || 'Default Paper') === paperName);
     const subjRank = (s) => (s === 'Physics' ? 1 : (s === 'Chemistry' ? 2 : (s === 'Mathematics' ? 3 : 4)));
 
-    // Reconstruct exact PDF reading order: paperOrder -> page -> createdAt
     const ordered = [...rawList].sort((a, b) => {
         const hasOrdA = typeof a.paperOrder === 'number' && a.paperOrder > 0;
         const hasOrdB = typeof b.paperOrder === 'number' && b.paperOrder > 0;
@@ -463,7 +541,40 @@ function reconstructPaperStructure(paperName) {
         return subjRank(a.subject) - subjRank(b.subject);
     });
 
-    // Auto-detect section runs whenever subject changes, explicit section changes, or Q# resets backward
+    // Flatten into answerable units (regular Q = 1 unit; packed Stem = N subquestion units)
+    const flatUnits = [];
+    for (const q of ordered) {
+        if (isStemQuestion(q)) {
+            q.subQuestions.forEach((sq, subIdx) => {
+                flatUnits.push({
+                    q,
+                    subQ: sq,
+                    subIdx,
+                    isSubQuestion: true,
+                    targetRecord: sq,
+                    displayQNum: String(sq.questionNumber || `${subIdx + 1}`),
+                    thumbUrl: sq.imageDataUrl || q.imageDataUrl,
+                    subject: q.subject,
+                    chapter: q.chapter,
+                    section: q.section || ''
+                });
+            });
+        } else {
+            flatUnits.push({
+                q,
+                subQ: null,
+                subIdx: -1,
+                isSubQuestion: false,
+                targetRecord: q,
+                displayQNum: String(q.questionNumber || ''),
+                thumbUrl: q.imageDataUrl,
+                subject: q.subject,
+                chapter: q.chapter,
+                section: q.section || ''
+            });
+        }
+    }
+
     const groups = [];
     let currGroup = null;
     let prevSubj = null;
@@ -471,22 +582,22 @@ function reconstructPaperStructure(paperName) {
     let prevNum = -1;
     const subjRunCounter = {};
 
-    ordered.forEach((q, idx) => {
-        const numVal = parseFloat(String(q.questionNumber || '').replace(/[^\d.]/g, ''));
+    flatUnits.forEach((u, idx) => {
+        const numVal = parseFloat(String(u.displayQNum || '').replace(/[^\d.]/g, ''));
         const validNum = Number.isFinite(numVal) ? numVal : -1;
-        const explicitSec = String(q.section || '').trim();
+        const explicitSec = String(u.section || '').trim();
 
-        const isNewSubject = q.subject !== prevSubj;
+        const isNewSubject = u.subject !== prevSubj;
         const isNewExplicitSec = Boolean(explicitSec && prevSec && explicitSec !== prevSec);
         const isBackwardReset = !isNewSubject && validNum > 0 && prevNum > 0 && validNum <= prevNum && (validNum === 1 || prevNum - validNum >= 2);
 
         if (!currGroup || isNewSubject || isNewExplicitSec || isBackwardReset) {
-            subjRunCounter[q.subject] = (subjRunCounter[q.subject] || 0) + 1;
-            const runIdx = subjRunCounter[q.subject];
+            subjRunCounter[u.subject] = (subjRunCounter[u.subject] || 0) + 1;
+            const runIdx = subjRunCounter[u.subject];
             const secLabel = explicitSec || `Section Run ${runIdx}`;
             currGroup = {
-                key: `${q.subject}::${runIdx}`,
-                subject: q.subject,
+                key: `${u.subject}::${runIdx}`,
+                subject: u.subject,
                 runIdx,
                 section: secLabel,
                 questions: []
@@ -495,14 +606,14 @@ function reconstructPaperStructure(paperName) {
         }
 
         currGroup.questions.push({
-            q,
+            ...u,
             seqIndex: idx + 1,
             inGroupIndex: currGroup.questions.length + 1,
             sectionLabel: currGroup.section,
-            inferredType: inferQuestionTypeFromRecord(q)
+            inferredType: inferQuestionTypeFromRecord(u.targetRecord)
         });
 
-        prevSubj = q.subject;
+        prevSubj = u.subject;
         prevSec = explicitSec || currGroup.section;
         if (validNum > 0) prevNum = validNum;
     });
@@ -512,7 +623,7 @@ function reconstructPaperStructure(paperName) {
         g.dominantType = mcqCnt >= g.questions.length / 2 ? 'MCQ' : 'NUMERICAL';
     });
 
-    return { orderedQuestions: ordered, groups };
+    return { orderedQuestions: ordered, flatUnits, groups };
 }
 
 function parseAnswerKeyTextStructured(rawText) {
@@ -525,12 +636,24 @@ function parseAnswerKeyTextStructured(rawText) {
     let currentSection = '';
     let pendingQNums = null;
 
+    // Pre-join multi-word answer tokens like "12.93 to 12.94", "1.87 - 1.88", "A or B" BEFORE splitting on whitespace!
+    const preJoinCompositeAnswers = (str) =>
+        String(str || '')
+            .replace(/(-?\d+(?:\.\d+)?)\s+(?:to|[-–—])\s+(-?\d+(?:\.\d+)?)/gi, '$1__TO__$2')
+            .replace(/([A-D])\s+or\s+([A-D])/gi, '$1__OR__$2')
+            .replace(/([A-D])\s*,\s*(?=[A-D]\b)/gi, '$1,');
+
+    const restoreCompositeAnswer = (tok) =>
+        String(tok || '').replace(/__TO__/g, ' to ').replace(/__OR__/g, ' or ');
+
     const isAnswerToken = (tok) => {
-        const clean = String(tok || '').trim().replace(/^[\(\[]+|[\)\]]+$/g, '').trim();
+        const clean = restoreCompositeAnswer(tok).trim().replace(/^[\(\[]+|[\)\]]+$/g, '').trim();
         if (!clean) return false;
+        if (/^(?:BONUS|MTA|DROPPED|ALL)$/i.test(clean)) return true;
         if (/^[A-D](?:[,/&+][A-D])*$/i.test(clean)) return true;
+        if (/^[A-D]\s+or\s+[A-D]$/i.test(clean)) return true;
         if (/^[A-D]{1,4}$/i.test(clean)) return true;
-        if (/^-?\d+(?:\.\d+)?$/.test(clean)) return true;
+        if (/^-?\d+(?:\.\d+)?(?:\s*(?:to|[-–—\/])\s*-?\d+(?:\.\d+)?)?$/i.test(clean)) return true;
         return false;
     };
 
@@ -585,7 +708,7 @@ function parseAnswerKeyTextStructured(rawText) {
             continue;
         }
 
-        // Case 2: Matching A. row right after a Q. row
+        // Case 2: Matching A. row right after a Q. row (with full range support like "12.93 to 12.94"!)
         if (pendingQNums && pendingQNums.length > 0) {
             if (/^A(?:ns)?\.?[\s|:]*$/i.test(line)) {
                 const ansList = [];
@@ -598,7 +721,7 @@ function parseAnswerKeyTextStructured(rawText) {
                 }
                 if (ansList.length > 0) {
                     ansList.forEach((aTok, idx) => {
-                        const ans = normalizeDisplayAnswer(aTok);
+                        const ans = normalizeDisplayAnswer(restoreCompositeAnswer(aTok));
                         entries.push({
                             rawNum: pendingQNums[idx] || String(entries.length + 1),
                             answer: ans,
@@ -612,7 +735,7 @@ function parseAnswerKeyTextStructured(rawText) {
                     continue;
                 }
             }
-            const strippedA = line.replace(/^A(?:ns)?\.?[\s|:]+/i, '').replace(/\|/g, ' ').trim();
+            const strippedA = preJoinCompositeAnswers(line.replace(/^A(?:ns)?\.?[\s|:]+/i, '').replace(/\|/g, ' ').trim());
             const rowToks = strippedA.split(/\s+/).filter(Boolean);
             const mergedToks = [];
             for (const tk of rowToks) {
@@ -624,7 +747,7 @@ function parseAnswerKeyTextStructured(rawText) {
             }
             if (mergedToks.length > 0 && mergedToks.every(isAnswerToken) && mergedToks.length <= pendingQNums.length + 2) {
                 mergedToks.forEach((aTok, idx) => {
-                    const ans = normalizeDisplayAnswer(aTok);
+                    const ans = normalizeDisplayAnswer(restoreCompositeAnswer(aTok));
                     entries.push({
                         rawNum: pendingQNums[idx] || String(entries.length + 1),
                         answer: ans,
@@ -648,7 +771,7 @@ function parseAnswerKeyTextStructured(rawText) {
                 }
                 if (ansList.length === pendingQNums.length) {
                     ansList.forEach((aTok, idx) => {
-                        const ans = normalizeDisplayAnswer(aTok);
+                        const ans = normalizeDisplayAnswer(restoreCompositeAnswer(aTok));
                         entries.push({
                             rawNum: pendingQNums[idx],
                             answer: ans,
@@ -664,12 +787,13 @@ function parseAnswerKeyTextStructured(rawText) {
             }
         }
 
-        // Case 3: Inline pairs like "1. (B)  2. (A, C)  3. 12.50" or "Q1: A,D" or "1 - C"
-        const pairRx = /(?:^|[\s;|])(?:Q\.?\s*)?(\d{1,3})\s*[\.\)\:\-–→]\s*\(?\s*([A-Da-d](?:\s*,\s*[A-Da-d])*|-?\d+(?:\.\d+)?)\s*\)?(?=$|[\s;|])/g;
+        // Case 3: Inline pairs like "1. (B)  2. (A, C)  3. 12.93 to 12.94"
+        const pairLine = preJoinCompositeAnswers(line);
+        const pairRx = /(?:^|[\s;|])(?:Q\.?\s*)?(\d{1,3})\s*[\.\)\:\-–→]\s*\(?\s*([A-Da-d](?:\s*,\s*[A-Da-d])*|-?\d+(?:\.\d+)?(?:__TO__-?\d+(?:\.\d+)?)?|BONUS|MTA)\s*\)?(?=$|[\s;|])/gi;
         let pm;
         let foundPairsOnLine = 0;
-        while ((pm = pairRx.exec(line)) !== null) {
-            const ans = normalizeDisplayAnswer(pm[2]);
+        while ((pm = pairRx.exec(pairLine)) !== null) {
+            const ans = normalizeDisplayAnswer(restoreCompositeAnswer(pm[2]));
             entries.push({
                 rawNum: pm[1],
                 answer: ans,
@@ -681,11 +805,11 @@ function parseAnswerKeyTextStructured(rawText) {
         }
         if (foundPairsOnLine > 0) continue;
 
-        // Case 4: Plain space/comma/newline separated answers (e.g. "B C A,D 12.5 5")
-        const plainToks = line.replace(/\|/g, ' ').split(/\s+/).filter(Boolean);
+        // Case 4: Plain space/comma/newline separated answers
+        const plainToks = preJoinCompositeAnswers(line.replace(/\|/g, ' ')).split(/\s+/).filter(Boolean);
         if (plainToks.length > 0 && plainToks.every(isAnswerToken)) {
             plainToks.forEach(tk => {
-                const ans = normalizeDisplayAnswer(tk);
+                const ans = normalizeDisplayAnswer(restoreCompositeAnswer(tk));
                 entries.push({
                     rawNum: '',
                     answer: ans,
@@ -699,7 +823,6 @@ function parseAnswerKeyTextStructured(rawText) {
 
     return entries;
 }
-
 
 const DEFAULT_GIST_ID = '9259f71c65f635b809f348a7216b6e53';
 
@@ -4803,6 +4926,32 @@ async function renderQuickLivePreviewPage(pdfDoc, pageNum, previewCanvas, previe
 async function startPdfExtraction() {
     if (!state.pdfDoc || state.isExtracting) return;
 
+    let paperName = document.getElementById('paperTitleInput').value.trim() || 'Test Paper';
+
+    // v9.0 Duplicate Paper Name Guard: prevent accidental collision with an existing paper!
+    const existingPapersSet = new Set(state.questions.map(q => (q.paperName || 'Default Paper').trim()));
+    if (existingPapersSet.has(paperName)) {
+        let suffix = 2;
+        while (existingPapersSet.has(`${paperName} (${suffix})`)) suffix++;
+        const suggested = `${paperName} (${suffix})`;
+        const chosenName = await openM3PromptDialog({
+            title: 'Paper Name Already Exists',
+            message: `"${paperName}" is already in your Vault. Use a distinct name so it stays cleanly separate from your previous paper (or keep the same name to append intentionally).`,
+            icon: 'ph-warning-circle',
+            defaultValue: suggested,
+            placeholder: suggested,
+            confirmLabel: 'Continue Import',
+            confirmIcon: 'ph-arrow-right'
+        });
+        if (chosenName === null || chosenName === false) return;
+        const cleanChosen = String(chosenName || '').trim();
+        if (cleanChosen) {
+            paperName = cleanChosen;
+            const titleEl = document.getElementById('paperTitleInput');
+            if (titleEl) titleEl.value = paperName;
+        }
+    }
+
     state.isExtracting = true;
     state.isUploadMinimized = false;
     state.cancelExtractionRequested = false;
@@ -4810,13 +4959,12 @@ async function startPdfExtraction() {
     state.currentUploadBatchIds = [];
     setUploadButtonsLock(true);
 
-    const paperName = document.getElementById('paperTitleInput').value.trim() || 'Test Paper';
+    const importBatchId = `batch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const defaultSubj = state.pdfDefaultSubject || 'AUTO';
     const useLocalAiBorders = Boolean(document.getElementById('pdfUseLocalAiBordersChk')?.checked);
     const reviewBeforeSaving = Boolean(document.getElementById('pdfReviewAfterExtractChk')?.checked);
     const autoParseAnswerKeys = Boolean(document.getElementById('pdfAutoParseAnswerKeyChk')?.checked);
     const useGeminiVerifier = Boolean(document.getElementById('pdfGeminiVerifyBordersChk')?.checked);
-    const detectedAnswerKeyPagesText = [];
     let runningPaperSection = '';
     let manualModeForRemaining = Boolean(document.getElementById('pdfManualCropModeChk')?.checked);
     const startP = Math.max(1, parseInt(document.getElementById('startPageInput').value, 10) || 1);
@@ -4825,14 +4973,14 @@ async function startPdfExtraction() {
 
     setUploadStudioExpanded(true);
     document.getElementById('extractLiveLog').innerHTML = '';
-    updateUploadProgressEverywhere(4, `Page ${startP}/${endP}`, `Opening Page ${startP} live...`);
+    updateUploadProgressEverywhere(4, `Page ${startP}/${endP}`, `Scanning document Pages ${startP}–${endP}...`);
     updateExtractActiveTelemetry({
         pageNum: `${startP} / ${endP}`,
-        stagePill: 'Loading Page...',
+        stagePill: 'Full-Doc Scan...',
         stageTone: 'primary',
         qBadge: `P.${startP}`,
-        phaseText: `Rendering Page ${startP} live...`,
-        chapterText: `Live page-by-page extraction (Pages ${startP}–${endP})`,
+        phaseText: `Scanning document geometry & sequences...`,
+        chapterText: `Full-document engine (Pages ${startP}–${endP})`,
         doneCount: 0
     });
 
@@ -4841,12 +4989,11 @@ async function startPdfExtraction() {
 
     const batchQuestions = [];
     const pageCanvasMap = new Map();
+    const blockUidToQObj = new Map();
     let prevQuestion = null;
     let extractedCount = 0;
 
-    // Live cross-page section subject lock, optional user syllabus scope & high-threshold consensus
     const activeAllowedChapters = getActivePdfSyllabusScope();
-    let liveWorksheetPrior = null;
     const sessionChapterCounts = {};
     let runningSectionSubject = (defaultSubj !== 'AUTO' ? defaultSubj : null) ||
         (window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(paperName) || null);
@@ -4859,10 +5006,9 @@ async function startPdfExtraction() {
             throw new Error('local-vision-engine.js failed to load. Check that local-vision-engine.js is in the same folder as index.html.');
         }
 
-        // Immediately display Page 1 so the user sees the PDF live within milliseconds!
         await renderQuickLivePreviewPage(state.pdfDoc, startP, previewCanvas, previewCtx);
-        showExtractPageSweepOverlay(`Page ${startP}: Preparing Live Scan...`);
-        appendExtractLog(`⚡ Starting Live Page-by-Page Extraction (Local Engine v${engine.version}, Pages ${startP}–${endP})...`, 'info');
+        showExtractPageSweepOverlay(`Full-Document Scan (Pages ${startP}–${endP})...`);
+        appendExtractLog(`⚡ Starting Full-Document Extraction (Local Vision Engine v${engine.version}, Pages ${startP}–${endP})...`, 'info');
         const cloudMemRes = await refreshLearningMemoryFromCloudQuietly(2500);
         const memStatsNow = (window.JEELocalChapterEngine || window.JEELocalVisionEngine)?.getLearningStats?.();
         if (cloudMemRes?.remoteHadNewer) {
@@ -4878,7 +5024,7 @@ async function startPdfExtraction() {
             appendExtractLog(`🎯 Test Syllabus Scope active (${scopeDesc})`, 'success');
         }
 
-        // Optional Native Local AI Border Server Connection (checked once up front while Page 1 is visible)
+        // Optional Native Local AI Border Server Connection
         let localAiBordersReady = false;
         const aiBatchSummary = {
             requested: Boolean(useLocalAiBorders && !manualModeForRemaining),
@@ -4910,112 +5056,83 @@ async function startPdfExtraction() {
                 if (aiConnErr.name === 'AbortError' || state.cancelExtractionRequested) throw aiConnErr;
                 aiBatchSummary.offlineReason = aiConnErr.message;
                 appendExtractLog(`⚠ LOCAL AI OFFLINE: ${aiConnErr.message}`, 'error');
-                toast('Local AI server is OFFLINE — fell back to Local v3.0 borders!', 'warn');
+                toast('Local AI server is OFFLINE — fell back to Local v5.0 borders!', 'warn');
             }
         }
 
         // =============================================================
-        // TRUE LIVE PAGE-BY-PAGE PIPELINE:
-        // Render Page N → Scan Page N Live → Detect & Verify Borders →
-        // Extract & OCR Each Question Live → Flip to Page N+1!
+        // PHASE 1: FULL-DOCUMENT MULTI-PAGE GEOMETRY, DP, STITCH & STEM LINKING!
+        // Running analyzeDocument across ALL pages at once enables:
+        //   - Multi-page repeated header/footer stripping
+        //   - Document-wide 1-col / 2-col consensus
+        //   - Cross-page PART/SECTION carryover & section-segmented DP
+        //   - Cross-page orphan & multi-page Stem stitching
+        //   - Deterministic StemGroupLinker across page breaks
+        //   - Multi-page Answer Key table extraction & Solutions cutoff
         // =============================================================
-        for (let pageNum = startP; pageNum <= endP; pageNum++) {
-            if (state.cancelExtractionRequested) return;
-            const pIdx = pageNum - startP;
-            const pageBasePct = Math.round((pIdx / countPages) * 96);
-            const pageSpanPct = 96 / countPages;
-
-            // 1. Immediately render this page live onto the preview viewport!
-            if (pageNum !== startP) {
-                await renderQuickLivePreviewPage(state.pdfDoc, pageNum, previewCanvas, previewCtx);
-            }
-            updateUploadProgressEverywhere(
-                Math.max(5, pageBasePct),
-                `Page ${pageNum}/${endP}`,
-                `Scanning Page ${pageNum} layout & ink bounds live...`
-            );
-            updateExtractActiveTelemetry({
-                pageNum: `${pageNum} / ${endP}`,
-                stagePill: 'Scanning Page...',
-                stageTone: 'primary',
-                qBadge: `P.${pageNum}`,
-                phaseText: `Analyzing Page ${pageNum} geometry...`,
-                chapterText: 'Detecting columns, headers & question anchors',
-                doneCount: extractedCount
-            });
-            showExtractPageSweepOverlay(`Page ${pageNum}: Scanning Layout...`);
-
-            // 2. Analyze ONLY this single page live right now!
-            const pageAnalysis = await engine.analyzeDocument(state.pdfDoc, {
-                paperName,
-                defaultSubject: defaultSubj,
-                startPage: pageNum,
-                endPage: pageNum,
-                renderScale: 2.2,
-                enableAnswerKeyCutoff: true,
-                enableAnswerKeyParsing: false,
-                allowedChapters: activeAllowedChapters,
-                abortSignal: state.extractionAbortController.signal,
-                onProgress: (info) => {
-                    const subPct = Math.max(5, Math.min(98, Math.round(pageBasePct + ((info.percent || 0) / 100) * (pageSpanPct * 0.25))));
-                    updateUploadProgressEverywhere(
-                        subPct,
-                        `Page ${pageNum}/${endP}`,
-                        info.message || `Analyzing Page ${pageNum} locally...`
-                    );
+        const docAnalysis = await engine.analyzeDocument(state.pdfDoc, {
+            paperName,
+            defaultSubject: defaultSubj,
+            startPage: startP,
+            endPage: endP,
+            renderScale: 2.2,
+            enableAnswerKeyCutoff: true,
+            enableAnswerKeyParsing: false,
+            allowedChapters: activeAllowedChapters,
+            abortSignal: state.extractionAbortController.signal,
+            onProgress: (info) => {
+                const scaledPct = Math.max(5, Math.min(44, Math.round(5 + ((info.percent || 0) / 100) * 39)));
+                if (info.phase === 'PAGE_RENDERED' && info.canvas) {
+                    previewCanvas.width = info.canvas.width;
+                    previewCanvas.height = info.canvas.height;
+                    previewCtx.drawImage(info.canvas, 0, 0);
+                    fitExtractPageFrame(true);
+                    showExtractPageSweepOverlay(`Scanning Page ${info.pageNum}/${endP}...`);
                 }
-            });
-
-            if (state.cancelExtractionRequested) return;
-
-            if (pageAnalysis.detectedWorksheetPrior && !liveWorksheetPrior) {
-                liveWorksheetPrior = pageAnalysis.detectedWorksheetPrior;
-                appendExtractLog(`📘 Paper title chapter prior: ${liveWorksheetPrior.subject} • ${liveWorksheetPrior.chapter}`, 'success');
-            }
-
-            const pageInfo = (pageAnalysis.pages || [])[0];
-            if (!pageInfo || pageInfo.isAnswerKeyPage || !pageInfo.canvas) {
-                if (autoParseAnswerKeys && pageInfo?.isAnswerKeyPage) {
-                    try {
-                        const akPdfPage = await state.pdfDoc.getPage(pageNum);
-                        const tc = await akPdfPage.getTextContent();
-                        const rowBuckets = [];
-                        for (const item of (tc.items || [])) {
-                            const txt = String(item.str || '').trim();
-                            if (!txt) continue;
-                            const y = Math.round((item.transform?.[5] || 0) / 5) * 5;
-                            const x = item.transform?.[4] || 0;
-                            let bucket = rowBuckets.find(b => Math.abs(b.y - y) <= 6);
-                            if (!bucket) { bucket = { y, items: [] }; rowBuckets.push(bucket); }
-                            bucket.items.push({ x, txt });
-                        }
-                        rowBuckets.sort((a, b) => b.y - a.y);
-                        const pageText = rowBuckets.map(b => b.items.sort((u, v) => u.x - v.x).map(u => u.txt).join(' ')).join('\n');
-                        if (pageText && /\b(?:answer\s*key|section|part\s*1|q\.)/i.test(pageText) && !/\bexplain\s*question\b|\bsolution\s*:/i.test(pageText)) {
-                            detectedAnswerKeyPagesText.push(pageText);
-                            appendExtractLog(`🔑 Page ${pageNum}: Captured Answer Key table locally!`, 'success');
-                        } else {
-                            appendExtractLog(`Page ${pageNum}: Skipped Solutions page`, 'stitch');
-                        }
-                    } catch (_) {
-                        appendExtractLog(`Page ${pageNum}: Skipped Answer Key / Solutions page`, 'stitch');
-                    }
-                } else {
-                    appendExtractLog(`Page ${pageNum}: Skipped Answer Key / Solutions page`, 'stitch');
-                }
+                updateUploadProgressEverywhere(
+                    scaledPct,
+                    `Scan ${info.pageNum || startP}/${endP}`,
+                    info.message || `Analyzing document geometry...`
+                );
                 updateExtractActiveTelemetry({
-                    pageNum: `${pageNum} / ${endP}`,
-                    stagePill: 'Answer Key • Skipped',
-                    stageTone: 'warn',
-                    phaseText: `Skipped Answer Key / Solutions page`,
-                    chapterText: `Advancing to next page...`,
-                    doneCount: extractedCount
+                    pageNum: `${info.pageNum || startP} / ${endP}`,
+                    stagePill: 'Full-Doc Geometry',
+                    stageTone: 'primary',
+                    qBadge: `P.${info.pageNum || startP}`,
+                    phaseText: info.message || 'Scanning layout...',
+                    chapterText: 'Building section sequence, stems & page stitches',
+                    doneCount: 0
                 });
-                if (isExtractVisualPacingEnabled()) {
-                    await abortablePacingSleep(450, state.extractionAbortController.signal);
-                }
-                continue;
             }
+        });
+
+        if (state.cancelExtractionRequested) return;
+
+        const liveWorksheetPrior = docAnalysis.detectedWorksheetPrior || null;
+        if (liveWorksheetPrior) {
+            appendExtractLog(`📘 Paper title chapter prior: ${liveWorksheetPrior.subject} • ${liveWorksheetPrior.chapter}`, 'success');
+        }
+        const detectedAnswerKeyPagesText = Array.isArray(docAnalysis.answerKeyPagesText) ? [...docAnalysis.answerKeyPagesText] : [];
+        if (detectedAnswerKeyPagesText.length > 0) {
+            appendExtractLog(`🔑 Captured ${detectedAnswerKeyPagesText.length} Answer Key page${detectedAnswerKeyPagesText.length === 1 ? '' : 's'} offline!`, 'success');
+        }
+
+        const questionPages = (docAnalysis.pages || []).filter(p => !p.isAnswerKeyPage && p.canvas);
+        const skippedKeyPages = (docAnalysis.pages || []).filter(p => p.isAnswerKeyPage).length;
+        if (skippedKeyPages > 0) {
+            appendExtractLog(`📑 Auto-skipped ${skippedKeyPages} Answer Key / Solutions page${skippedKeyPages === 1 ? '' : 's'}.`, 'stitch');
+        }
+        const totalQPages = Math.max(1, questionPages.length);
+
+        // =============================================================
+        // PHASE 2: LIVE PAGE-BY-PAGE CROPPING, OCR & CHAPTER CLASSIFICATION
+        // =============================================================
+        for (let qPageIdx = 0; qPageIdx < questionPages.length; qPageIdx++) {
+            if (state.cancelExtractionRequested) return;
+            const pageInfo = questionPages[qPageIdx];
+            const pageNum = pageInfo.pageNum;
+            const pageBasePct = Math.round(45 + (qPageIdx / totalQPages) * 53);
+            const pageSpanPct = 53 / totalQPages;
 
             const canvas = pageInfo.canvas;
             pageCanvasMap.set(pageNum, canvas);
@@ -5032,12 +5149,13 @@ async function startPdfExtraction() {
 
             const isTwoCol = localCandidates.some(b => b.xmin > 400);
             const skewNote = pageInfo.skewAngle ? ` (auto-deskewed ${pageInfo.skewAngle}°)` : '';
-            appendExtractLog(`Page ${pageNum}: Found ${localCandidates.length} ${isTwoCol ? '2-Col' : '1-Col'} question regions${skewNote}`, 'info');
+            const stemCnt = localCandidates.filter(b => b.isStemBlock).length;
+            appendExtractLog(`Page ${pageNum}: ${localCandidates.length} ${isTwoCol ? '2-Col' : '1-Col'} blocks${stemCnt ? ` (${stemCnt} Stem${stemCnt > 1 ? 's' : ''})` : ''}${skewNote}`, 'info');
 
             let blocks = localCandidates;
             let usedManualThisPage = false;
             let usedAiBorderAdjustment = false;
-            let pageBorderNote = 'Local v3.0 geometry & stitch engine';
+            let pageBorderNote = `Local v${engine.version} full-doc engine`;
 
             let pageDone = false;
             while (!pageDone) {
@@ -5067,7 +5185,7 @@ async function startPdfExtraction() {
                     pageDone = true;
                 } else if (localAiBordersReady && aiBorders && localCandidates.length > 0) {
                     try {
-                        const verifyPct = Math.round(pageBasePct + pageSpanPct * 0.30);
+                        const verifyPct = Math.round(pageBasePct + pageSpanPct * 0.25);
                         updateUploadProgressEverywhere(
                             verifyPct,
                             `AI P.${pageNum}/${endP}`,
@@ -5101,8 +5219,8 @@ async function startPdfExtraction() {
                     } catch (aiPageErr) {
                         if (aiPageErr.name === 'AbortError' || state.cancelExtractionRequested) throw aiPageErr;
                         aiBatchSummary.pagesFailed++;
-                        pageBorderNote = `Local AI error: ${aiPageErr.message.slice(0, 70)} — kept v3.0 borders`;
-                        appendExtractLog(`Page ${pageNum}: ⚠ Local AI failed (${aiPageErr.message}) — keeping local v3.0 borders.`, 'error');
+                        pageBorderNote = `Local AI error: ${aiPageErr.message.slice(0, 70)} — kept v5.0 borders`;
+                        appendExtractLog(`Page ${pageNum}: ⚠ Local AI failed (${aiPageErr.message}) — keeping local v5.0 borders.`, 'error');
                     }
                     pageDone = true;
                 } else if (useGeminiVerifier && getApiKey()) {
@@ -5168,7 +5286,6 @@ async function startPdfExtraction() {
 
             if (state.cancelExtractionRequested) return;
 
-            // Re-snap any AI-modified borders strictly into clean ink-free whitespace
             if (usedAiBorderAdjustment && !usedManualThisPage) {
                 for (let i = 0; i < blocks.length; i++) {
                     const b = blocks[i];
@@ -5184,13 +5301,12 @@ async function startPdfExtraction() {
                 }
             }
 
-            // 3. Extract each question on THIS page live, one at a time!
             const pageDoneBoxes = [];
             for (let i = 0; i < blocks.length; i++) {
                 if (state.cancelExtractionRequested) return;
                 const qVisualStartedAt = performance.now();
                 const b = blocks[i];
-                const slicePct = Math.max(6, Math.min(99, Math.round(pageBasePct + pageSpanPct * (0.28 + 0.72 * ((i + 1) / Math.max(1, blocks.length))))));
+                const slicePct = Math.max(46, Math.min(99, Math.round(pageBasePct + pageSpanPct * ((i + 1) / Math.max(1, blocks.length)))));
 
                 const xmin = Math.max(0, Math.min(950, Number(b.xmin) ?? 12));
                 const xmax = Math.max(xmin + 80, Math.min(1000, Number(b.xmax) ?? 988));
@@ -5208,97 +5324,45 @@ async function startPdfExtraction() {
                     ? (b.stemFromQ && b.stemToQ ? `STEM ${b.stemFromQ}–${b.stemToQ}` : 'STEM')
                     : (previewQNum.toUpperCase() === 'CONT' ? 'CONT' : `Q.${previewQNum}`);
 
-                // LIVE STEP 1: Smooth Border Detection & Tight Whitespace Snap
-                const coarseBox = {
-                    xmin: Math.max(4, xmin - 12),
-                    xmax: Math.min(996, xmax + 12),
-                    ymin: Math.max(4, ymin - 20),
-                    ymax: Math.min(996, ymax + 22)
-                };
                 const finalBox = { xmin, xmax, ymin, ymax };
-
                 renderExtractPageBoxes({
                     doneBoxes: pageDoneBoxes,
                     pendingBoxes,
-                    activeBox: { ...coarseBox, mode: 'adjusting', label: `${displayQTag} • Aligning Borders` }
+                    activeBox: { ...finalBox, mode: 'ocr', label: `${displayQTag} • Extracting` }
                 });
-                updateUploadProgressEverywhere(
-                    slicePct,
-                    `Page ${pageNum}/${endP}`,
-                    `${displayQTag}: Detecting & snapping borders...`
-                );
+                updateUploadProgressEverywhere(slicePct, `Page ${pageNum}/${endP}`, `${displayQTag}: Cropping & matching chapter...`);
                 updateExtractActiveTelemetry({
                     pageNum: `${pageNum} / ${endP}`,
-                    stagePill: '1/3 Aligning Borders',
-                    stageTone: 'warn',
+                    stagePill: isStemBlk ? 'Question Stem' : 'Cropping & OCR',
+                    stageTone: 'primary',
                     qBadge: displayQTag,
-                    phaseText: 'Locating ink bounds & diagrams...',
-                    chapterText: 'Snapping top/bottom edges to whitespace',
+                    phaseText: isStemBlk ? 'Capturing shared stem & diagrams...' : 'Extracting text & matching chapter...',
+                    chapterText: b.sectionLabel || 'Matching JEE syllabus',
                     doneCount: extractedCount
                 });
-                appendExtractLog(`📐 ${displayQTag} (Page ${pageNum}): Aligning borders...`, 'info');
 
-                if (isExtractVisualPacingEnabled()) {
-                    await abortablePacingSleep(420, state.extractionAbortController.signal);
-                }
-
-                renderExtractPageBoxes({
-                    doneBoxes: pageDoneBoxes,
-                    pendingBoxes,
-                    activeBox: { ...finalBox, mode: 'adjusting', label: `${displayQTag} • Borders Locked` }
-                });
-                if (isExtractVisualPacingEnabled()) {
-                    await abortablePacingSleep(360, state.extractionAbortController.signal);
-                }
-
-                // LIVE STEP 2: Crop + Real-Time OCR Scan
                 const cropRes = crop2DSliceFromPage(canvas, xmin, xmax, ymin, ymax, padTop, padBottom);
-                renderExtractPageBoxes({
-                    doneBoxes: pageDoneBoxes,
-                    pendingBoxes,
-                    activeBox: { ...finalBox, mode: 'ocr', label: `${displayQTag} • Reading OCR` }
-                });
-                updateUploadProgressEverywhere(
-                    slicePct,
-                    `Page ${pageNum}/${endP}`,
-                    `${displayQTag}: Running OCR & matching chapter...`
-                );
-                updateExtractActiveTelemetry({
-                    stagePill: '2/3 Reading OCR',
-                    stageTone: 'primary',
-                    phaseText: 'Extracting question text & math symbols...',
-                    chapterText: 'Matching against 78 JEE chapters'
-                });
 
-                const ocrStepStart = performance.now();
                 let fullQuestionText = b.ocrText || '';
                 const meaningfulWordCount = (fullQuestionText.match(/[a-zA-Z]{3,}/g) || []).length;
-                if (fullQuestionText.length < 48 || meaningfulWordCount < 7) {
+                if (fullQuestionText.length < 40 || meaningfulWordCount < 6) {
                     const tessText = await recognizeImageTextWithTesseract(cropRes.canvas);
                     if (tessText) {
                         fullQuestionText = fullQuestionText
                             ? cleanQuestionTextOnly(`${fullQuestionText} ${tessText}`)
                             : tessText;
                     }
-                    appendExtractLog(`🔤 ${displayQTag}: Hybrid/Tesseract OCR read ${fullQuestionText.length} chars`, 'info');
-                } else {
-                    appendExtractLog(`🔤 ${displayQTag}: Vector OCR read ${fullQuestionText.length} chars`, 'info');
                 }
                 if (state.cancelExtractionRequested) return;
-
-                if (isExtractVisualPacingEnabled()) {
-                    const ocrSpent = performance.now() - ocrStepStart;
-                    const ocrPad = Math.max(0, 920 - ocrSpent);
-                    if (ocrPad > 0) await abortablePacingSleep(ocrPad, state.extractionAbortController.signal);
-                }
 
                 const passagePrefix = b.sharedPassage?.text ? `${b.sharedPassage.text} ` : '';
                 const combinedOcrText = cleanQuestionTextOnly(`${passagePrefix}${fullQuestionText} ${b.firstLineSnippet || ''} ${b.lastLineSnippet || ''}`);
 
-                // 100% LOCAL CHAPTER CLASSIFICATION (v5.3 Multi-Channel + Anti-Lock Subject Switching)
-                const blockHeaderStr = `${pageInfo.pageHeader || pageInfo.headerText || ''} ${b.pageHeader || ''}`.trim();
+                const blockHeaderStr = `${pageInfo.headerText || ''} ${b.pageHeader || ''}`.trim();
                 const leadHeaderCheck = String(b.firstLineSnippet || combinedOcrText || '').slice(0, 120);
+                if (b.sectionLabel) runningPaperSection = b.sectionLabel;
                 const detectedSecSubj =
+                    b.subjectOverride ||
                     window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(blockHeaderStr) ||
                     window.JEELocalChapterEngine?.detectExplicitSectionSubject?.(leadHeaderCheck);
                 if (detectedSecSubj) runningSectionSubject = detectedSecSubj;
@@ -5307,9 +5371,8 @@ async function startPdfExtraction() {
                 let finalChapter = b.chapter || null;
                 let chapterConfidence = typeof b.chapterConfidence === 'number' ? b.chapterConfidence : 0.78;
                 let chapterReasoning = b.chapterReasoning || '';
-                // Only pass b.subjectOverride (soft prior) — NEVER force runningSectionSubject into a hard lock!
                 const softSubjHint = (defaultSubj !== 'AUTO') ? defaultSubj : (b.subjectOverride || null);
-                const subjectPrior = liveWorksheetPrior || null;
+                const subjectPrior = (docAnalysis.subjectPriors && softSubjHint ? docAnalysis.subjectPriors[softSubjHint] : null) || liveWorksheetPrior || null;
 
                 if (!usedManualThisPage && typeof engine.classifyQuestion === 'function') {
                     const reClass = engine.classifyQuestion(combinedOcrText, {
@@ -5327,7 +5390,6 @@ async function startPdfExtraction() {
                     finalChapter = reClass.chapter;
                     chapterConfidence = reClass.confidence;
                     chapterReasoning = reClass.reasoning || chapterReasoning;
-                    // Auto-sync runningSectionSubject when question content decisively enters a new section (e.g. Chemistry -> Maths)
                     if (defaultSubj === 'AUTO' && finalSubject && chapterConfidence >= 0.70) {
                         runningSectionSubject = finalSubject;
                     }
@@ -5342,30 +5404,22 @@ async function startPdfExtraction() {
                     sessionChapterCounts[ck] = (sessionChapterCounts[ck] || 0) + 1;
                 }
 
-                // Cross-page stitch check (works live across consecutive single-page analyses!)
-                const rawQNum = String(b.questionNumber || '').replace(/[^0-9a-zA-Z]/g, '') || `${extractedCount + 1}`;
+                // Exact cross-page / cross-column stitch resolution using full-document engine verdict!
+                const stitchRootTarget = (b.stitchRootUid && blockUidToQObj.has(b.stitchRootUid))
+                    ? blockUidToQObj.get(b.stitchRootUid)
+                    : prevQuestion;
                 const isEngineStitch = Boolean(b.stitchWithPrev || b.isContinuationFromPrev);
-                const isExplicitCont = rawQNum.toUpperCase() === 'CONT' || b.isContinuationFromPrevPage === true;
-                const leadText = String(b.firstLineSnippet || combinedOcrText || '').trim();
-                const startsWithNewNum = /^\s*(?:Q(?:uestion)?\.?\s*|Prob(?:lem)?\.?\s*)?\d{1,3}\s*[\.\)\:\-\[]/i.test(leadText) && !isExplicitCont && !isEngineStitch;
-                const looksLikeOptionOrCont = /^\s*(?:\([A-Da-d1-4]\)|[A-D]\)|where\b|hence\b|find\b|then\b)/i.test(leadText);
-
-                let isStitch = prevQuestion && !isStemBlk && (
-                    b.manualStitchWithPrev === true ||
-                    isEngineStitch ||
-                    (i === 0 && prevQuestion.page === pageNum - 1 && !startsWithNewNum &&
-                        (isExplicitCont || prevQuestion.continuesToNextPage === true || looksLikeOptionOrCont || prevQuestion.isStemBlock === true))
-                );
+                let isStitch = Boolean(stitchRootTarget && !isStemBlk && (b.manualStitchWithPrev === true || isEngineStitch));
 
                 // Optional Native Local AI visual stitch verification for ambiguous top-of-page slices
                 let aiStitchNote = '';
-                if (prevQuestion && !isStemBlk && i === 0 && !usedManualThisPage && localAiBordersReady && aiBorders &&
-                    prevQuestion.page === pageNum - 1 && (!startsWithNewNum || isStitch)) {
+                if (stitchRootTarget && !isStemBlk && i === 0 && !usedManualThisPage && localAiBordersReady && aiBorders &&
+                    stitchRootTarget.page === pageNum - 1 && (!b.hasExplicitAnchor || isStitch)) {
                     try {
                         const stVerdict = await aiBorders.verifyCrossPageStitch(
-                            prevQuestion.imageDataUrl,
+                            stitchRootTarget.imageDataUrl,
                             cropRes.dataUrl,
-                            { prevQNum: prevQuestion.questionNumber, abortSignal: state.extractionAbortController.signal }
+                            { prevQNum: stitchRootTarget.questionNumber, abortSignal: state.extractionAbortController.signal }
                         );
                         if (typeof stVerdict.shouldStitch === 'boolean' && stVerdict.confidence >= 0.72) {
                             isStitch = stVerdict.shouldStitch;
@@ -5374,73 +5428,68 @@ async function startPdfExtraction() {
                     } catch (_) {}
                 }
 
-                if (isStitch) {
+                if (isStitch && stitchRootTarget) {
                     const reasonTag = aiStitchNote || (Array.isArray(b.stitchReasons) && b.stitchReasons.length ? ` [${b.stitchReasons[0]}]` : '');
-                    appendExtractLog(`🔗 Stitched Q.${prevQuestion.questionNumber} (Page ${prevQuestion.page} → Page ${pageNum})${reasonTag}`, 'stitch');
-                    const stitchRes = await stitchCanvasesVertically(prevQuestion.imageDataUrl, cropRes.dataUrl);
-                    prevQuestion.imageDataUrl = stitchRes.dataUrl;
-                    prevQuestion.aspectRatio = stitchRes.aspectRatio;
-                    prevQuestion.isStitched = true;
-                    prevQuestion.continuesToNextPage = Boolean(b.continuesToNextPage || b.continuesToNext);
-                    prevQuestion.ocrText = cleanQuestionTextOnly(`${prevQuestion.ocrText || ''} ${combinedOcrText}`);
-                    if (!Array.isArray(prevQuestion._sourceSlices)) prevQuestion._sourceSlices = [];
-                    prevQuestion._sourceSlices.push({ pageNum, xmin, xmax, ymin, ymax, padTop, padBottom });
-                    if (prevQuestion._reviewMeta) {
-                        prevQuestion._reviewMeta.borderNote = `Stitched Pages ${prevQuestion.page}→${pageNum}${reasonTag}`;
+                    appendExtractLog(`🔗 Stitched ${stitchRootTarget.isStemBlock ? 'STEM' : 'Q.'}${stitchRootTarget.questionNumber} (Page ${stitchRootTarget.page} → Page ${pageNum})${reasonTag}`, 'stitch');
+                    const stitchRes = await stitchCanvasesVertically(stitchRootTarget.imageDataUrl, cropRes.dataUrl);
+                    stitchRootTarget.imageDataUrl = stitchRes.dataUrl;
+                    stitchRootTarget.aspectRatio = stitchRes.aspectRatio;
+                    stitchRootTarget.isStitched = true;
+                    stitchRootTarget.continuesToNextPage = Boolean(b.continuesToNextPage || b.continuesToNext);
+                    stitchRootTarget.ocrText = cleanQuestionTextOnly(`${stitchRootTarget.ocrText || ''} ${combinedOcrText}`);
+                    if (!Array.isArray(stitchRootTarget._sourceSlices)) stitchRootTarget._sourceSlices = [];
+                    stitchRootTarget._sourceSlices.push({ pageNum, xmin, xmax, ymin, ymax, padTop, padBottom });
+                    if (stitchRootTarget._reviewMeta) {
+                        stitchRootTarget._reviewMeta.borderNote = `Stitched Pages ${stitchRootTarget.page}→${pageNum}${reasonTag}`;
                     }
-                    const postStitchClass = engine.classifyQuestion(prevQuestion.ocrText, {
+                    const postStitchClass = engine.classifyQuestion(stitchRootTarget.ocrText, {
                         paperName,
                         pageHeader: b.pageHeader || '',
-                        subjectOverride: prevQuestion._subjectOverride || prevQuestion.subject,
+                        subjectOverride: stitchRootTarget._subjectOverride || stitchRootTarget.subject,
                         defaultSubject: defaultSubj,
                         runningSectionSubject,
                         documentPrior: subjectPrior,
                         allowedChapters: activeAllowedChapters
                     });
-                    prevQuestion.subject = postStitchClass.subject;
-                    prevQuestion.chapter = postStitchClass.chapter;
-                    if (prevQuestion._reviewMeta) {
-                        prevQuestion._reviewMeta.confidence = postStitchClass.confidence;
-                        prevQuestion._reviewMeta.needsReview = postStitchClass.confidence < 0.75;
+                    stitchRootTarget.subject = postStitchClass.subject;
+                    stitchRootTarget.chapter = postStitchClass.chapter;
+                    if (stitchRootTarget._reviewMeta) {
+                        stitchRootTarget._reviewMeta.confidence = postStitchClass.confidence;
+                        stitchRootTarget._reviewMeta.needsReview = postStitchClass.confidence < 0.75;
                     }
                     renderExtractPageBoxes({
                         doneBoxes: pageDoneBoxes,
                         pendingBoxes,
-                        activeBox: { ...finalBox, mode: 'locked', label: `🔗 Stitched → Q.${prevQuestion.questionNumber}` }
-                    });
-                    updateExtractActiveTelemetry({
-                        stagePill: '3/3 Stitched ✓',
-                        stageTone: 'success',
-                        phaseText: `Stitched onto Q.${prevQuestion.questionNumber}`,
-                        chapterText: `${prevQuestion.subject} • ${prevQuestion.chapter}`,
-                        doneCount: extractedCount
+                        activeBox: { ...finalBox, mode: 'locked', label: `🔗 Stitched → ${stitchRootTarget.isStemBlock ? 'STEM' : 'Q.' + stitchRootTarget.questionNumber}` }
                     });
                     if (isExtractVisualPacingEnabled()) {
-                        const remMs = Math.max(0, 2600 - (performance.now() - qVisualStartedAt));
+                        const remMs = Math.max(0, 750 - (performance.now() - qVisualStartedAt));
                         if (remMs > 0) await abortablePacingSleep(remMs, state.extractionAbortController.signal);
                     }
-                    pageDoneBoxes.push({ xmin, xmax, ymin, ymax, qNum: prevQuestion.questionNumber, isStitched: true });
+                    pageDoneBoxes.push({ xmin, xmax, ymin, ymax, qNum: stitchRootTarget.questionNumber, isStitched: true });
                     continue;
                 }
 
+                const rawQNum = String(b.questionNumber || '').replace(/[^0-9a-zA-Z]/g, '') || `${extractedCount + 1}`;
                 const cleanNum = rawQNum.replace(/\D/g, '') || `${extractedCount + 1}`;
                 const sliceSpec = { pageNum, xmin, xmax, ymin, ymax, padTop, padBottom };
+                const secMatch = `${blockHeaderStr} ${leadHeaderCheck}`.match(/\b(SECTION\s*[-–:]?\s*[IVX0-9]+(?:\s*\([ivx0-9a-z]+\))?)/i);
+                if (secMatch && !b.sectionLabel) runningPaperSection = secMatch[1].replace(/\s+/g, ' ').toUpperCase();
+
                 const qObj = {
                     id: generateUniqueId(),
                     uid: generateQuestionUid(),
+                    importBatchId,
                     questionNumber: isStemBlk
                         ? (b.stemFromQ && b.stemToQ ? `${b.stemFromQ}–${b.stemToQ}` : 'STEM')
                         : (rawQNum.toUpperCase() === 'CONT' ? cleanNum : rawQNum),
                     isStemBlock: isStemBlk,
+                    stemGroupId: b.stemGroupId || null,
                     stemFromQ: b.stemFromQ || null,
                     stemToQ: b.stemToQ || null,
                     stemExpectedCount: Number(b.stemExpectedCount) || 0,
                     stemTitle: b.stemTitle || '',
-                    section: (() => {
-                        const secMatch = `${blockHeaderStr} ${leadHeaderCheck}`.match(/\b(SECTION\s*[-–:]?\s*[IVX0-9]+(?:\s*\([ivx0-9a-z]+\))?)/i);
-                        if (secMatch) runningPaperSection = secMatch[1].replace(/\s+/g, ' ').toUpperCase();
-                        return runningPaperSection;
-                    })(),
+                    section: b.sectionLabel || runningPaperSection || '',
                     paperOrder: extractedCount + 1,
                     subject: finalSubject,
                     chapter: finalChapter,
@@ -5462,7 +5511,7 @@ async function startPdfExtraction() {
                     starred: false,
                     isStitched: false,
                     continuesToNextPage: Boolean(b.continuesToNextPage || b.continuesToNext),
-                    createdAt: Date.now() + i,
+                    createdAt: Date.now() + extractedCount,
                     _subjectOverride: softSubjHint,
                     _sourceSlices: [sliceSpec],
                     _origSourceSlices: [{ ...sliceSpec }],
@@ -5470,7 +5519,7 @@ async function startPdfExtraction() {
                         confidence: chapterConfidence,
                         needsReview: chapterConfidence < 0.75,
                         aiBorderVerified: Boolean(b.aiBorderVerified),
-                        borderNote: b.aiBorderNote || (aiBatchSummary.offlineReason ? `Local v3.0 (AI offline: ${aiBatchSummary.offlineReason.slice(0, 65)})` : pageBorderNote),
+                        borderNote: b.aiBorderNote || (aiBatchSummary.offlineReason ? `Local v5.0 (AI offline: ${aiBatchSummary.offlineReason.slice(0, 65)})` : pageBorderNote),
                         chapterReasoning,
                         subjectPrior,
                         allowedChapters: activeAllowedChapters
@@ -5478,6 +5527,7 @@ async function startPdfExtraction() {
                 };
 
                 batchQuestions.push(qObj);
+                if (b.uid) blockUidToQObj.set(b.uid, qObj);
                 state.currentUploadBatchIds.push(qObj.id);
                 extractedCount++;
                 prevQuestion = qObj;
@@ -5486,20 +5536,20 @@ async function startPdfExtraction() {
                 renderExtractPageBoxes({
                     doneBoxes: pageDoneBoxes,
                     pendingBoxes,
-                    activeBox: { ...finalBox, mode: 'locked', label: `✓ Q.${qObj.questionNumber} • ${qObj.chapter}` }
+                    activeBox: { ...finalBox, mode: 'locked', label: `✓ ${displayQTag} • ${qObj.chapter}` }
                 });
                 updateExtractActiveTelemetry({
-                    stagePill: '3/3 Saved ✓',
+                    stagePill: 'Saved ✓',
                     stageTone: 'success',
-                    qBadge: `Q.${qObj.questionNumber}`,
+                    qBadge: displayQTag,
                     phaseText: `${qObj.subject} (${confPctLog}% match)`,
                     chapterText: qObj.chapter,
                     doneCount: extractedCount
                 });
-                appendExtractLog(`✓ Q.${qObj.questionNumber} (${qObj.subject} • ${qObj.chapter} • ${confPctLog}%)`, 'success');
+                appendExtractLog(`✓ ${displayQTag} (${qObj.subject} • ${qObj.chapter} • ${confPctLog}%)`, 'success');
 
                 if (isExtractVisualPacingEnabled()) {
-                    const remMs = Math.max(0, 2600 - (performance.now() - qVisualStartedAt));
+                    const remMs = Math.max(0, 520 - (performance.now() - qVisualStartedAt));
                     if (remMs > 0) await abortablePacingSleep(remMs, state.extractionAbortController.signal);
                 }
                 pageDoneBoxes.push({ xmin, xmax, ymin, ymax, qNum: qObj.questionNumber, chapter: qObj.chapter, isStitched: false });
@@ -5509,17 +5559,19 @@ async function startPdfExtraction() {
         if (state.cancelExtractionRequested) return;
 
         // =============================================================
-        // v8.0 #10: AUTO-APPLY OFFLINE PARSED PDF ANSWER KEYS TO BATCH
+        // v9.0 AUTO-APPLY OFFLINE PARSED PDF ANSWER KEYS (BEFORE PACKING STEMS!)
+        // Skips Stem headers so all N follow-up questions align 1-to-1 with keys,
+        // and carries those exact keys straight into `subQuestions` when packed!
         // =============================================================
         if (autoParseAnswerKeys && detectedAnswerKeyPagesText.length > 0 && batchQuestions.length > 0) {
             try {
                 const parsedAk = parseAnswerKeyTextStructured(detectedAnswerKeyPagesText.join('\n'));
                 if (parsedAk.length > 0) {
                     let appliedAkCount = 0;
-                    const orderedBatch = batchQuestions
+                    const orderedNonStems = batchQuestions
                         .filter(q => !q.isStemBlock)
                         .sort((a, b) => (a.paperOrder || 0) - (b.paperOrder || 0));
-                    orderedBatch.forEach((qItem, qIdx) => {
+                    orderedNonStems.forEach((qItem, qIdx) => {
                         const entry = parsedAk[qIdx];
                         if (entry && entry.answer) {
                             qItem.answerKey = entry.answer;
@@ -5530,7 +5582,7 @@ async function startPdfExtraction() {
                         }
                     });
                     if (appliedAkCount > 0) {
-                        appendExtractLog(`🔑 Auto-mapped ${appliedAkCount}/${orderedBatch.length} Answer Keys offline from PDF!`, 'success');
+                        appendExtractLog(`🔑 Auto-mapped ${appliedAkCount}/${orderedNonStems.length} Answer Keys offline from PDF!`, 'success');
                     }
                 }
             } catch (akErr) {
@@ -5539,7 +5591,7 @@ async function startPdfExtraction() {
         }
 
         // =============================================================
-        // v8.9 AUTO-PACK QUESTION STEMS & FOLLOW-UP SUBQUESTIONS
+        // v9.0 AUTO-PACK QUESTION STEMS & FOLLOW-UP SUBQUESTIONS
         // =============================================================
         const stemPackRes = autoPackQuestionStemsInBatch(batchQuestions, { paperName, defaultSubject: defaultSubj, allowedChapters: activeAllowedChapters });
         let finalBatchToSave = stemPackRes.list;
@@ -5559,9 +5611,8 @@ async function startPdfExtraction() {
             finalBatchToSave = reviewRes.questions;
         }
 
-        // Strip transient helper fields before saving & syncing to Cloud Gist
         const cleanBatch = finalBatchToSave.map(q => {
-            const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, isStemBlock, stemFromQ, stemToQ, stemExpectedCount, stemTitle, ...cleanQ } = q;
+            const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, isStemBlock, stemGroupId, stemFromQ, stemToQ, stemExpectedCount, stemTitle, ...cleanQ } = q;
             return cleanQ;
         });
 
@@ -5594,6 +5645,7 @@ async function startPdfExtraction() {
         toast('Extraction error: ' + err.message, 'warn');
     }
 }
+
 const normalizeForSearch = (str) => String(str || '').toLowerCase().replace(/[^\w\s.]/g, ' ').replace(/\s+/g, ' ').trim();
 
 function getFiltered() {
@@ -14286,15 +14338,21 @@ window.app = {
         const pMap = new Map();
         state.questions.forEach(q => {
             const p = q.paperName || 'Default Paper';
-            if (!pMap.has(p)) pMap.set(p, { total: 0, solved: 0, mapped: 0 });
+            if (!pMap.has(p)) pMap.set(p, { total: 0, totalUnits: 0, solved: 0, mapped: 0 });
             const st = pMap.get(p);
             st.total++;
+            if (isStemQuestion(q)) {
+                st.totalUnits += q.subQuestions.length;
+                st.mapped += q.subQuestions.filter(sq => sq.answerKey && sq.answerKey !== 'Not solved yet' && String(sq.answerKey).trim()).length;
+            } else {
+                st.totalUnits++;
+                if (q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim()) st.mapped++;
+            }
             if (q.solved) st.solved++;
-            if (q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim()) st.mapped++;
         });
 
         const entries = Array.from(pMap.entries()).sort((a, b) => b[1].total - a[1].total);
-        if (subEl) subEl.textContent = `${entries.length} paper${entries.length === 1 ? '' : 's'} • ${state.questions.length} total questions`;
+        if (subEl) subEl.textContent = `${entries.length} paper${entries.length === 1 ? '' : 's'} • ${state.questions.length} total cards`;
 
         if (entries.length === 0) {
             listEl.innerHTML = `<div class="p-6 text-center text-xs m3-text-muted">No papers in your vault yet. Import a PDF or photo to begin!</div>`;
@@ -14304,25 +14362,161 @@ window.app = {
         listEl.innerHTML = `<div class="m3-group-list">${entries.map(([pName, st]) => {
             const pct = st.total ? Math.round((st.solved / st.total) * 100) : 0;
             const safeJs = pName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const batches = detectImportBatchesForPaper(pName);
+            const hasMultiBatches = batches.length >= 2;
+
+            const batchesHtml = hasMultiBatches ? `
+                <div class="mt-1.5 pt-2.5 border-t border-dashed space-y-1.5" style="border-color: var(--md-sys-color-outline-variant);">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1" style="color: var(--md-sys-color-warning);">
+                            <i class="ph-bold ph-git-fork text-xs"></i>
+                            <span>${batches.length} Separate Imports Detected Under Same Name</span>
+                        </span>
+                    </div>
+                    ${batches.map(b => `
+                        <div class="px-2.5 py-2 rounded-[14px] m3-surface-low flex items-center justify-between gap-2 flex-wrap">
+                            <div class="min-w-0">
+                                <div class="text-[11px] font-extrabold">Import #${b.batchIndex} <span class="font-mono font-semibold m3-text-muted">(${escapeHtml(b.dateLabel)})</span></div>
+                                <div class="text-[10px] font-mono m3-text-muted">${b.questionCount} cards (${b.totalUnitCount} Qs) • ${b.mappedKeyCount} keys</div>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0 flex-wrap">
+                                <button type="button" onclick="window.app.splitImportBatchToNewPaper('${safeJs}', ${b.batchIndex})" class="h-7 px-2.5 rounded-full m3-btn-tonal text-[10px] font-extrabold inline-flex items-center gap-1" title="Move only this import batch to a separate paper name">
+                                    <i class="ph-bold ph-arrows-split text-xs"></i><span>Split Out</span>
+                                </button>
+                                ${b.mappedKeyCount > 0 ? `<button type="button" onclick="window.app.clearAnswerKeysForBatch('${safeJs}', ${b.batchIndex})" class="h-7 px-2.5 rounded-full m3-btn-tonal text-[10px] font-extrabold" title="Clear Answer Keys only for this import batch">Clear Keys</button>` : ''}
+                                <button type="button" onclick="window.app.deleteImportBatch('${safeJs}', ${b.batchIndex})" class="h-7 px-2.5 rounded-full m3-btn-error-tonal text-[10px] font-extrabold inline-flex items-center gap-1" title="Delete ONLY this import batch (keeps all other imports intact)">
+                                    <i class="ph-bold ph-trash text-xs"></i><span>Delete Batch</span>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            ` : '';
+
             return `
                 <div class="p-3.5 m3-group-item flex flex-col gap-2">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                         <div class="min-w-0 flex-1">
                             <div class="text-xs font-extrabold truncate">${escapeHtml(pName)}</div>
-                            <div class="text-[10.5px] font-mono m3-text-muted mt-0.5">${st.solved}/${st.total} solved (${pct}%) • ${st.mapped}/${st.total} answers mapped</div>
+                            <div class="text-[10.5px] font-mono m3-text-muted mt-0.5">${st.solved}/${st.total} solved (${pct}%) • ${st.mapped}/${st.totalUnits} answers mapped</div>
                         </div>
                         <div class="flex items-center gap-1 shrink-0 flex-wrap">
                             <button type="button" onclick="window.app.closePaperManagerModal(); window.app.setPaper('${safeJs}');" class="h-8 px-2.5 m3-btn-tonal text-[10.5px]" title="View Paper in Feed">Open</button>
                             <button type="button" onclick="window.app.closePaperManagerModal(); window.app.openBulkAnswerKeyModal('${safeJs}');" class="h-8 px-2.5 m3-btn-tonal text-[10.5px] inline-flex items-center gap-1" title="Import Answer Key"><i class="ph-bold ph-key text-xs"></i><span>Key</span></button>
+                            ${st.mapped > 0 ? `<button type="button" onclick="window.app.clearAnswerKeysForPaper('${safeJs}')" class="h-8 px-2.5 m3-btn-tonal text-[10.5px] inline-flex items-center gap-1" title="Clear All Answer Keys ONLY for this Paper"><i class="ph-bold ph-eraser text-xs"></i><span>Clear Keys</span></button>` : ''}
                             <button type="button" onclick="window.app.renamePaperPrompt('${safeJs}')" class="h-8 w-8 rounded-full m3-btn-tonal flex items-center justify-center" title="Rename Paper"><i class="ph-bold ph-pencil-simple text-xs"></i></button>
                             <button type="button" onclick="window.app.exportPaperAsPdf('${safeJs}')" class="h-8 w-8 rounded-full m3-btn-tonal flex items-center justify-center" title="Export Paper as PDF"><i class="ph-bold ph-file-pdf text-xs"></i></button>
                             <button type="button" onclick="window.app.deleteEntirePaper('${safeJs}')" class="h-8 w-8 rounded-full m3-btn-error-tonal flex items-center justify-center" title="Delete Entire Paper"><i class="ph-bold ph-trash text-xs"></i></button>
                         </div>
                     </div>
                     <div class="m3-analytics-bar-track"><div class="m3-analytics-bar-fill" style="width: ${pct}%;"></div></div>
+                    ${batchesHtml}
                 </div>
             `;
         }).join('')}</div>`;
+    },
+    async splitImportBatchToNewPaper(paperName, batchIndex) {
+        const batches = detectImportBatchesForPaper(paperName);
+        const target = batches.find(b => b.batchIndex === Number(batchIndex));
+        if (!target) return;
+        const suggested = `${paperName} (Import ${batchIndex})`;
+        const nextName = await openM3PromptDialog({
+            title: `Split Import #${batchIndex} to New Paper`,
+            message: `Moves ONLY the ${target.questionCount} cards from ${target.dateLabel} into a separate paper. Your other imports under "${paperName}" stay untouched.`,
+            defaultValue: suggested,
+            placeholder: suggested,
+            confirmLabel: 'Split Out',
+            confirmIcon: 'ph-arrows-split'
+        });
+        if (!nextName || !nextName.trim() || nextName.trim() === paperName) return;
+        const clean = nextName.trim();
+        const idSet = new Set(target.ids);
+        state.questions.forEach(q => {
+            if (idSet.has(q.id)) q.paperName = clean;
+        });
+        this.renderPaperManagerList();
+        scheduleCloudAutoSync(false);
+        toast(`Moved Import #${batchIndex} (${target.questionCount} cards) → "${clean}"!`, 'success');
+    },
+    deleteImportBatch(paperName, batchIndex) {
+        const batches = detectImportBatchesForPaper(paperName);
+        const target = batches.find(b => b.batchIndex === Number(batchIndex));
+        if (!target) return;
+        const idSet = new Set(target.ids);
+        const removed = state.questions.filter(q => idSet.has(q.id));
+        if (removed.length === 0) return;
+        state.questions = state.questions.filter(q => !idSet.has(q.id));
+        this.renderPaperManagerList();
+        scheduleCloudAutoSync(false, state.questions.length === 0);
+        showUndoSnackbar(`Deleted Import #${batchIndex} (${removed.length} cards) from "${paperName}"`, 'Undo', () => {
+            state.questions.push(...removed);
+            this.renderPaperManagerList();
+            scheduleCloudAutoSync(false);
+            toast(`Restored Import #${batchIndex}!`, 'success');
+        }, 7000);
+    },
+    clearAnswerKeysForPaper(paperName) {
+        const targets = state.questions.filter(q => (q.paperName || 'Default Paper') === paperName);
+        if (targets.length === 0) return;
+        const snapshot = [];
+        let cleared = 0;
+        targets.forEach(q => {
+            if (isStemQuestion(q)) {
+                q.subQuestions.forEach(sq => {
+                    if (sq.answerKey) {
+                        snapshot.push({ rec: sq, prev: sq.answerKey });
+                        sq.answerKey = '';
+                        cleared++;
+                    }
+                });
+            }
+            if (q.answerKey) {
+                snapshot.push({ rec: q, prev: q.answerKey });
+                q.answerKey = '';
+                cleared++;
+            }
+        });
+        if (cleared === 0) return toast('No answer keys to clear on this paper.', 'info');
+        this.renderPaperManagerList();
+        scheduleCloudAutoSync(false);
+        showUndoSnackbar(`Cleared ${cleared} Answer Key${cleared === 1 ? '' : 's'} on "${paperName}"`, 'Undo', () => {
+            snapshot.forEach(s => { s.rec.answerKey = s.prev; });
+            this.renderPaperManagerList();
+            scheduleCloudAutoSync(false);
+            toast('Restored cleared Answer Keys!', 'success');
+        }, 7000);
+    },
+    clearAnswerKeysForBatch(paperName, batchIndex) {
+        const batches = detectImportBatchesForPaper(paperName);
+        const target = batches.find(b => b.batchIndex === Number(batchIndex));
+        if (!target) return;
+        const snapshot = [];
+        let cleared = 0;
+        target.questions.forEach(q => {
+            if (isStemQuestion(q)) {
+                q.subQuestions.forEach(sq => {
+                    if (sq.answerKey) {
+                        snapshot.push({ rec: sq, prev: sq.answerKey });
+                        sq.answerKey = '';
+                        cleared++;
+                    }
+                });
+            }
+            if (q.answerKey) {
+                snapshot.push({ rec: q, prev: q.answerKey });
+                q.answerKey = '';
+                cleared++;
+            }
+        });
+        if (cleared === 0) return toast('No answer keys to clear in this batch.', 'info');
+        this.renderPaperManagerList();
+        scheduleCloudAutoSync(false);
+        showUndoSnackbar(`Cleared ${cleared} Answer Key${cleared === 1 ? '' : 's'} in Import #${batchIndex}`, 'Undo', () => {
+            snapshot.forEach(s => { s.rec.answerKey = s.prev; });
+            this.renderPaperManagerList();
+            scheduleCloudAutoSync(false);
+            toast('Restored batch Answer Keys!', 'success');
+        }, 7000);
     },
     async renamePaperPrompt(oldName) {
         const nextName = await openM3PromptDialog({
@@ -14379,7 +14573,6 @@ window.app = {
             toast(`Restored "${paperName}"!`, 'success');
         }, 6500);
     },
-
     // =========================================================================
     // v8.0 FEATURE #9: INLINE MANUAL ANSWER KEY, HINT & Q.# EDITOR
     // =========================================================================
@@ -14491,14 +14684,14 @@ window.app = {
     syncBulkAkSelectorsUI() {
         const pLbl = document.getElementById('akPaperSelectLabel');
         if (pLbl) pLbl.textContent = state.akPaper || 'Select Paper';
-        const { orderedQuestions, groups } = reconstructPaperStructure(state.akPaper);
+        const { flatUnits, groups } = reconstructPaperStructure(state.akPaper);
         const sLbl = document.getElementById('akScopeSelectLabel');
         if (sLbl) {
             if (state.akScope === 'WHOLE') {
-                sLbl.textContent = `Whole Paper (${orderedQuestions.length} Qs)`;
+                sLbl.textContent = `Whole Paper (${flatUnits.length} Qs)`;
             } else if (state.akScope.startsWith('SUBJ::')) {
                 const sub = state.akScope.slice(6);
-                const cnt = orderedQuestions.filter(q => q.subject === sub).length;
+                const cnt = flatUnits.filter(u => u.subject === sub).length;
                 sLbl.textContent = `Subject: ${sub} (${cnt} Qs)`;
             } else {
                 const g = groups.find(x => x.key === state.akScope);
@@ -14529,11 +14722,11 @@ window.app = {
         });
     },
     openAkScopeMenu(anchorEl) {
-        const { orderedQuestions, groups } = reconstructPaperStructure(state.akPaper);
-        const subjects = Array.from(new Set(orderedQuestions.map(q => q.subject)));
+        const { flatUnits, groups } = reconstructPaperStructure(state.akPaper);
+        const subjects = Array.from(new Set(flatUnits.map(u => u.subject)));
         const opts = [
-            { value: 'WHOLE', label: `Whole Paper — Reading Order (${orderedQuestions.length} Qs)` },
-            ...subjects.map(s => ({ value: `SUBJ::${s}`, label: `Subject: ${s} (${orderedQuestions.filter(q => q.subject === s).length} Qs)` })),
+            { value: 'WHOLE', label: `Whole Paper — Reading Order (${flatUnits.length} Qs)` },
+            ...subjects.map(s => ({ value: `SUBJ::${s}`, label: `Subject: ${s} (${flatUnits.filter(u => u.subject === s).length} Qs)` })),
             ...groups.map(g => ({ value: g.key, label: `${g.subject} • ${g.section} (${g.dominantType}, ${g.questions.length} Qs)` }))
         ];
         openCustomDropdown(anchorEl, opts, state.akScope, (val) => {
@@ -14559,17 +14752,41 @@ window.app = {
         });
     },
     getScopedAkQuestions() {
-        const { orderedQuestions, groups } = reconstructPaperStructure(state.akPaper);
+        const { groups } = reconstructPaperStructure(state.akPaper);
         const flat = [];
         groups.forEach(g => g.questions.forEach(item => flat.push(item)));
 
         if (state.akScope === 'WHOLE') return { items: flat, groups };
         if (state.akScope.startsWith('SUBJ::')) {
             const sub = state.akScope.slice(6);
-            return { items: flat.filter(x => x.q.subject === sub), groups: groups.filter(g => g.subject === sub) };
+            return { items: flat.filter(x => x.subject === sub), groups: groups.filter(g => g.subject === sub) };
         }
         const matchedGroup = groups.find(g => g.key === state.akScope);
         return { items: matchedGroup ? matchedGroup.questions : flat, groups: matchedGroup ? [matchedGroup] : groups };
+    },
+    clearScopedBulkAnswerKeys() {
+        const { items } = this.getScopedAkQuestions();
+        const snapshot = [];
+        let cleared = 0;
+        items.forEach(it => {
+            const rec = it.targetRecord || it.q;
+            if (rec && rec.answerKey) {
+                snapshot.push({ rec, prev: rec.answerKey });
+                rec.answerKey = '';
+                cleared++;
+            }
+        });
+        if (cleared === 0) return toast('No answer keys to clear in this scope.', 'info');
+        if (state.akTab === 'SHEET') this.renderBulkAkQuickSheet();
+        else this.recomputeBulkAkPreview();
+        scheduleCloudAutoSync(false);
+        showUndoSnackbar(`Cleared ${cleared} Answer Key${cleared === 1 ? '' : 's'} in "${state.akPaper}"`, 'Undo', () => {
+            snapshot.forEach(s => { s.rec.answerKey = s.prev; });
+            if (state.akTab === 'SHEET') this.renderBulkAkQuickSheet();
+            else this.recomputeBulkAkPreview();
+            scheduleCloudAutoSync(false);
+            toast('Restored cleared Answer Keys!', 'success');
+        }, 7000);
     },
     toggleBulkAkSkipIndex(keyIdx) {
         if (state.akSkippedIndices.has(keyIdx)) state.akSkippedIndices.delete(keyIdx);
@@ -14671,7 +14888,7 @@ window.app = {
 
         const qNumCounts = new Map();
         targetItems.forEach(it => {
-            const k = String(it.q.questionNumber || '').replace(/[^\d]/g, '');
+            const k = String(it.displayQNum || '').replace(/[^\d]/g, '');
             qNumCounts.set(k, (qNumCounts.get(k) || 0) + 1);
         });
         const targetNumsUnique = targetItems.length > 0 && Array.from(qNumCounts.values()).every(c => c === 1);
@@ -14696,7 +14913,8 @@ window.app = {
         let readyCount = 0, mismatchCount = 0;
 
         const pushRow = (it, matched) => {
-            const hasExisting = Boolean(it.q.answerKey && it.q.answerKey !== 'Not solved yet' && String(it.q.answerKey).trim());
+            const rec = it.targetRecord || it.q;
+            const hasExisting = Boolean(rec.answerKey && rec.answerKey !== 'Not solved yet' && String(rec.answerKey).trim());
             const willApply = Boolean(matched && (!hasExisting || overwrite));
             const isTypeMismatch = Boolean(matched && (
                 (matched.answerType === 'NUMERICAL' && it.inferredType !== 'NUMERICAL') ||
@@ -14714,7 +14932,7 @@ window.app = {
                 if (k && !entryByNum.has(k)) entryByNum.set(k, e);
             });
             targetItems.forEach(it => {
-                const k = String(it.q.questionNumber || '').replace(/[^\d]/g, '');
+                const k = String(it.displayQNum || '').replace(/[^\d]/g, '');
                 pushRow(it, entryByNum.get(k) || null);
             });
         } else if (effectiveMode === 'SECTION_AWARE' && hasSubjectHeadersInKey) {
@@ -14726,7 +14944,7 @@ window.app = {
             });
             const subjCursors = {};
             targetItems.forEach(it => {
-                const sk = it.q.subject;
+                const sk = it.subject;
                 const bucket = keyBySubj.get(sk) || [];
                 const idx = subjCursors[sk] || 0;
                 subjCursors[sk] = idx + 1;
@@ -14749,26 +14967,28 @@ window.app = {
 
         const canShift = effectiveMode === 'SEQUENTIAL' || effectiveMode === 'SECTION_AWARE';
         listEl.innerHTML = previewRows.map(row => {
-            const q = row.item.q;
+            const it = row.item;
+            const rec = it.targetRecord || it.q;
             const ansTxt = row.matched ? row.matched.answer : '—';
             const statusHtml = !row.matched
                 ? `<span class="px-2 py-0.5 rounded-full m3-surface-high text-[9.5px] font-bold m3-text-muted">No Key</span>`
                 : (row.isTypeMismatch
-                    ? `<span class="px-2 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold">⚠ ${row.matched.answerType}→${row.item.inferredType}</span>`
+                    ? `<span class="px-2 py-0.5 rounded-full m3-badge-warn text-[9.5px] font-extrabold">⚠ ${row.matched.answerType}→${it.inferredType}</span>`
                     : (row.hasExisting && !overwrite
-                        ? `<span class="px-2 py-0.5 rounded-full m3-surface-high text-[9.5px] font-bold m3-text-muted">Kept (${escapeHtml(q.answerKey)})</span>`
+                        ? `<span class="px-2 py-0.5 rounded-full m3-surface-high text-[9.5px] font-bold m3-text-muted">Kept (${escapeHtml(rec.answerKey)})</span>`
                         : `<span class="px-2 py-0.5 rounded-full m3-badge-success text-[9.5px] font-extrabold">✓ Match</span>`));
 
             return `
                 <div class="ak-preview-row ${row.isTypeMismatch ? 'is-mismatch' : ''}">
                     <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                        <img src="${q.imageDataUrl}" alt="Q.${escapeHtml(q.questionNumber)}" class="ak-thumb" loading="lazy">
+                        <img src="${it.thumbUrl}" alt="Q.${escapeHtml(it.displayQNum)}" class="ak-thumb" loading="lazy">
                         <div class="min-w-0">
                             <div class="flex items-center gap-1.5 flex-wrap">
-                                <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(q.subject)} font-mono text-[10px] font-extrabold">Q.${escapeHtml(q.questionNumber)}</span>
-                                <span class="text-[10.5px] font-bold truncate">${escapeHtml(q.subject === 'Mathematics' ? 'Maths' : q.subject)} • ${escapeHtml(row.item.sectionLabel)}</span>
+                                <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(it.subject)} font-mono text-[10px] font-extrabold">Q.${escapeHtml(it.displayQNum)}</span>
+                                ${it.isSubQuestion ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9px] font-extrabold">Stem Sub-Q</span>` : ''}
+                                <span class="text-[10.5px] font-bold truncate">${escapeHtml(it.subject === 'Mathematics' ? 'Maths' : it.subject)} • ${escapeHtml(it.sectionLabel)}</span>
                             </div>
-                            <div class="text-[10px] font-mono m3-text-muted mt-0.5">Seq #${row.item.seqIndex}${row.matched?.rawNum ? ` ← Key #${escapeHtml(row.matched.rawNum)}` : ''}</div>
+                            <div class="text-[10px] font-mono m3-text-muted mt-0.5">Seq #${it.seqIndex}${row.matched?.rawNum ? ` ← Key #${escapeHtml(row.matched.rawNum)}` : ''}</div>
                         </div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
@@ -14794,21 +15014,22 @@ window.app = {
             <div class="max-w-3xl mx-auto space-y-2">
                 <div class="text-[11px] m3-text-muted px-1">Type an answer and press <kbd class="m3-kbd">Enter</kbd> to jump straight to the next question.</div>
                 ${items.map((it, idx) => {
-                    const q = it.q;
-                    const currAns = (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : '';
+                    const rec = it.targetRecord || it.q;
+                    const currAns = (rec.answerKey && rec.answerKey !== 'Not solved yet') ? rec.answerKey : '';
                     return `
                         <div class="ak-preview-row">
                             <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                                <img src="${q.imageDataUrl}" alt="Q.${escapeHtml(q.questionNumber)}" class="ak-thumb" loading="lazy">
+                                <img src="${it.thumbUrl}" alt="Q.${escapeHtml(it.displayQNum)}" class="ak-thumb" loading="lazy">
                                 <div class="min-w-0">
-                                    <div class="flex items-center gap-1.5">
-                                        <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(q.subject)} font-mono text-[10px] font-extrabold">Q.${escapeHtml(q.questionNumber)}</span>
-                                        <span class="text-xs font-bold truncate">${escapeHtml(it.sectionLabel)} • ${escapeHtml(q.chapter)}</span>
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="px-2 py-0.5 rounded-full ${getSubjectBadgeClass(it.subject)} font-mono text-[10px] font-extrabold">Q.${escapeHtml(it.displayQNum)}</span>
+                                        ${it.isSubQuestion ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9px] font-extrabold">Stem Sub-Q</span>` : ''}
+                                        <span class="text-xs font-bold truncate">${escapeHtml(it.sectionLabel)} • ${escapeHtml(it.chapter)}</span>
                                     </div>
                                     <div class="text-[10px] font-mono m3-text-muted">Reading Order #${it.seqIndex} • ${it.inferredType}</div>
                                 </div>
                             </div>
-                            <input type="text" data-ak-sheet-qid="${q.id}" data-ak-sheet-idx="${idx}" value="${escapeHtml(currAns)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); window.app.focusNextAkSheetInput(${idx}); }" placeholder="Ans (e.g. B, 12.5)" class="w-32 sm:w-40 h-9 m3-input px-3 text-xs font-mono font-extrabold text-center">
+                            <input type="text" data-ak-sheet-qid="${it.q.id}" data-ak-sheet-subidx="${it.isSubQuestion ? it.subIdx : -1}" data-ak-sheet-idx="${idx}" value="${escapeHtml(currAns)}" onkeydown="if(event.key==='Enter'){ event.preventDefault(); window.app.focusNextAkSheetInput(${idx}); }" placeholder="Ans (e.g. B, 12.5)" class="w-32 sm:w-40 h-9 m3-input px-3 text-xs font-mono font-extrabold text-center">
                         </div>
                     `;
                 }).join('')}
@@ -14824,15 +15045,17 @@ window.app = {
         if (state.akTab === 'SHEET') {
             document.querySelectorAll('#akTabSheetView input[data-ak-sheet-qid]').forEach(inp => {
                 const qid = Number(inp.getAttribute('data-ak-sheet-qid'));
+                const subIdx = Number(inp.getAttribute('data-ak-sheet-subidx'));
                 const val = (inp.value || '').trim();
                 const q = state.questions.find(i => i.id === qid);
                 if (!q) return;
+                const rec = (subIdx >= 0 && isStemQuestion(q) && q.subQuestions[subIdx]) ? q.subQuestions[subIdx] : q;
                 const normVal = val ? normalizeDisplayAnswer(val) : '';
-                if ((q.answerKey || '') !== normVal) {
-                    q.answerKey = normVal;
+                if ((rec.answerKey || '') !== normVal) {
+                    rec.answerKey = normVal;
                     if (normVal) {
                         const t = classifyAnswerStringType(normVal);
-                        if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(t)) q.questionType = t;
+                        if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(t)) rec.questionType = t;
                     }
                     updated++;
                 }
@@ -14840,10 +15063,10 @@ window.app = {
         } else {
             for (const row of (state.akLastPreviewRows || [])) {
                 if (!row.willApply || !row.matched) continue;
-                const q = row.item.q;
-                q.answerKey = row.matched.answer;
+                const rec = row.item.targetRecord || row.item.q;
+                rec.answerKey = row.matched.answer;
                 if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(row.matched.answerType)) {
-                    q.questionType = row.matched.answerType;
+                    rec.questionType = row.matched.answerType;
                 }
                 updated++;
             }
@@ -14856,7 +15079,6 @@ window.app = {
             toast('No answer keys changed.', 'info');
         }
     },
-
     // =========================================================================
     // v8.0 FEATURE #14: MULTI-PAGE WHITEBOARD FULL SOLUTION EXPORT (PDF / PNG)
     // =========================================================================
