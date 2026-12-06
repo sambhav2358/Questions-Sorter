@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.6.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.7.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -49,6 +49,18 @@ function getSubjectBadgeClass(subject) {
     if (subject === 'Mathematics') return 'm3-subj-maths';
     return 'm3-primary-pill';
 }
+
+function sanitizeMistakeNoteNoKey(rawNote) {
+    const s = String(rawNote || '').trim();
+    if (!s) return '';
+    return s
+        .replace(/\s*(?:\||•)\s*Key\s*:\s*[^•|\n]*/gi, '')
+        .replace(/\s*•\s*/g, ' • ')
+        .replace(/^\s*(?:\||•)\s*|\s*(?:\||•)\s*$/g, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+}
+
 
 // ===========================================================================
 // v8.0 CORE #4: LOCAL INDEXEDDB CACHE (INSTANT STARTUP & OFFLINE RESILIENCE)
@@ -990,6 +1002,7 @@ const state = {
     wbShowMistakeNote: false,
     popupRevealedHints: new Set(),
     popupRevealedAnswers: new Set(),
+    popupRevealedNotes: new Set(),
     pdfExportScope: 'FILTERED',
     pdfExportIds: [],
     cmdPaletteResults: [],
@@ -999,9 +1012,7 @@ const state = {
     analyticsScope: 'GLOBAL',
     lastKnownCloudUpdatedAt: localStorage.getItem('jee_cloud_updated_at') || '',
     pendingConflictContext: null,
-    popupZoom: 1.0,
-    popupPanX: 0,
-    popupPanY: 0,
+    popupFitHeight: false,
     quickEditQId: null,
     akPaper: '',
     akScope: 'WHOLE',
@@ -2051,20 +2062,23 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
     const hasRichRows = options.some(o => o.badge !== undefined || typeof o.progressPct === 'number');
     menu.classList.toggle('has-rich-rows', hasRichRows);
 
-    menu.innerHTML = options.map((opt, idx) => {
+    const renderOptBtn = (opt, idx) => {
         const isSel = String(opt.value) === String(currentVal);
         const hasProgress = typeof opt.progressPct === 'number';
         const pct = hasProgress ? Math.max(0, Math.min(100, Math.round(opt.progressPct))) : 0;
-        const dividerHtml = opt.dividerTop ? `<div class="m3-menu-divider"></div>` : '';
+        const dividerHtml = (!opt.pinnedTop && !opt.pinnedFooter && opt.dividerTop) ? `<div class="m3-menu-divider"></div>` : '';
 
         if (hasProgress || opt.badge !== undefined) {
+            const isComplete = hasProgress && pct >= 100;
+            const iconCls = opt.icon || (isComplete ? 'ph-check-circle' : 'ph-file-text');
+            const iconColor = isComplete && !isSel ? 'color: var(--md-sys-color-success);' : '';
             return `
                 ${dividerHtml}
                 <button type="button" data-idx="${idx}" class="m3-custom-menu-item m3-custom-menu-rich ${hasProgress ? 'has-progress' : ''} ${isSel ? 'selected' : ''}">
-                    <span class="w-full flex items-center justify-between gap-2 min-w-0">
+                    <span class="w-full flex items-center justify-between gap-2.5 min-w-0">
                         <span class="flex items-center gap-2 min-w-0 flex-1">
-                            ${opt.icon ? `<i class="ph-bold ${escapeHtml(opt.icon)} text-xs shrink-0 opacity-80"></i>` : ''}
-                            <span class="truncate font-semibold">${escapeHtml(opt.label)}</span>
+                            <i class="ph-bold ${escapeHtml(iconCls)} text-xs shrink-0 ${isSel ? '' : 'opacity-75'}" style="${iconColor}"></i>
+                            <span class="truncate ${isSel ? 'font-extrabold' : 'font-semibold'}" title="${escapeHtml(opt.label)}">${escapeHtml(opt.label)}</span>
                         </span>
                         <span class="flex items-center gap-1.5 shrink-0">
                             ${opt.badge !== undefined ? `<span class="m3-menu-count-pill">${escapeHtml(opt.badge)}</span>` : ''}
@@ -2073,7 +2087,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
                     </span>
                     ${hasProgress ? `
                         <span class="m3-menu-progress-track">
-                            <span class="m3-menu-progress-fill" style="width: ${pct}%;"></span>
+                            <span class="m3-menu-progress-fill ${isComplete ? 'is-complete' : ''}" style="width: ${pct}%;"></span>
                         </span>
                     ` : ''}
                 </button>
@@ -2091,7 +2105,26 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
                 ${isSel ? `<i class="ph-bold ph-check text-xs shrink-0"></i>` : ''}
             </button>
         `;
-    }).join('');
+    };
+
+    if (hasRichRows) {
+        const topHtml = [];
+        const midHtml = [];
+        const botHtml = [];
+        options.forEach((opt, idx) => {
+            const htmlRow = renderOptBtn(opt, idx);
+            if (opt.pinnedTop) topHtml.push(htmlRow);
+            else if (opt.pinnedFooter) botHtml.push(htmlRow);
+            else midHtml.push(htmlRow);
+        });
+        menu.innerHTML = `
+            ${topHtml.length ? `<div class="m3-menu-pinned-top">${topHtml.join('')}</div>` : ''}
+            <div class="m3-menu-scroll-body">${midHtml.join('')}</div>
+            ${botHtml.length ? `<div class="m3-menu-pinned-footer">${botHtml.join('')}</div>` : ''}
+        `;
+    } else {
+        menu.innerHTML = options.map((opt, idx) => renderOptBtn(opt, idx)).join('');
+    }
 
     menu.querySelectorAll('.m3-custom-menu-item').forEach(btn => {
         btn.onclick = (e) => {
@@ -2106,8 +2139,8 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
     menu.classList.remove('hidden');
 
     const rect = anchorEl.getBoundingClientRect();
-    const maxViewportW = Math.max(200, window.innerWidth - 20);
-    const targetW = Math.min(maxViewportW, Math.max(rect.width, hasRichRows ? 256 : 200));
+    const maxViewportW = Math.max(220, window.innerWidth - 20);
+    const targetW = Math.min(maxViewportW, Math.max(rect.width, hasRichRows ? 308 : 200));
     menu.style.width = `${Math.round(targetW)}px`;
 
     const menuW = menu.offsetWidth || targetW;
@@ -3771,7 +3804,7 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
                 timeSpent: Number(r.timeSpent) || 0,
                 reattemptTime: Number(r.reattemptTime) || 0,
                 noteTag: r.noteTag || '',
-                mistakeNote: r.mistakeNote || '',
+                mistakeNote: sanitizeMistakeNoteNoKey(r.mistakeNote || ''),
                 eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
             };
         });                
@@ -3843,7 +3876,7 @@ async function importBackupJson(event) {
             timeSpent: Number(r.timeSpent) || 0,
             reattemptTime: Number(r.reattemptTime) || 0,
             noteTag: r.noteTag || '',
-            mistakeNote: r.mistakeNote || '',
+            mistakeNote: sanitizeMistakeNoteNoKey(r.mistakeNote || ''),
             eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
         }));
 
@@ -5943,13 +5976,8 @@ function buildPopupCardHtml(q, idx, total) {
             </div>
         </div>
 
-        <div class="popup-zoom-stage w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" data-zoom-qid="${q.id}" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
-            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${escapeHtml(q.questionNumber)}" ondblclick="window.app.togglePopupZoomDoubleTap()" class="popup-zoom-img w-full max-w-full h-auto block mx-auto rounded-xl select-none">
-            <div class="popup-zoom-hud m3-icon-group m3-glass-hud" onclick="event.stopPropagation()">
-                <button type="button" onclick="window.app.adjustPopupZoom(-0.4)" class="m3-icon-group-btn" title="Zoom Out"><i class="ph-bold ph-minus"></i></button>
-                <button type="button" onclick="window.app.resetPopupZoom()" class="m3-icon-group-btn !px-2.5 font-mono text-[10.5px] font-extrabold" title="Reset Zoom"><span class="popup-zoom-pct">100%</span></button>
-                <button type="button" onclick="window.app.adjustPopupZoom(0.4)" class="m3-icon-group-btn" title="Zoom In"><i class="ph-bold ph-plus"></i></button>
-            </div>
+        <div class="popup-preview-stage w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" data-preview-qid="${q.id}" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
+            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${escapeHtml(q.questionNumber)}" class="popup-preview-img rounded-xl select-none">
         </div>
 
         <div class="m3-popup-spoiler-bar shrink-0">
@@ -5986,11 +6014,17 @@ function buildPopupCardHtml(q, idx, total) {
                     <span>Generate Hint &amp; Answer</span>
                 </button>
             `}
-            ${q.mistakeNote && String(q.mistakeNote).trim() ? `
-                <div class="px-3 py-1.5 rounded-2xl m3-primary-pill text-[11.5px] font-semibold inline-flex items-center gap-1.5 max-w-full">
-                    <i class="ph-fill ph-note-pencil text-xs shrink-0"></i>
-                    <span class="truncate">${renderMarkdownAndLatex(q.mistakeNote)}</span>
-                </div>
+            ${sanitizeMistakeNoteNoKey(q.mistakeNote) ? `
+                <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'note', this)" class="m3-spoiler-glass-pill is-note ${state.popupRevealedNotes.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur note">
+                    <span class="m3-spoiler-label">
+                        <i class="ph-fill ph-note-pencil text-sm shrink-0" style="color: var(--md-sys-color-primary);"></i>
+                        <span>Note</span>
+                    </span>
+                    <span class="m3-spoiler-mask">
+                        <span class="m3-spoiler-glass-content font-semibold">${renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(q.mistakeNote))}</span>
+                        <span class="m3-spoiler-tap-hint">Tap to reveal</span>
+                    </span>
+                </button>
             ` : ''}
         </div>
     </div>
@@ -6021,77 +6055,79 @@ function renderPopupCarouselSlots() {
         track.style.transition = 'none';
         track.style.transform = 'translate3d(-100vw, 0, 0)';
     }
-    state.popupZoom = 1.0;
-    state.popupPanX = 0;
-    state.popupPanY = 0;
-    bindPopupZoomPanHandlers();
+    state.popupFitHeight = false;
+    bindPopupFitToggleHandlers();
 }
 
-function applyPopupZoomTransform() {
-    const stage = document.querySelector('#popupSlideCurr .popup-zoom-stage');
-    const img = document.querySelector('#popupSlideCurr .popup-zoom-img');
-    const pctEl = document.querySelector('#popupSlideCurr .popup-zoom-pct');
-    if (!stage || !img) return;
-    const z = Math.max(1, Math.min(3.2, Number(state.popupZoom) || 1));
-    state.popupZoom = z;
-    if (z <= 1.01) {
-        state.popupPanX = 0;
-        state.popupPanY = 0;
+function isPopupQuestionTooTallToFit(card, stage, img) {
+    if (!card || !stage || !img) return false;
+    const stStyle = getComputedStyle(stage);
+    const padX = (parseFloat(stStyle.paddingLeft) || 0) + (parseFloat(stStyle.paddingRight) || 0);
+    const padY = (parseFloat(stStyle.paddingTop) || 0) + (parseFloat(stStyle.paddingBottom) || 0);
+    const availW = Math.max(100, stage.clientWidth - padX);
+
+    const headerEl = card.firstElementChild;
+    const footerEl = card.lastElementChild;
+    const maxCardH = Math.floor(window.innerHeight * 0.90);
+    const maxAvailH = Math.max(120, maxCardH - (headerEl?.offsetHeight || 0) - (footerEl?.offsetHeight || 0) - padY);
+    const effectiveAvailH = state.popupFitHeight
+        ? Math.max(120, stage.clientHeight - padY)
+        : Math.min(maxAvailH, stage.clientHeight - padY > 120 ? (stage.clientHeight - padY) : maxAvailH);
+
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        const widthFillHeight = availW * (img.naturalHeight / img.naturalWidth);
+        return widthFillHeight > effectiveAvailH + 8;
     }
-    stage.classList.toggle('is-zoomed', z > 1.02);
-    img.style.transform = z <= 1.01 ? '' : `translate3d(${state.popupPanX.toFixed(1)}px, ${state.popupPanY.toFixed(1)}px, 0) scale(${z.toFixed(2)})`;
-    if (pctEl) pctEl.textContent = `${Math.round(z * 100)}%`;
+    return stage.scrollHeight > stage.clientHeight + 8;
 }
 
-function bindPopupZoomPanHandlers() {
-    const stage = document.querySelector('#popupSlideCurr .popup-zoom-stage');
-    if (!stage || stage._zoomBound) return;
-    stage._zoomBound = true;
+function applyPopupFitMode() {
+    const card = document.querySelector('#popupSlideCurr .popup-carousel-card');
+    const stage = document.querySelector('#popupSlideCurr .popup-preview-stage');
+    if (!card || !stage) return;
+    const fitH = Boolean(state.popupFitHeight);
+    card.classList.toggle('is-fit-height', fitH);
+    stage.classList.toggle('is-fit-height', fitH);
+    if (fitH) stage.scrollTop = 0;
+}
 
-    let panning = false, sx = 0, sy = 0, ox = 0, oy = 0, lastTapAt = 0;
+function bindPopupFitToggleHandlers() {
+    const stage = document.querySelector('#popupSlideCurr .popup-preview-stage');
+    if (!stage || stage._fitBound) return;
+    stage._fitBound = true;
+
+    let lastTapAt = 0;
+    let lastToggleAt = 0;
+
+    const triggerToggle = () => {
+        const now = Date.now();
+        if (now - lastToggleAt < 340) return;
+        const card = stage.closest('.popup-carousel-card');
+        const img = stage.querySelector('.popup-preview-img');
+        if (!isPopupQuestionTooTallToFit(card, stage, img)) return;
+        lastToggleAt = now;
+        state.popupFitHeight = !state.popupFitHeight;
+        applyPopupFitMode();
+    };
 
     stage.addEventListener('pointerdown', (e) => {
         if (e.target.closest('button')) return;
         if (e.pointerType === 'touch') {
             const now = Date.now();
-            if (now - lastTapAt < 280) {
+            if (now - lastTapAt < 300) {
                 lastTapAt = 0;
-                window.app.togglePopupZoomDoubleTap();
+                e.preventDefault();
+                triggerToggle();
                 return;
             }
             lastTapAt = now;
         }
-        if ((state.popupZoom || 1) <= 1.02) return;
-        panning = true;
-        sx = e.clientX; sy = e.clientY;
-        ox = state.popupPanX; oy = state.popupPanY;
-        stage.classList.add('is-panning');
-        try { stage.setPointerCapture(e.pointerId); } catch (_) {}
     });
 
-    stage.addEventListener('pointermove', (e) => {
-        if (!panning) return;
-        e.preventDefault();
-        const maxPan = Math.max(220, stage.clientWidth * (state.popupZoom - 1) * 0.65);
-        const maxPanY = Math.max(220, stage.clientHeight * (state.popupZoom - 1) * 0.85);
-        state.popupPanX = Math.max(-maxPan, Math.min(maxPan, ox + (e.clientX - sx)));
-        state.popupPanY = Math.max(-maxPanY, Math.min(maxPanY, oy + (e.clientY - sy)));
-        applyPopupZoomTransform();
+    stage.addEventListener('dblclick', (e) => {
+        if (e.target.closest('button')) return;
+        triggerToggle();
     });
-
-    const endPan = () => {
-        if (!panning) return;
-        panning = false;
-        stage.classList.remove('is-panning');
-    };
-    stage.addEventListener('pointerup', endPan);
-    stage.addEventListener('pointercancel', endPan);
-
-    stage.addEventListener('wheel', (e) => {
-        if (!e.ctrlKey && (state.popupZoom || 1) <= 1.02) return;
-        e.preventDefault();
-        window.app.adjustPopupZoom(e.deltaY < 0 ? 0.25 : -0.25);
-    }, { passive: false });
 }
 
 function animatePopupCarouselToNeighbor(dir) {
@@ -6138,7 +6174,7 @@ function initPopupSwipeNavigation() {
     };
 
     const onDragStart = (clientX, clientY, target) => {
-        if (state.isPopupAnimating || (state.popupZoom || 1) > 1.02) return;
+        if (state.isPopupAnimating) return;
         if (target && target.closest && target.closest('button')) return;
         isDragging = true;
         lockAxis = null;
@@ -6836,7 +6872,7 @@ function refreshScratchpadTopBarAndHints() {
         noteBar.classList.toggle('flex', Boolean(state.wbShowMistakeNote));
     }
     if (noteInp && document.activeElement !== noteInp) {
-        noteInp.value = q.mistakeNote || '';
+        noteInp.value = sanitizeMistakeNoteNoKey(q.mistakeNote || '');
     }
 }
 
@@ -9910,8 +9946,10 @@ window.app = {
             {
                 value: 'ALL',
                 label: 'All Papers',
+                icon: 'ph-folders',
                 badge: `${totalSolved}/${totalAll}`,
-                progressPct: totalAll > 0 ? (totalSolved / totalAll) * 100 : 0
+                progressPct: totalAll > 0 ? (totalSolved / totalAll) * 100 : 0,
+                pinnedTop: true
             },
             ...sortedPapers.map(([p, st]) => ({
                 value: p,
@@ -9921,9 +9959,9 @@ window.app = {
             })),
             {
                 value: '__MANAGE__',
-                label: 'Manage Papers & Answer Keys...',
+                label: 'Manage Papers & Answer Keys',
                 icon: 'ph-sliders-horizontal',
-                dividerTop: true
+                pinnedFooter: true
             }
         ];
         openCustomDropdown(anchorEl, opts, state.paper, (val) => {
@@ -11513,7 +11551,7 @@ window.app = {
         } else {
             iconHtml = '<i class="ph-fill ph-note-pencil text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-primary);"></i>';
             label = 'Personal Note';
-            contentHtml = renderMarkdownAndLatex(q.mistakeNote || '');
+            contentHtml = renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(q.mistakeNote || ''));
         }
 
         slot.innerHTML = `<div class="m3-spoiler-reveal-box">${iconHtml}<div class="min-w-0"><strong class="font-extrabold mr-1.5">${label}:</strong>${contentHtml}</div></div>`;
@@ -11523,7 +11561,9 @@ window.app = {
     },
     togglePopupSpoiler(id, kind, el) {
         const numId = Number(id);
-        const setRef = kind === 'hint' ? state.popupRevealedHints : state.popupRevealedAnswers;
+        const setRef = kind === 'hint'
+            ? state.popupRevealedHints
+            : (kind === 'note' ? state.popupRevealedNotes : state.popupRevealedAnswers);
         if (setRef.has(numId)) {
             setRef.delete(numId);
             el?.classList.remove('is-revealed');
@@ -13397,26 +13437,7 @@ window.app = {
     // =========================================================================
     // v8.0 FEATURE #7: LIGHTBOX ZOOM & PAN CONTROLS
     // =========================================================================
-    adjustPopupZoom(delta) {
-        const next = Math.max(1.0, Math.min(3.2, Number(((state.popupZoom || 1) + delta).toFixed(2))));
-        state.popupZoom = next;
-        applyPopupZoomTransform();
-    },
-    resetPopupZoom() {
-        state.popupZoom = 1.0;
-        state.popupPanX = 0;
-        state.popupPanY = 0;
-        applyPopupZoomTransform();
-    },
-    togglePopupZoomDoubleTap() {
-        if ((state.popupZoom || 1) > 1.15) this.resetPopupZoom();
-        else {
-            state.popupZoom = 2.15;
-            state.popupPanX = 0;
-            state.popupPanY = 0;
-            applyPopupZoomTransform();
-        }
-    },
+
 
     // =========================================================================
     // v8.0 FEATURE #8: PAPER MANAGER (PROGRESS, RENAME & DELETE PAPER)
@@ -14635,7 +14656,18 @@ window.addEventListener('DOMContentLoaded', async () => {
     // v8.0 #4: Instant startup from local IndexedDB cache, then quiet Cloud sync!
     const cached = await VaultIDBCache.load();
     if (Array.isArray(cached?.questions) && cached.questions.length > 0) {
-        state.questions = cached.questions;
+        let cleanedAnyNote = false;
+        state.questions = cached.questions.map(q => {
+            if (q && q.mistakeNote) {
+                const cleaned = sanitizeMistakeNoteNoKey(q.mistakeNote);
+                if (cleaned !== q.mistakeNote) {
+                    cleanedAnyNote = true;
+                    return { ...q, mistakeNote: cleaned };
+                }
+            }
+            return q;
+        });
+        if (cleanedAnyNote) scheduleLocalCacheSave(false);
         if (cached.meta?.lastKnownCloudUpdatedAt) {
             const idbMs = new Date(cached.meta.lastKnownCloudUpdatedAt).getTime() || 0;
             const lsMs = state.lastKnownCloudUpdatedAt ? (new Date(state.lastKnownCloudUpdatedAt).getTime() || 0) : 0;
