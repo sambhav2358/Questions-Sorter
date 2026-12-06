@@ -2,7 +2,7 @@
  * ============================================================================
  * JEE LOCAL VISION, BORDER, CROSS-PAGE STITCH & CHAPTER CLASSIFICATION ENGINE
  * File Name for GitHub: local-vision-engine.js
- * Version: 4.0.0
+ * Version: 4.1.0 (Auto Question Stem / Passage / Comprehension Slicer)
  * ============================================================================
  * 100% Offline, Zero-API Document Intelligence Engine for Indian JEE Papers
  * (Resonance, Allen, FIITJEE, BASE, Narayana, Sri Chaitanya, PW, JEE Main/Adv)
@@ -32,7 +32,7 @@
 (function (globalScope) {
     'use strict';
 
-    const ENGINE_VERSION = '4.0.0';
+    const ENGINE_VERSION = '4.1.0';
     const STORAGE_FEEDBACK_KEY = 'jee_local_vision_nb_feedback_v1';
 
     const DEFAULT_CONFIG = {
@@ -885,7 +885,7 @@
                     .replace(/\b\d+\b/g, '#')
                     .slice(0, 70);
 
-            const PROTECTED_CONTENT_RX = /^(?:(?:Q(?:uestion|\.)?\s*)?\d{1,3}\s*[\.\)]|\([A-Da-d]\)|PART\s+\d|SECTION[\s\-]|EXERCISE|PASSAGE|COMPREHENSION)/i;
+            const PROTECTED_CONTENT_RX = /^(?:(?:Q(?:uestion|\.)?\s*)?\d{1,3}\s*[\.\)]|\([A-Da-d]\)|PART\s+\d|SECTION[\s\-]|EXERCISE|PASSAGE|COMPREHENSION|PARAGRAPH|QUESTION\s*STEM|COMMON\s*DATA|DIRECTION[S]?\s*(?:FOR|\()|READ\s+THE\s+FOLLOWING)/i;
             const STANDALONE_PAGE_NUM_RX = /^(?:page\s*\d+(?:\s*(?:of|\/)\s*\d+)?|-\s*\d+\s*-|\[\s*\d+\s*\]|\d{1,3})$/i;
             const FOOTER_BOILERPLATE_RX = /^(?:www\.|https?:\/\/|reg\.?\s*&?\s*corp|corporate\s*office|resonance\s*eduventures|allen\s*career\s*institute|fiitjee\s*ltd|base\s*educational|sri\s*chaitanya|narayana|pw\s*vidyapeeth|copyright|all\s*rights\s*reserved|space\s*for\s*rough\s*work|rough\s*work)/i;
 
@@ -965,7 +965,55 @@
     const LayoutPartitioner = {
         SECTION_BANNER_RX: /^(?:PART|SECTION|SUB[\-\s]?SECTION|EXERCISE|LEVEL|DPP|WORKSHEET|SHEET|MODULE|STAGE|TYPE|CATEGORY)[\s\-\:\.]*(?:[IVX\dA-Z]+)?(?:\s*[\:\-\(\[]|\s+(?:PHYSICS|CHEMISTRY|MATHEMATICS|MATHS|SINGLE|MULTIPLE|INTEGER|NUMERICAL|MATRIX|MATCH|COMPREHENSION|PARAGRAPH|SUBJECTIVE|ASSERTION)|$)/i,
         SUBJECT_ONLY_RX: /^(?:PART[\s\-]*[IVX1-3A-C][\s\:\-]*)?(PHYSICS|CHEMISTRY|MATHEMATICS|MATHS)\s*(?:\(.*?\))?$/i,
-        PASSAGE_START_RX: /^(?:PASSAGE|COMPREHENSION|PARAGRAPH|LINKED\s*COMPREHENSION|DIRECTION[S]?\s*FOR)\b.*?(?:Q\.?\s*(\d+)\s*(?:to|\-|&|and)\s*Q?\.?\s*(\d+))?/i,
+        PASSAGE_START_RX: /^(?:(?:QUESTION\s*STEM|COMMON\s*DATA(?:\s*QUESTIONS?)?|LINKED\s*COMPREHENSION|COMPREHENSION|PARAGRAPH|PASSAGE)(?:\s*(?:FOR|TYPE|NO\.?|#|-|–|:|\(|\"|'|“|[IVX\dA-Z]\b))?|DIRECTION[S]?\s*(?:FOR\b|\(\s*Q)|READ\s+THE\s+FOLLOWING\s+(?:PASSAGE|PARAGRAPH|COMPREHENSION|DATA|INFORMATION|STEM))/i,
+        STEM_RANGE_RX: /(?:question(?:\s*nos?\.?|s)?|q\.?\s*nos?\.?|q\.?)\s*(\d{1,3})(?:\s*,\s*(?:q\.?\s*)?(\d{1,3}))*\s*(?:to|\-|–|—|&|and|,)\s*(?:q\.?\s*)?(\d{1,3})/i,
+        STEM_BARE_RANGE_RX: /\(\s*(\d{1,3})\s*(?:to|\-|–|—|&|and)\s*(\d{1,3})\s*\)/i,
+
+        isStemHeaderLine(rawText) {
+            const txt = String(rawText || '').trim();
+            if (!txt || txt.length < 7) return false;
+            // Reject section titles like "SECTION-II (Paragraph Type)" — those are handled by SECTION_BANNER_RX
+            if (this.SECTION_BANNER_RX.test(txt)) return false;
+            // Reject lines that are clearly an option or a regular numbered question body
+            if (/^\s*(?:\([A-Da-d]\)|[A-D]\)|(?:Q\.?\s*)?\d{1,3}\s*[\.\)])/i.test(txt)) return false;
+            return this.PASSAGE_START_RX.test(txt);
+        },
+
+        parseStemHeaderMetadata(lines, lineIdx) {
+            const line1 = String(lines?.[lineIdx]?.text || '').trim();
+            if (!this.isStemHeaderLine(line1)) return null;
+
+            // Check line 1 + line 2 combined in case the Q-range is printed on the subtitle line
+            const line2 = String(lines?.[lineIdx + 1]?.text || '').trim();
+            const useLine2 = line2 && !/^\s*(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(line2) &&
+                /(?:question|q\.?\s*no|for\s+q|\(\s*q?\.?\s*\d+\s*(?:to|\-|–|&|and))/i.test(line2);
+            const combined = useLine2 ? `${line1} ${line2}` : line1;
+
+            let fromQ = null;
+            let toQ = null;
+            let expectedCount = 0;
+
+            const mRange = combined.match(this.STEM_RANGE_RX) || combined.match(this.STEM_BARE_RANGE_RX);
+            if (mRange) {
+                const n1 = parseInt(mRange[1], 10);
+                const n2 = parseInt(mRange[mRange.length - 1], 10);
+                if (Number.isFinite(n1) && Number.isFinite(n2) && n2 >= n1 && (n2 - n1 + 1) <= 6) {
+                    fromQ = n1;
+                    toQ = n2;
+                    expectedCount = n2 - n1 + 1;
+                }
+            }
+
+            return {
+                lineIdx,
+                topNorm: lines[lineIdx].topNorm,
+                title: line1.slice(0, 85),
+                text: combined,
+                fromQ,
+                toQ,
+                expectedCount
+            };
+        },
         ANSWER_KEY_HEADER_RX: /(?:^|\b)(?:ANSWER\s*KEY[S]?|ANSWERS?\s*(?:&|AND)?\s*HINTS?|HINTS?\s*(?:&|AND)?\s*SOLUTIONS?|DETAILED\s*SOLUTIONS?|SOLUTIONS?)\b/i,
         MATRIX_LEFT_RX: /\b(?:COLUMN|LIST)\s*[\-\s]*(?:I|1)\b/i,
         MATRIX_RIGHT_RX: /\b(?:COLUMN|LIST)\s*[\-\s]*(?:II|2)\b/i,
@@ -1274,10 +1322,68 @@
                 });
             }
 
-            const orderedZones = [];
+            // Expand any ySlice that has a FULL-WIDTH Question Stem/Paragraph sitting above 2-column follow-up questions!
+            const expandedSlices = [];
             for (const sl of ySlices) {
                 const sliceTokens = bodyTokens.filter(t => t.yMid >= sl.ymin && t.yMid <= sl.ymax);
-                const colInfo = this.detectZoneColumnSplit(sliceTokens, maskObj, rulingLines, sl.ymin, sl.ymax, docConsensus, cfg);
+                const sliceLines = PDFVectorExtractor.groupTokensIntoLines(sliceTokens);
+                const firstStemLineIdx = sliceLines.findIndex(l =>
+                    this.isStemHeaderLine(l.text) &&
+                    (l.xmin < 360 && l.xmax > 560 || Math.abs((l.xmin + l.xmax) / 2 - 500) < 170)
+                );
+
+                if (firstStemLineIdx >= 0) {
+                    // Find where the full-width stem ends (first line after stem that looks like a Q-anchor in left/right col)
+                    const stemStartY = Math.max(sl.ymin, Math.floor(sliceLines[firstStemLineIdx].topNorm - 5));
+                    let firstPostStemQIdx = -1;
+                    for (let li = firstStemLineIdx + 1; li < sliceLines.length; li++) {
+                        const ln = sliceLines[li];
+                        if (/^(?:Q(?:uestion|\.)?\s*\d{1,3}|\d{1,3}\s*[\.\)])(?:\s|$)/i.test(ln.text.trim()) &&
+                            (ln.xmin < 180 || (ln.xmin > 470 && ln.xmin < 640))) {
+                            firstPostStemQIdx = li;
+                            break;
+                        }
+                    }
+
+                    if (firstPostStemQIdx > firstStemLineIdx) {
+                        const splitY = Math.max(stemStartY + 22, Math.floor(sliceLines[firstPostStemQIdx].topNorm - 4));
+                        const lowerTokens = sliceTokens.filter(t => t.yMid >= splitY);
+                        const lowerColCheck = this.detectZoneColumnSplit(lowerTokens, maskObj, rulingLines, splitY, sl.ymax, docConsensus, cfg);
+                        const stemProseWide = sliceLines
+                            .slice(firstStemLineIdx, firstPostStemQIdx)
+                            .some(l => l.xmin < 320 && l.xmax > 640);
+
+                        if (stemProseWide && lowerColCheck.isTwoColumn) {
+                            if (stemStartY - sl.ymin >= 28) {
+                                expandedSlices.push({ ...sl, ymax: stemStartY, followedBySectionBanner: false });
+                            }
+                            expandedSlices.push({
+                                ...sl,
+                                ymin: stemStartY,
+                                ymax: splitY,
+                                forceSingleColumn: true,
+                                isFullWidthStemSlice: true,
+                                followedBySectionBanner: false
+                            });
+                            expandedSlices.push({
+                                ...sl,
+                                ymin: splitY,
+                                ymax: sl.ymax,
+                                startsAfterSectionBanner: false
+                            });
+                            continue;
+                        }
+                    }
+                }
+                expandedSlices.push(sl);
+            }
+
+            const orderedZones = [];
+            for (const sl of expandedSlices) {
+                const sliceTokens = bodyTokens.filter(t => t.yMid >= sl.ymin && t.yMid <= sl.ymax);
+                const colInfo = sl.forceSingleColumn
+                    ? { isTwoColumn: false, gutterX: 500, reason: 'forced-full-width-stem' }
+                    : this.detectZoneColumnSplit(sliceTokens, maskObj, rulingLines, sl.ymin, sl.ymax, docConsensus, cfg);
 
                 if (colInfo.isTwoColumn) {
                     orderedZones.push({
@@ -1336,6 +1442,7 @@
             for (const rx of this.REJECT_LINE_RX) {
                 if (rx.test(txt)) return null;
             }
+            if (LayoutPartitioner.isStemHeaderLine(txt)) return null;
 
             // Never treat a numbered entry inside a Matrix-Match table box as a new question anchor!
             const insideTable = (tableBoxes || []).some(tb =>
@@ -1433,15 +1540,9 @@
         detectPassageHeadersInColumn(colLines) {
             const passages = [];
             for (let i = 0; i < colLines.length; i++) {
-                const m = colLines[i].text.match(LayoutPartitioner.PASSAGE_START_RX);
-                if (m) {
-                    passages.push({
-                        lineIdx: i,
-                        topNorm: colLines[i].topNorm,
-                        text: colLines[i].text,
-                        fromQ: m[1] ? parseInt(m[1], 10) : null,
-                        toQ: m[2] ? parseInt(m[2], 10) : null
-                    });
+                const meta = LayoutPartitioner.parseStemHeaderMetadata(colLines, i);
+                if (meta) {
+                    passages.push(meta);
                 }
             }
             return passages;
@@ -1809,6 +1910,9 @@
             if (!isSamePage && !cfg.enableCrossPageStitch) return { shouldStitch: false, score: 0, reasons: [] };
             if (currBlock.pageNum - prevBlock.pageNum > 1) return { shouldStitch: false, score: 0, reasons: [] };
 
+            if (currBlock.isStemBlock) {
+                return { shouldStitch: false, score: -120, reasons: ['is-question-stem-block'] };
+            }
             if (currBlock.hasExplicitAnchor && !currBlock.isOrphanLeadingSlice) {
                 return { shouldStitch: false, score: -100, reasons: ['new-verified-anchor'] };
             }
@@ -1818,7 +1922,7 @@
             const currText = Utils.normalizeWhitespace(currBlock.ocrText || '');
             const currFirst = Utils.normalizeWhitespace(currBlock.firstLineSnippet || currText.slice(0, 90));
 
-            if (LayoutPartitioner.PASSAGE_START_RX.test(currFirst) || LayoutPartitioner.SECTION_BANNER_RX.test(currFirst)) {
+            if (LayoutPartitioner.isStemHeaderLine(currFirst) || LayoutPartitioner.SECTION_BANNER_RX.test(currFirst)) {
                 return { shouldStitch: false, score: -50, reasons: ['is-passage-or-section-header'] };
             }
             if (this.hasCompleteABCD(prevText) && this.hasCompleteABCD(currText)) {
@@ -3118,25 +3222,98 @@
                     const colLines = zone.colLines;
                     let zoneBlocks = [];
 
+                    const makeStemBlock = (sLines, stemMeta, yMinBound, yMaxBound, isFollowedByBanner = false) => {
+                        const sText = sLines.map(l => l.text).join(' ');
+                        const sLastBot = Math.max(...sLines.map(l => l.botNorm));
+                        const sYMin = Math.max(zone.ymin, Math.floor(yMinBound));
+                        const sYMax = Math.min(zone.ymax, Math.max(sYMin + cfg.minQuestionHeightNorm, Math.ceil(yMaxBound)));
+                        const rangeLabel = (stemMeta?.fromQ && stemMeta?.toQ)
+                            ? `${stemMeta.fromQ}-${stemMeta.toQ}`
+                            : 'STEM';
+                        const stemObj = {
+                            uid: `blk_${blockUidCounter++}`,
+                            pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                            xmin: zone.xmin, xmax: zone.xmax,
+                            ymin: Math.round(sYMin),
+                            ymax: Math.round(sYMax),
+                            anchorTopNorm: sLines[0]?.topNorm ?? sYMin,
+                            anchorBotNorm: sLines[0]?.botNorm ?? (sYMin + 14),
+                            lastTextBotNorm: sLastBot,
+                            questionNumber: rangeLabel,
+                            isStemBlock: true,
+                            stemFromQ: stemMeta?.fromQ || null,
+                            stemToQ: stemMeta?.toQ || null,
+                            stemExpectedCount: stemMeta?.expectedCount || 0,
+                            stemTitle: stemMeta?.title || sLines[0]?.text || 'Question Stem',
+                            hasExplicitAnchor: true,
+                            isOrphanLeadingSlice: false,
+                            followedBySectionBanner: Boolean(isFollowedByBanner),
+                            ocrText: sText,
+                            firstLineSnippet: sLines[0]?.text || '',
+                            lastLineSnippet: sLines[sLines.length - 1]?.text || '',
+                            pageHeader: pd.headerText,
+                            subjectOverride: zone.subjectOverride,
+                            source: 'vector-stem-block',
+                            confidence: 0.96
+                        };
+                        detectedPassages.push({
+                            pageNum: pd.pageNum, colIdx: zone.colIdx,
+                            xmin: zone.xmin, xmax: zone.xmax,
+                            ymin: stemObj.ymin, ymax: stemObj.ymax,
+                            text: sText,
+                            fromQ: stemObj.stemFromQ,
+                            toQ: stemObj.stemToQ,
+                            stemBlockUid: stemObj.uid
+                        });
+                        return stemObj;
+                    };
+
                     if (anchors.length > 0) {
                         const firstAnchorLineIdx = anchors[0].lineIdx;
                         if (firstAnchorLineIdx > 0) {
                             const preLines = colLines.slice(0, firstAnchorLineIdx);
-                            const preText = preLines.map(l => l.text).join(' ');
-                            const preYMin = Math.max(zone.ymin, Math.floor(preLines[0].topNorm - 6));
-                            const preYMax = Math.min(anchors[0].line.topNorm - 3, Math.ceil(preLines[preLines.length - 1].botNorm + 8));
+                            const preStemIdx = cfg.enablePassageLinking
+                                ? preLines.findIndex((_, pi) => LayoutPartitioner.isStemHeaderLine(preLines[pi].text))
+                                : -1;
 
-                            if (preYMax - preYMin >= 10 && preText.length >= 2) {
-                                const passMatch = preText.match(LayoutPartitioner.PASSAGE_START_RX);
-                                if (passMatch && cfg.enablePassageLinking) {
-                                    detectedPassages.push({
-                                        pageNum: pd.pageNum, colIdx: zone.colIdx,
-                                        xmin: zone.xmin, xmax: zone.xmax, ymin: preYMin, ymax: preYMax,
-                                        text: preText,
-                                        fromQ: passMatch[1] ? parseInt(passMatch[1], 10) : anchors[0].qNumInt,
-                                        toQ: passMatch[2] ? parseInt(passMatch[2], 10) : (anchors[0].qNumInt + 2)
-                                    });
-                                } else {
+                            if (preStemIdx >= 0) {
+                                // Any orphan continuation lines sitting ABOVE the stem header still belong to previous page/col
+                                if (preStemIdx > 0) {
+                                    const headOrphanLines = preLines.slice(0, preStemIdx);
+                                    const headText = headOrphanLines.map(l => l.text).join(' ');
+                                    const hYMin = Math.max(zone.ymin, Math.floor(headOrphanLines[0].topNorm - 6));
+                                    const hYMax = Math.min(preLines[preStemIdx].topNorm - 3, Math.ceil(headOrphanLines[headOrphanLines.length - 1].botNorm + 8));
+                                    if (hYMax - hYMin >= 10 && headText.length >= 2) {
+                                        zoneBlocks.push({
+                                            uid: `blk_${blockUidCounter++}`,
+                                            pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                            xmin: zone.xmin, xmax: zone.xmax, ymin: hYMin, ymax: hYMax,
+                                            lastTextBotNorm: headOrphanLines[headOrphanLines.length - 1].botNorm,
+                                            questionNumber: 'CONT',
+                                            hasExplicitAnchor: false,
+                                            isOrphanLeadingSlice: true,
+                                            followedBySectionBanner: false,
+                                            ocrText: headText,
+                                            firstLineSnippet: headOrphanLines[0]?.text || '',
+                                            lastLineSnippet: headOrphanLines[headOrphanLines.length - 1]?.text || '',
+                                            pageHeader: pd.headerText,
+                                            subjectOverride: zone.subjectOverride,
+                                            source: 'vector-orphan-head',
+                                            confidence: 0.92
+                                        });
+                                    }
+                                }
+                                // Emit the Question Stem itself as a first-class block right before anchors[0]!
+                                const stemLines = preLines.slice(preStemIdx);
+                                const stemMeta = LayoutPartitioner.parseStemHeaderMetadata(preLines, preStemIdx) || {};
+                                const sYMin = stemLines[0].topNorm - 6;
+                                const sYMax = Math.min(anchors[0].line.topNorm - 3, Math.max(stemLines[stemLines.length - 1].botNorm + 10, anchors[0].line.topNorm - 5));
+                                zoneBlocks.push(makeStemBlock(stemLines, stemMeta, sYMin, sYMax, false));
+                            } else {
+                                const preText = preLines.map(l => l.text).join(' ');
+                                const preYMin = Math.max(zone.ymin, Math.floor(preLines[0].topNorm - 6));
+                                const preYMax = Math.min(anchors[0].line.topNorm - 3, Math.ceil(preLines[preLines.length - 1].botNorm + 8));
+                                if (preYMax - preYMin >= 10 && preText.length >= 2) {
                                     zoneBlocks.push({
                                         uid: `blk_${blockUidCounter++}`,
                                         pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
@@ -3162,34 +3339,34 @@
                             const curA = anchors[aIdx];
                             const nextA = anchors[aIdx + 1];
                             const startL = curA.lineIdx;
-                            let endL = nextA ? nextA.lineIdx - 1 : colLines.length - 1;
+                            const rawEndL = nextA ? nextA.lineIdx - 1 : colLines.length - 1;
+                            let endL = rawEndL;
+                            let trailingStemMeta = null;
 
-                            for (const pass of (zone.passages || [])) {
-                                if (pass.lineIdx > startL && pass.lineIdx <= endL) {
-                                    endL = pass.lineIdx - 1;
-                                    const pEndL = nextA ? nextA.lineIdx - 1 : colLines.length - 1;
-                                    const pLines = colLines.slice(pass.lineIdx, pEndL + 1);
-                                    if (pLines.length > 0) {
-                                        detectedPassages.push({
-                                            pageNum: pd.pageNum, colIdx: zone.colIdx,
-                                            xmin: zone.xmin, xmax: zone.xmax,
-                                            ymin: Math.floor(pLines[0].topNorm - 5),
-                                            ymax: Math.ceil(pLines[pLines.length - 1].botNorm + 6),
-                                            text: pLines.map(l => l.text).join(' '),
-                                            fromQ: pass.fromQ || (nextA ? nextA.qNumInt : curA.qNumInt + 1),
-                                            toQ: pass.toQ || ((nextA ? nextA.qNumInt : curA.qNumInt + 1) + 2)
-                                        });
+                            if (cfg.enablePassageLinking) {
+                                for (const pass of (zone.passages || [])) {
+                                    if (pass.lineIdx > startL && pass.lineIdx <= rawEndL) {
+                                        endL = pass.lineIdx - 1;
+                                        trailingStemMeta = pass;
+                                        break;
                                     }
-                                    break;
                                 }
                             }
 
                             const sliceLines = colLines.slice(startL, Math.max(startL, endL) + 1);
                             const rawYMin = Math.max(zone.ymin, Math.floor(curA.line.topNorm - 7));
                             const lastBot = Math.max(...sliceLines.map(l => l.botNorm));
-                            const rawYMax = nextA
-                                ? Math.min(nextA.line.topNorm - 3, Math.max(lastBot + 10, nextA.line.topNorm - 6))
-                                : Math.min(zone.ymax, lastBot + 12);
+
+                            // CRITICAL FIX: Cap curA right ABOVE trailingStemMeta (not nextA!) so curA never swallows the Stem!
+                            let rawYMax;
+                            if (trailingStemMeta) {
+                                const stemCeiling = colLines[trailingStemMeta.lineIdx].topNorm - 3;
+                                rawYMax = Math.min(stemCeiling, Math.max(lastBot + 8, stemCeiling - 2));
+                            } else if (nextA) {
+                                rawYMax = Math.min(nextA.line.topNorm - 3, Math.max(lastBot + 10, nextA.line.topNorm - 6));
+                            } else {
+                                rawYMax = Math.min(zone.ymax, lastBot + 12);
+                            }
 
                             zoneBlocks.push({
                                 uid: `blk_${blockUidCounter++}`,
@@ -3203,7 +3380,7 @@
                                 questionNumber: curA.qNumStr,
                                 hasExplicitAnchor: true,
                                 isOrphanLeadingSlice: false,
-                                followedBySectionBanner: Boolean(!nextA && zone.followedBySectionBanner),
+                                followedBySectionBanner: Boolean(!nextA && !trailingStemMeta && zone.followedBySectionBanner),
                                 ocrText: sliceLines.map(l => l.text).join(' '),
                                 firstLineSnippet: sliceLines[0]?.text || '',
                                 lastLineSnippet: sliceLines[sliceLines.length - 1]?.text || '',
@@ -3212,28 +3389,85 @@
                                 source: 'vector-dp-anchor',
                                 confidence: Utils.clamp(0.78 + (curA.baseScore / 35), 0.80, 0.99)
                             });
+
+                            // Emit the trailing Question Stem / Passage as its own first-class block right after curA!
+                            if (trailingStemMeta) {
+                                const stemLines = colLines.slice(trailingStemMeta.lineIdx, rawEndL + 1);
+                                if (stemLines.length > 0) {
+                                    const sYMin = stemLines[0].topNorm - 5;
+                                    const sLastBot = Math.max(...stemLines.map(l => l.botNorm));
+                                    const sYMax = nextA
+                                        ? Math.min(nextA.line.topNorm - 3, Math.max(sLastBot + 10, nextA.line.topNorm - 5))
+                                        : Math.min(zone.ymax, sLastBot + 12);
+                                    zoneBlocks.push(makeStemBlock(
+                                        stemLines,
+                                        trailingStemMeta,
+                                        sYMin,
+                                        sYMax,
+                                        Boolean(!nextA && zone.followedBySectionBanner)
+                                    ));
+                                }
+                            }
                         }
                     } else if (colLines.length > 0 && pd.cleanTokens.length >= cfg.minTextTokensForDigital) {
-                        const zoneText = colLines.map(l => l.text).join(' ');
-                        zoneBlocks.push({
-                            uid: `blk_${blockUidCounter++}`,
-                            pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
-                            xmin: zone.xmin, xmax: zone.xmax,
-                            ymin: Math.max(zone.ymin, Math.floor(colLines[0].topNorm - 6)),
-                            ymax: Math.min(zone.ymax, Math.ceil(colLines[colLines.length - 1].botNorm + 8)),
-                            lastTextBotNorm: colLines[colLines.length - 1].botNorm,
-                            questionNumber: 'CONT',
-                            hasExplicitAnchor: false,
-                            isOrphanLeadingSlice: true,
-                            followedBySectionBanner: Boolean(zone.followedBySectionBanner),
-                            ocrText: zoneText,
-                            firstLineSnippet: colLines[0]?.text || '',
-                            lastLineSnippet: colLines[colLines.length - 1]?.text || '',
-                            pageHeader: pd.headerText,
-                            subjectOverride: zone.subjectOverride,
-                            source: 'vector-orphan-zone',
-                            confidence: 0.92
-                        });
+                        // Check if this anchorless zone (e.g. full-width Stem above 2-col Qs, or bottom-of-page Stem) starts with a Stem!
+                        const zoneStemIdx = cfg.enablePassageLinking
+                            ? colLines.findIndex((_, li) => LayoutPartitioner.isStemHeaderLine(colLines[li].text))
+                            : -1;
+
+                        if (zoneStemIdx >= 0) {
+                            if (zoneStemIdx > 0) {
+                                const headLines = colLines.slice(0, zoneStemIdx);
+                                const headText = headLines.map(l => l.text).join(' ');
+                                const hYMin = Math.max(zone.ymin, Math.floor(headLines[0].topNorm - 6));
+                                const hYMax = Math.min(colLines[zoneStemIdx].topNorm - 3, Math.ceil(headLines[headLines.length - 1].botNorm + 8));
+                                if (hYMax - hYMin >= 10 && headText.length >= 2) {
+                                    zoneBlocks.push({
+                                        uid: `blk_${blockUidCounter++}`,
+                                        pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                        xmin: zone.xmin, xmax: zone.xmax, ymin: hYMin, ymax: hYMax,
+                                        lastTextBotNorm: headLines[headLines.length - 1].botNorm,
+                                        questionNumber: 'CONT',
+                                        hasExplicitAnchor: false,
+                                        isOrphanLeadingSlice: true,
+                                        followedBySectionBanner: false,
+                                        ocrText: headText,
+                                        firstLineSnippet: headLines[0]?.text || '',
+                                        lastLineSnippet: headLines[headLines.length - 1]?.text || '',
+                                        pageHeader: pd.headerText,
+                                        subjectOverride: zone.subjectOverride,
+                                        source: 'vector-orphan-head',
+                                        confidence: 0.92
+                                    });
+                                }
+                            }
+                            const stemLines = colLines.slice(zoneStemIdx);
+                            const stemMeta = LayoutPartitioner.parseStemHeaderMetadata(colLines, zoneStemIdx) || {};
+                            const sYMin = stemLines[0].topNorm - 6;
+                            const sYMax = Math.min(zone.ymax, Math.max(...stemLines.map(l => l.botNorm)) + 12);
+                            zoneBlocks.push(makeStemBlock(stemLines, stemMeta, sYMin, sYMax, Boolean(zone.followedBySectionBanner)));
+                        } else {
+                            const zoneText = colLines.map(l => l.text).join(' ');
+                            zoneBlocks.push({
+                                uid: `blk_${blockUidCounter++}`,
+                                pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                xmin: zone.xmin, xmax: zone.xmax,
+                                ymin: Math.max(zone.ymin, Math.floor(colLines[0].topNorm - 6)),
+                                ymax: Math.min(zone.ymax, Math.ceil(colLines[colLines.length - 1].botNorm + 8)),
+                                lastTextBotNorm: colLines[colLines.length - 1].botNorm,
+                                questionNumber: 'CONT',
+                                hasExplicitAnchor: false,
+                                isOrphanLeadingSlice: true,
+                                followedBySectionBanner: Boolean(zone.followedBySectionBanner),
+                                ocrText: zoneText,
+                                firstLineSnippet: colLines[0]?.text || '',
+                                lastLineSnippet: colLines[colLines.length - 1]?.text || '',
+                                pageHeader: pd.headerText,
+                                subjectOverride: zone.subjectOverride,
+                                source: 'vector-orphan-zone',
+                                confidence: 0.92
+                            });
+                        }
                     } else {
                         const pixelBlocks = BoundaryRefiner.segmentZoneByPixels(zone, pd.maskObj, pd.rulingLines, cfg);
                         for (let pbIdx = 0; pbIdx < pixelBlocks.length; pbIdx++) {
@@ -3256,7 +3490,6 @@
                             });
                         }
                     }
-
                     zoneBlocks = BoundaryRefiner.refineColumnBlocksWithDiagrams(
                         zoneBlocks,
                         zone,
