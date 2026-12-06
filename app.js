@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.7.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.9.1 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -61,6 +61,268 @@ function sanitizeMistakeNoteNoKey(rawNote) {
         .trim();
 }
 
+// ===========================================================================
+// v8.9 QUESTION STEMS & PACKED SUBQUESTIONS HELPERS
+// ===========================================================================
+function isStemQuestion(q) {
+    return Boolean(q && Array.isArray(q.subQuestions) && q.subQuestions.length > 0);
+}
+
+function normalizeSubQuestions(list) {
+    if (!Array.isArray(list) || list.length === 0) return [];
+    return list.map((sq, idx) => ({
+        id: sq.id || `sub_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        questionNumber: String(sq.questionNumber || `${idx + 1}`),
+        imageDataUrl: sq.imageDataUrl || '',
+        aspectRatio: Number(sq.aspectRatio) || 0.42,
+        ocrText: sq.ocrText || '',
+        firstLineSnippet: sq.firstLineSnippet || '',
+        lastLineSnippet: sq.lastLineSnippet || '',
+        answerKey: sq.answerKey || '',
+        hint: sq.hint || '',
+        mistakeNote: sanitizeMistakeNoteNoKey(sq.mistakeNote || ''),
+        noteTag: sq.noteTag || '',
+        solved: Boolean(sq.solved),
+        starred: Boolean(sq.starred),
+        timeSpent: Number(sq.timeSpent) || 0,
+        reattemptTime: Number(sq.reattemptTime) || 0,
+        eliminatedOptions: Array.isArray(sq.eliminatedOptions) ? sq.eliminatedOptions : [],
+        whiteboardData: sq.whiteboardData || null
+    }));
+}
+
+function getActiveSubQuestion(q, subIdx) {
+    if (!isStemQuestion(q)) return null;
+    if (typeof subIdx !== 'number' || subIdx < 0 || subIdx >= q.subQuestions.length) return null;
+    return q.subQuestions[subIdx];
+}
+
+function getActiveSubOrParent(q, subIdx) {
+    return getActiveSubQuestion(q, subIdx) || q;
+}
+
+function getPopupSpoilerKey(q, subIdx = state.popupSubIdx) {
+    const sq = getActiveSubQuestion(q, subIdx);
+    return sq ? `${q.id}::${sq.id}` : `${q.id}`;
+}
+
+function formatStemRangeLabel(parentQ) {
+    if (!isStemQuestion(parentQ)) return String(parentQ?.questionNumber || '');
+    const nums = parentQ.subQuestions
+        .map(sq => String(sq.questionNumber || '').trim())
+        .filter(Boolean);
+    if (nums.length >= 2) return `${nums[0]}–${nums[nums.length - 1]}`;
+    if (nums.length === 1) return nums[0];
+    return String(parentQ.questionNumber || 'Stem');
+}
+
+function syncStemAggregateStatus(parentQ) {
+    if (!isStemQuestion(parentQ)) return;
+    parentQ.solved = parentQ.subQuestions.every(sq => Boolean(sq.solved));
+    parentQ.starred = parentQ.subQuestions.some(sq => Boolean(sq.starred));
+    parentQ.timeSpent = parentQ.subQuestions.reduce((acc, sq) => acc + (Number(sq.timeSpent) || 0), 0);
+    parentQ.questionNumber = formatStemRangeLabel(parentQ);
+}
+
+function packQuestionsIntoStem(stemQ, childQs) {
+    const existingSubs = isStemQuestion(stemQ) ? normalizeSubQuestions(stemQ.subQuestions) : [];
+    const newSubs = [];
+    for (const c of childQs) {
+        if (!c || c.id === stemQ.id) continue;
+        if (isStemQuestion(c)) {
+            newSubs.push(...normalizeSubQuestions(c.subQuestions));
+        } else {
+            newSubs.push({
+                id: `sub_${c.uid || generateQuestionUid()}`,
+                questionNumber: String(c.questionNumber || `${existingSubs.length + newSubs.length + 1}`),
+                imageDataUrl: c.imageDataUrl,
+                aspectRatio: Number(c.aspectRatio) || 0.42,
+                ocrText: c.ocrText || '',
+                firstLineSnippet: c.firstLineSnippet || '',
+                lastLineSnippet: c.lastLineSnippet || '',
+                answerKey: c.answerKey || '',
+                hint: c.hint || '',
+                mistakeNote: sanitizeMistakeNoteNoKey(c.mistakeNote || ''),
+                noteTag: c.noteTag || '',
+                solved: Boolean(c.solved),
+                starred: Boolean(c.starred),
+                timeSpent: Number(c.timeSpent) || 0,
+                reattemptTime: Number(c.reattemptTime) || 0,
+                eliminatedOptions: Array.isArray(c.eliminatedOptions) ? [...c.eliminatedOptions] : [],
+                whiteboardData: c.whiteboardData || null
+            });
+        }
+    }
+    stemQ.subQuestions = [...existingSubs, ...newSubs];
+    syncStemAggregateStatus(stemQ);
+    return stemQ;
+}
+
+function unpackStemIntoQuestions(stemQ) {
+    if (!isStemQuestion(stemQ)) return [stemQ];
+    const subs = stemQ.subQuestions;
+    const baseOrder = Number(stemQ.paperOrder) || 0;
+    const parentClean = {
+        ...stemQ,
+        questionNumber: `Stem (${formatStemRangeLabel(stemQ)})`,
+        subQuestions: []
+    };
+    const unpackedSubs = subs.map((sq, idx) => ({
+        id: generateUniqueId(),
+        uid: generateQuestionUid(),
+        questionNumber: String(sq.questionNumber || `${idx + 1}`),
+        section: stemQ.section || '',
+        paperOrder: baseOrder ? baseOrder + (idx + 1) * 0.01 : 0,
+        subject: stemQ.subject,
+        chapter: stemQ.chapter,
+        paperName: stemQ.paperName,
+        page: stemQ.page || 1,
+        imageDataUrl: sq.imageDataUrl,
+        aspectRatio: Number(sq.aspectRatio) || 0.42,
+        ocrText: sq.ocrText || '',
+        firstLineSnippet: sq.firstLineSnippet || '',
+        lastLineSnippet: sq.lastLineSnippet || '',
+        hint: sq.hint || '',
+        answerKey: sq.answerKey || '',
+        whiteboardData: sq.whiteboardData || null,
+        timeSpent: Number(sq.timeSpent) || 0,
+        reattemptTime: Number(sq.reattemptTime) || 0,
+        noteTag: sq.noteTag || '',
+        mistakeNote: sanitizeMistakeNoteNoKey(sq.mistakeNote || ''),
+        eliminatedOptions: Array.isArray(sq.eliminatedOptions) ? [...sq.eliminatedOptions] : [],
+        solved: Boolean(sq.solved),
+        starred: Boolean(sq.starred),
+        isStitched: false,
+        subQuestions: [],
+        createdAt: (Number(stemQ.createdAt) || Date.now()) + idx + 1
+    }));
+    return [parentClean, ...unpackedSubs];
+}
+
+// Auto-detect & pack JEE Question Stems / Paragraphs / Comprehensions right after PDF extraction
+// Uses BOTH first-class vector `isStemBlock` metadata from local-vision-engine.js v4.1+ AND OCR fallback for scanned PDFs!
+function autoPackQuestionStemsInBatch(batchQuestions, opts = {}) {
+    if (!Array.isArray(batchQuestions) || batchQuestions.length < 2) return { list: batchQuestions, packedCount: 0 };
+
+    const STEM_HEADER_RX = /(?:^|\b)(?:question\s*stem|paragraph\s*(?:for|type|no\.?|#|-|–|:|\"|'|“|[IVX\dA-Z]\b)|linked\s*comprehension|comprehension(?:\s*(?:for|no\.?|#|-|–|:|\(|[IVX\dA-Z]\b))?|common\s*data(?:\s*questions?)?|passage\s*(?:for|no\.?|#|-|–|:|\(|[IVX\dA-Z]\b)|direction[s]?\s*(?:for\b|\(\s*q)|read\s+the\s+following\s+(?:passage|paragraph|comprehension|data|information|stem))/i;
+    const RANGE_RX = /(?:question(?:\s*nos?\.?|s)?|q\.?\s*nos?\.?|q\.?)\s*(\d{1,3})(?:\s*,\s*(?:q\.?\s*)?(\d{1,3}))*\s*(?:to|\-|–|—|&|and|,)\s*(?:q\.?\s*)?(\d{1,3})/i;
+    const BARE_RANGE_RX = /\(\s*(\d{1,3})\s*(?:to|\-|–|—|&|and)\s*(\d{1,3})\s*\)/i;
+    const FOLLOWUP_REF_RX = /\b(?:above\s+(?:passage|paragraph|data|information|experiment|process|system|reaction|circuit|figure)|previous\s+question|in\s+this\s+(?:process|case|experiment|system|reaction|arrangement)|for\s+the\s+above)\b/i;
+
+    const parseQInt = (qNumStr) => {
+        const m = String(qNumStr || '').match(/(\d+)/);
+        return m ? parseInt(m[1], 10) : NaN;
+    };
+
+    const looksLikeStandaloneStem = (blk) => {
+        if (!blk) return false;
+        if (blk.isStemBlock) return true;
+        const txt = `${blk.firstLineSnippet || ''} ${blk.ocrText || ''}`.trim();
+        const lead = txt.slice(0, 240);
+        const hasOptions = /(?:\([A-D]\)|\b[A-D]\)\s)/.test(txt);
+        return STEM_HEADER_RX.test(lead) && !hasOptions;
+    };
+
+    const out = [];
+    let packedCount = 0;
+    let i = 0;
+
+    while (i < batchQuestions.length) {
+        const cur = batchQuestions[i];
+
+        if (looksLikeStandaloneStem(cur) && i + 1 < batchQuestions.length) {
+            const txt = `${cur.stemTitle || ''} ${cur.firstLineSnippet || ''} ${cur.ocrText || ''}`.trim();
+            let fromQ = Number.isFinite(Number(cur.stemFromQ)) && Number(cur.stemFromQ) > 0 ? Number(cur.stemFromQ) : null;
+            let toQ = Number.isFinite(Number(cur.stemToQ)) && Number(cur.stemToQ) > 0 ? Number(cur.stemToQ) : null;
+            let expectedFollowups = Number(cur.stemExpectedCount) || 0;
+
+            if ((!fromQ || !toQ) && expectedFollowups === 0) {
+                const rm = txt.slice(0, 280).match(RANGE_RX) || txt.slice(0, 280).match(BARE_RANGE_RX);
+                if (rm) {
+                    const n1 = parseInt(rm[1], 10);
+                    const n2 = parseInt(rm[rm.length - 1], 10);
+                    if (Number.isFinite(n1) && Number.isFinite(n2) && n2 >= n1 && (n2 - n1 + 1) <= 6) {
+                        fromQ = n1;
+                        toQ = n2;
+                        expectedFollowups = n2 - n1 + 1;
+                    }
+                }
+            }
+            if (expectedFollowups === 0 && fromQ && toQ && toQ >= fromQ) {
+                expectedFollowups = toQ - fromQ + 1;
+            }
+            const hasExplicitRange = Boolean(fromQ && toQ && expectedFollowups > 0);
+            const maxCap = expectedFollowups > 0 ? expectedFollowups : 3;
+
+            const children = [];
+            let j = i + 1;
+            while (j < batchQuestions.length && children.length < maxCap) {
+                const cand = batchQuestions[j];
+                if (looksLikeStandaloneStem(cand)) break;
+                // Stop if we crossed into a clearly different section/subject (unless exact Q-range still matches)
+                const candNum = parseQInt(cand.questionNumber);
+                const matchesExactRange = hasExplicitRange && Number.isFinite(candNum) && candNum >= fromQ && candNum <= toQ;
+
+                if (!matchesExactRange) {
+                    if (hasExplicitRange && Number.isFinite(candNum) && candNum > toQ && children.length >= 1) break;
+                    if (cand.subject && cur.subject && cand.subject !== cur.subject && children.length >= 1) break;
+                    if (cand.section && cur.section && cand.section !== cur.section && children.length >= 1) break;
+                    // For unmarked stems (no explicit count in header), take 2 by default; only take a 3rd if it references the passage
+                    if (expectedFollowups === 0 && children.length >= 2) {
+                        const candTxt = `${cand.firstLineSnippet || ''} ${cand.ocrText || ''}`;
+                        if (!FOLLOWUP_REF_RX.test(candTxt)) break;
+                    }
+                }
+
+                children.push(cand);
+                j++;
+            }
+
+            // Pack if we found >= 2 follow-ups (or >= 1 when explicitly detected as a vector stem block)
+            if (children.length >= 2 || (cur.isStemBlock && children.length >= 1)) {
+                packQuestionsIntoStem(cur, children);
+
+                // Re-classify packed Stem using FULL combined context (Stem passage + all follow-up subquestions!)
+                const chapEng = window.JEELocalVisionEngine || window.JEELocalChapterEngine;
+                const combinedFullText = cleanQuestionTextOnly(
+                    `${cur.ocrText || ''} ${children.map(c => c.ocrText || '').join(' ')}`
+                );
+                if (chapEng && typeof chapEng.classifyQuestion === 'function' && combinedFullText.length >= 20) {
+                    const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(cur.subject) ? cur.subject : null;
+                    const reClass = chapEng.classifyQuestion(combinedFullText, {
+                        paperName: cur.paperName || opts.paperName || '',
+                        subjectOverride: cur._subjectOverride || validSubj,
+                        hardLockSubject: Boolean(opts.defaultSubject && opts.defaultSubject !== 'AUTO'),
+                        defaultSubject: opts.defaultSubject || 'AUTO',
+                        documentPrior: cur._reviewMeta?.subjectPrior || null,
+                        allowedChapters: cur._reviewMeta?.allowedChapters || opts.allowedChapters || null
+                    });
+                    if (reClass && reClass.chapter) {
+                        cur.subject = reClass.subject;
+                        cur.chapter = reClass.chapter;
+                        if (cur._reviewMeta) {
+                            cur._reviewMeta.confidence = Math.max(cur._reviewMeta.confidence || 0, reClass.confidence || 0.78);
+                            cur._reviewMeta.needsReview = cur._reviewMeta.confidence < 0.75;
+                            cur._reviewMeta.chapterReasoning = reClass.reasoning || cur._reviewMeta.chapterReasoning;
+                        }
+                    }
+                }
+
+                const subNums = cur.subQuestions.map(sq => `Q.${sq.questionNumber}`).join(', ');
+                if (cur._reviewMeta) {
+                    cur._reviewMeta.borderNote = `Auto-packed Question Stem + ${cur.subQuestions.length} Subquestions (${subNums})`;
+                }
+                out.push(cur);
+                packedCount++;
+                i = j;
+                continue;
+            }
+        }
+        out.push(cur);
+        i++;
+    }
+    return { list: out, packedCount };
+}
 
 // ===========================================================================
 // v8.0 CORE #4: LOCAL INDEXEDDB CACHE (INSTANT STARTUP & OFFLINE RESILIENCE)
@@ -1013,6 +1275,11 @@ const state = {
     lastKnownCloudUpdatedAt: localStorage.getItem('jee_cloud_updated_at') || '',
     pendingConflictContext: null,
     popupFitHeight: false,
+    popupSubIdx: 0,
+    popupStemCollapsed: false,
+    padSubIdx: 0,
+    quickEditSubIdx: null,
+    clearPendingReviewOnNextPush: false,
     quickEditQId: null,
     akPaper: '',
     akScope: 'WHOLE',
@@ -1998,14 +2265,18 @@ function ensureTimerTicking() {
     clearInterval(state.timerInterval);
     state.timerInterval = setInterval(() => {
         if (state.timerPaused) return;
+        const isPad = Boolean(state.activePadId);
         const activeId = state.activePadId || state.activePopupId;
         if (!activeId) return;
         const q = state.questions.find(i => i.id === Number(activeId));
         if (!q) return;
+        const subIdx = isPad ? state.padSubIdx : state.popupSubIdx;
+        const target = getActiveSubOrParent(q, subIdx);
         if (state.blindModeActive) {
-            q.reattemptTime = (Number(q.reattemptTime) || 0) + 1;
+            target.reattemptTime = (Number(target.reattemptTime) || 0) + 1;
         } else {
-            q.timeSpent = (Number(q.timeSpent) || 0) + 1;
+            target.timeSpent = (Number(target.timeSpent) || 0) + 1;
+            if (target !== q) syncStemAggregateStatus(q);
         }
         updateTimerUI();
     }, 1000);
@@ -2018,9 +2289,11 @@ function stopQuestionTimer() {
 }
 
 function updateTimerUI() {
+    const isPad = Boolean(state.activePadId);
     const activeId = state.activePadId || state.activePopupId;
     const q = state.questions.find(i => i.id === Number(activeId));
-    const rawSec = state.blindModeActive ? (q?.reattemptTime || 0) : (q?.timeSpent || 0);
+    const target = q ? getActiveSubOrParent(q, isPad ? state.padSubIdx : state.popupSubIdx) : null;
+    const rawSec = state.blindModeActive ? (target?.reattemptTime || 0) : (target?.timeSpent || 0);
     const formatted = (state.blindModeActive ? 'R ' : '') + formatTimeSeconds(rawSec);
 
     const padTxt = document.getElementById('padTimerText');
@@ -3445,6 +3718,10 @@ function sortAndRefreshQuestions(skipRender = false) {
         if (q.mistakeNote === undefined) q.mistakeNote = '';
         if (q.section === undefined) q.section = '';
         if (!Array.isArray(q.eliminatedOptions)) q.eliminatedOptions = [];
+        if (Array.isArray(q.subQuestions) && q.subQuestions.length > 0) {
+            q.subQuestions = normalizeSubQuestions(q.subQuestions);
+            syncStemAggregateStatus(q);
+        }
         ensureQuestionAspectRatio(q);
 
         const pKey = q.paperName || 'Default Paper';
@@ -3673,6 +3950,9 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
             Object.keys(existingGist.files || {}).forEach(oldFile => {
                 if (oldFile.startsWith('jee_vault_paper_') && !filesPayload[oldFile]) filesPayload[oldFile] = null;
             });
+            if (state.clearPendingReviewOnNextPush && existingGist.files?.['jee_vault_pending_review.json']) {
+                filesPayload['jee_vault_pending_review.json'] = null;
+            }
         }
 
         const chapEng = window.JEELocalChapterEngine || window.JEELocalVisionEngine;
@@ -3705,6 +3985,7 @@ async function pushToCloudGist(manualNotify = false, allowEmptyPush = false, for
             localStorage.setItem('jee_cloud_updated_at', pushedManifest.updatedAt);
         }
         state.hasUnsyncedLocalChanges = false;
+        state.clearPendingReviewOnNextPush = false;
         scheduleLocalCacheSave(true);
         localStorage.setItem('jee_cloud_last_sync', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         updateCloudStatusUI('idle');
@@ -3763,9 +4044,25 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
             } catch (_) {}
         }
 
-        // If booted instantly from IndexedDB and Cloud data timestamp matches (or was pushed by this device), skip redundant full re-render!
+        // Parse any pending BASE Portal review questions pushed from Kiwi extension!
+        let cloudPendingReviewItems = [];
+        const pendingFileObj = gistData.files?.['jee_vault_pending_review.json'];
+        if (pendingFileObj) {
+            try {
+                let rawPend = pendingFileObj.content || '';
+                if (pendingFileObj.truncated && pendingFileObj.raw_url) {
+                    rawPend = await (await fetch(pendingFileObj.raw_url, { cache: 'no-store' })).text();
+                }
+                const parsedPend = rawPend ? JSON.parse(rawPend) : [];
+                if (Array.isArray(parsedPend) && parsedPend.length > 0) {
+                    cloudPendingReviewItems = parsedPend;
+                }
+            } catch (_) {}
+        }
+
+        // If booted instantly from IndexedDB and Cloud data timestamp matches (and no pending review items), skip redundant full re-render!
         const remotePullTs = parsedManifest?.dataUpdatedAt || parsedManifest?.updatedAt || '';
-        if (opts?.silentBackground && remotePullTs && state.lastKnownCloudUpdatedAt &&
+        if (opts?.silentBackground && cloudPendingReviewItems.length === 0 && remotePullTs && state.lastKnownCloudUpdatedAt &&
             (remotePullTs === state.lastKnownCloudUpdatedAt || parsedManifest?.updatedBy === getVaultClientId()) && state.questions.length > 0) {
             if (remotePullTs !== state.lastKnownCloudUpdatedAt) {
                 state.lastKnownCloudUpdatedAt = remotePullTs;
@@ -3805,7 +4102,8 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
                 reattemptTime: Number(r.reattemptTime) || 0,
                 noteTag: r.noteTag || '',
                 mistakeNote: sanitizeMistakeNoteNoKey(r.mistakeNote || ''),
-                eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
+                eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : [],
+                subQuestions: Array.isArray(r.subQuestions) && r.subQuestions.length > 0 ? normalizeSubQuestions(r.subQuestions) : []
             };
         });                
         const finalPullTs = parsedManifest?.dataUpdatedAt || parsedManifest?.updatedAt || '';
@@ -3823,6 +4121,24 @@ async function pullFromCloudGist(manualNotify = false, opts = {}) {
             toast(`Pulled ${state.questions.length} questions${memNote} from GitHub Cloud!`, 'success');
         }
         if ((anyMissingUid || memSyncRes?.localHadNewer) && token) scheduleCloudAutoSync(true);
+        if (cloudPendingReviewItems.length > 0) {
+            setTimeout(async () => {
+                try {
+                    const revRes = await ingestExternalQuestionBatch(cloudPendingReviewItems, {
+                        sourceLabel: 'BASE Portal Review',
+                        fromExtensionBridge: true
+                    });
+                    state.clearPendingReviewOnNextPush = true;
+                    if (token) {
+                        await pushToCloudGist(false, false, true);
+                    } else if (revRes.cancelled) {
+                        toast('Review dismissed locally.', 'info');
+                    }
+                } catch (e) {
+                    console.warn('Cloud pending review error:', e);
+                }
+            }, 360);
+        }
         checkAndOpenQuestionFromUrlHash();
         runBackgroundLocalOcrForExistingQuestions(false);
     } catch (err) {
@@ -3855,6 +4171,191 @@ function exportBackupJson() {
     toast(`Exported ${state.questions.length} questions to JSON backup!`, 'success');
 }
 
+async function ingestExternalQuestionBatch(records, opts = {}) {
+    if (!Array.isArray(records) || records.length === 0) {
+        return { added: 0, updated: 0, reviewed: 0, cancelled: false };
+    }
+    const sourceLabel = opts.sourceLabel || 'Import';
+    const isDirectPortalSync = Boolean(opts.fromExtensionBridge);
+
+    const preparedBatch = records.map(r => ({
+        ...r,
+        id: generateUniqueId(),
+        uid: r.uid || generateQuestionUid(),
+        hint: r.hint || '',
+        answerKey: r.answerKey || '',
+        whiteboardData: r.whiteboardData || null,
+        timeSpent: Number(r.timeSpent) || 0,
+        reattemptTime: Number(r.reattemptTime) || 0,
+        noteTag: r.noteTag || '',
+        mistakeNote: sanitizeMistakeNoteNoKey(r.mistakeNote || ''),
+        eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
+    }));
+
+    // Smart chapter handling:
+    // - If portal already supplied an EXACT canonical chapter -> skip detection completely!
+    // - Only classify & flag for review if "Cumulative", blank, unmapped, or missing image!
+    const chapEngine = window.JEELocalVisionEngine || window.JEELocalChapterEngine;
+    const CUMULATIVE_RX = /^(?:cumulative|general|mixed|misc|other|-|—|n\/a|)$/i;
+    let autoClassifiedCount = 0;
+    const needsReviewList = [];
+
+    const findCanonicalChapterMatch = (subj, chapName) => {
+        const list = JEE_CHAPTERS[subj] || [];
+        const low = String(chapName || '').trim().toLowerCase();
+        return list.find(c => c.toLowerCase() === low) || null;
+    };
+
+    for (const q of preparedBatch) {
+        const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(q.subject) ? q.subject : null;
+        const rawChap = String(q.chapter || '').trim();
+        const certainty = String(q.chapterCertainty || '').toUpperCase();
+        const hasBadImage = !q.imageDataUrl || String(q.imageDataUrl).length < 150;
+
+        // 1. Exact portal chapter (or already matches canonical Vault chapter) -> accept directly, zero detection!
+        if (!hasBadImage && validSubj && certainty === 'EXACT' && !CUMULATIVE_RX.test(rawChap)) {
+            continue;
+        }
+        const directCanon = validSubj ? findCanonicalChapterMatch(validSubj, rawChap) : null;
+        if (!hasBadImage && validSubj && directCanon && certainty !== 'CUMULATIVE' && certainty !== 'UNMAPPED') {
+            q.chapter = directCanon;
+            continue;
+        }
+
+        // 2. Otherwise (Cumulative, blank, unmapped portal chapter, or bad image) -> classify locally & check confidence
+        const isCumulativeOrEmpty = CUMULATIVE_RX.test(rawChap) || certainty === 'CUMULATIVE';
+        const isUnmappedPortalChap = !isCumulativeOrEmpty && (certainty === 'UNMAPPED' || (validSubj && !directCanon));
+
+        if (!isCumulativeOrEmpty && !isUnmappedPortalChap && !hasBadImage) continue;
+
+        let textForClass = cleanQuestionTextOnly(`${q.rawBaseChapter || ''} ${q.ocrText || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`);
+        if (textForClass.length < 24 && !hasBadImage) {
+            const tess = await recognizeImageTextWithTesseract(q.imageDataUrl);
+            if (tess) {
+                textForClass = cleanQuestionTextOnly(`${textForClass} ${tess}`);
+                q.ocrText = textForClass;
+            }
+        }
+
+        let predicted = null;
+        if (chapEngine && typeof chapEngine.classifyQuestion === 'function') {
+            predicted = chapEngine.classifyQuestion(textForClass, {
+                paperName: q.paperName || '',
+                subjectOverride: validSubj,
+                hardLockSubject: Boolean(validSubj),
+                defaultSubject: validSubj || 'AUTO'
+            });
+        }
+        if (!predicted || !predicted.chapter) {
+            const fb = inferSubjectAndChapterFromText(`${q.paperName || ''} ${textForClass}`, validSubj || 'AUTO');
+            predicted = { subject: fb.subject, chapter: fb.chapter, confidence: 0.45, reasoning: 'Keyword fallback match' };
+        }
+
+        const conf = typeof predicted.confidence === 'number' ? predicted.confidence : 0.55;
+        q.subject = validSubj || predicted.subject;
+        q.chapter = predicted.chapter;
+        autoClassifiedCount++;
+
+        if (conf < 0.78 || isUnmappedPortalChap || hasBadImage) {
+            const reasonPrefix = hasBadImage
+                ? 'Question image looks incomplete — verify or skip'
+                : (isUnmappedPortalChap
+                    ? `Portal chapter "${q.rawBaseChapter || rawChap}" didn't directly match Vault list`
+                    : 'Portal marked chapter as "Cumulative"');
+            q._reviewMeta = {
+                confidence: hasBadImage ? 0.2 : conf,
+                needsReview: true,
+                aiBorderVerified: false,
+                borderNote: `${sourceLabel}: ${reasonPrefix}`,
+                chapterReasoning: predicted.reasoning || `Local best match (${Math.round(conf * 100)}% confidence) — confirm or pick the right chapter`
+            };
+            needsReviewList.push(q);
+        }
+    }
+
+    // 3. Open Review Studio first thing if any question has confusion / low confidence
+    const skippedIds = new Set();
+    let reviewedCount = 0;
+    if (needsReviewList.length > 0) {
+        if (!isDirectPortalSync) window.app.closeSettingsModal();
+        const exactCount = preparedBatch.length - needsReviewList.length;
+        const bannerText = exactCount > 0
+            ? `${sourceLabel}: Review ${needsReviewList.length} uncertain/Cumulative question${needsReviewList.length === 1 ? '' : 's'} (${exactCount} exact-chapter question${exactCount === 1 ? '' : 's'} ready to save automatically).`
+            : `${sourceLabel}: Confirm chapter for ${needsReviewList.length} uncertain/Cumulative question${needsReviewList.length === 1 ? '' : 's'} (edits train local memory).`;
+
+        const reviewRes = await openBatchReviewModal(needsReviewList, new Map(), { customBannerText: bannerText });
+        if (reviewRes.action === 'CANCEL') {
+            toast(`${sourceLabel} discarded.`, 'info');
+            return { added: 0, updated: 0, reviewed: 0, cancelled: true };
+        }
+        reviewedCount = reviewRes.questions.length;
+        const keptMap = new Map(reviewRes.questions.map(rq => [rq.id, rq]));
+        for (const nr of needsReviewList) {
+            const updated = keptMap.get(nr.id);
+            if (!updated) {
+                skippedIds.add(nr.id);
+            } else {
+                nr.subject = updated.subject;
+                nr.chapter = updated.chapter;
+                nr.questionNumber = updated.questionNumber;
+                nr.imageDataUrl = updated.imageDataUrl;
+                nr.aspectRatio = updated.aspectRatio;
+            }
+        }
+    }
+
+    const finalBatch = preparedBatch
+        .filter(q => !skippedIds.has(q.id))
+        .map(q => {
+            const {
+                _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta,
+                _skipInReview, _origChapter, _origSubject, rawBaseChapter, chapterCertainty,
+                ...cleanQ
+            } = q;
+            return cleanQ;
+        });
+
+    let addedCount = 0;
+    let updatedCount = 0;
+    for (const incoming of finalBatch) {
+        const existingIdx = String(incoming.uid || '').startsWith('base_')
+            ? state.questions.findIndex(ex => ex.uid === incoming.uid)
+            : -1;
+        if (existingIdx !== -1) {
+            const prev = state.questions[existingIdx];
+            state.questions[existingIdx] = {
+                ...prev,
+                ...incoming,
+                id: prev.id,
+                solved: prev.solved || incoming.solved,
+                starred: prev.starred || incoming.starred,
+                hint: prev.hint || incoming.hint,
+                whiteboardData: prev.whiteboardData || incoming.whiteboardData,
+                timeSpent: Math.max(Number(prev.timeSpent) || 0, Number(incoming.timeSpent) || 0)
+            };
+            updatedCount++;
+        } else {
+            state.questions.push(incoming);
+            addedCount++;
+        }
+    }
+
+    if (addedCount > 0 || updatedCount > 0) {
+        scheduleCloudAutoSync();
+        const cumNote = autoClassifiedCount > 0 ? ` • Auto-mapped ${autoClassifiedCount}` : '';
+        if (updatedCount > 0 && addedCount === 0) {
+            toast(`⚡ ${sourceLabel}: Updated ${updatedCount} existing question${updatedCount === 1 ? '' : 's'}${cumNote} & syncing to Cloud!`, 'success');
+        } else if (updatedCount > 0) {
+            toast(`⚡ ${sourceLabel}: Added ${addedCount} & updated ${updatedCount}${cumNote}!`, 'success');
+        } else {
+            toast(`⚡ ${sourceLabel}: Added ${addedCount} question${addedCount === 1 ? '' : 's'}${cumNote} & syncing to Cloud!`, 'success');
+        }
+        runBackgroundLocalOcrForExistingQuestions(false);
+    }
+
+    return { added: addedCount, updated: updatedCount, reviewed: reviewedCount, cancelled: false };
+}
+
 async function importBackupJson(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -3866,145 +4367,76 @@ async function importBackupJson(event) {
         const records = Array.isArray(parsed) ? parsed : (parsed.questions || []);
         if (!records.length) return toast('Invalid or empty backup JSON file', 'warn');
 
-        const preparedBatch = records.map(r => ({
-            ...r,
-            id: generateUniqueId(),
-            uid: r.uid || generateQuestionUid(),
-            hint: r.hint || '',
-            answerKey: r.answerKey || '',
-            whiteboardData: r.whiteboardData || null,
-            timeSpent: Number(r.timeSpent) || 0,
-            reattemptTime: Number(r.reattemptTime) || 0,
-            noteTag: r.noteTag || '',
-            mistakeNote: sanitizeMistakeNoteNoKey(r.mistakeNote || ''),
-            eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
-        }));
-
-        // v8.6: Auto-classify any "Cumulative" (or unmapped) chapters using the Local JEE Chapter Engine
-        const chapEngine = window.JEELocalVisionEngine || window.JEELocalChapterEngine;
-        const CUMULATIVE_RX = /^(?:cumulative|general|mixed|misc|other|)$/i;
-        let autoClassifiedCount = 0;
-        const lowConfCumulative = [];
-
-        for (const q of preparedBatch) {
-            const rawChap = String(q.chapter || '').trim();
-            if (!CUMULATIVE_RX.test(rawChap)) continue;
-
-            let textForClass = cleanQuestionTextOnly(`${q.ocrText || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`);
-            if (textForClass.length < 24 && q.imageDataUrl) {
-                const tess = await recognizeImageTextWithTesseract(q.imageDataUrl);
-                if (tess) {
-                    textForClass = cleanQuestionTextOnly(`${textForClass} ${tess}`);
-                    q.ocrText = textForClass;
-                }
-            }
-
-            const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(q.subject) ? q.subject : null;
-            let predicted = null;
-            if (chapEngine && typeof chapEngine.classifyQuestion === 'function') {
-                predicted = chapEngine.classifyQuestion(textForClass, {
-                    paperName: q.paperName || '',
-                    subjectOverride: validSubj,
-                    hardLockSubject: Boolean(validSubj),
-                    defaultSubject: validSubj || 'AUTO'
-                });
-            }
-            if (!predicted || !predicted.chapter) {
-                const fb = inferSubjectAndChapterFromText(`${q.paperName || ''} ${textForClass}`, validSubj || 'AUTO');
-                predicted = { subject: fb.subject, chapter: fb.chapter, confidence: 0.45, reasoning: 'Keyword fallback match' };
-            }
-
-            const conf = typeof predicted.confidence === 'number' ? predicted.confidence : 0.55;
-            q.subject = validSubj || predicted.subject;
-            q.chapter = predicted.chapter;
-            autoClassifiedCount++;
-
-            if (conf < 0.78) {
-                q._reviewMeta = {
-                    confidence: conf,
-                    needsReview: true,
-                    aiBorderVerified: false,
-                    borderNote: 'Imported from BASE Portal (originally marked "Cumulative")',
-                    chapterReasoning: predicted.reasoning || `Local best match (${Math.round(conf * 100)}% confidence) — confirm or pick the right chapter`
-                };
-                lowConfCumulative.push(q);
-            }
-        }
-
-        // If any Cumulative questions have low confidence (< 78%), open Review Studio for confirmation
-        const skippedIds = new Set();
-        if (lowConfCumulative.length > 0) {
-            window.app.closeSettingsModal();
-            const reviewRes = await openBatchReviewModal(lowConfCumulative, new Map(), {
-                customBannerText: `Confirm chapter for ${lowConfCumulative.length} "Cumulative" question${lowConfCumulative.length === 1 ? '' : 's'} with low local confidence (edits train local memory).`
-            });
-            if (reviewRes.action === 'CANCEL') {
-                toast('Import cancelled.', 'info');
-                return;
-            }
-            const keptMap = new Map(reviewRes.questions.map(rq => [rq.id, rq]));
-            for (const lc of lowConfCumulative) {
-                const updated = keptMap.get(lc.id);
-                if (!updated) {
-                    skippedIds.add(lc.id);
-                } else {
-                    lc.subject = updated.subject;
-                    lc.chapter = updated.chapter;
-                    lc.questionNumber = updated.questionNumber;
-                    lc.imageDataUrl = updated.imageDataUrl;
-                    lc.aspectRatio = updated.aspectRatio;
-                }
-            }
-        }
-
-        const finalBatch = preparedBatch
-            .filter(q => !skippedIds.has(q.id))
-            .map(q => {
-                const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, rawBaseChapter, ...cleanQ } = q;
-                return cleanQ;
-            });
-
-        // Smart in-place update for re-imported BASE Portal questions (avoids duplicates & repairs blank cards!)
-        let addedCount = 0;
-        let updatedCount = 0;
-        for (const incoming of finalBatch) {
-            const existingIdx = String(incoming.uid || '').startsWith('base_')
-                ? state.questions.findIndex(ex => ex.uid === incoming.uid)
-                : -1;
-            if (existingIdx !== -1) {
-                const prev = state.questions[existingIdx];
-                state.questions[existingIdx] = {
-                    ...prev,
-                    ...incoming,
-                    id: prev.id,
-                    solved: prev.solved || incoming.solved,
-                    starred: prev.starred || incoming.starred,
-                    hint: prev.hint || incoming.hint,
-                    whiteboardData: prev.whiteboardData || incoming.whiteboardData,
-                    timeSpent: Math.max(Number(prev.timeSpent) || 0, Number(incoming.timeSpent) || 0)
-                };
-                updatedCount++;
-            } else {
-                state.questions.push(incoming);
-                addedCount++;
-            }
-        }
-
-        scheduleCloudAutoSync();
-        const cumNote = autoClassifiedCount > 0 ? ` • Auto-mapped ${autoClassifiedCount} Cumulative` : '';
-        if (updatedCount > 0 && addedCount === 0) {
-            toast(`Updated ${updatedCount} existing questions${cumNote} & syncing to Cloud!`, 'success');
-        } else if (updatedCount > 0) {
-            toast(`Added ${addedCount} & updated ${updatedCount} questions${cumNote}!`, 'success');
-        } else {
-            toast(`Imported ${addedCount} questions${cumNote} & syncing to Cloud!`, 'success');
-        }
-        runBackgroundLocalOcrForExistingQuestions(false);
+        await ingestExternalQuestionBatch(records, { sourceLabel: 'JSON Import', fromExtensionBridge: false });
     } catch (err) {
         toast('Failed to import JSON: ' + err.message, 'warn');
     } finally {
         event.target.value = '';
     }
+}
+
+// ===========================================================================
+// v8.8: DIRECT BASE PORTAL EXTENSION BRIDGE (AUTO-INGEST + STARTUP REVIEW)
+// ===========================================================================
+let extBridgeQueueBusy = false;
+let extBridgeBootReady = false;
+
+function notifyExtensionVaultReady() {
+    extBridgeBootReady = true;
+    try {
+        window.postMessage({ source: 'JEE_VAULT_APP', type: 'VAULT_READY' }, window.location.origin);
+    } catch (_) {}
+}
+
+function initExtensionVaultBridge() {
+    if (window.__JEE_VAULT_APP_BRIDGE_BOUND__) return;
+    window.__JEE_VAULT_APP_BRIDGE_BOUND__ = true;
+
+    window.addEventListener('message', async (ev) => {
+        if (ev.source !== window || ev.origin !== window.location.origin) return;
+        const msg = ev.data;
+        if (!msg || msg.source !== 'JEE_VAULT_EXT') return;
+
+        if (msg.type === 'EXT_BRIDGE_READY') {
+            if (extBridgeBootReady) notifyExtensionVaultReady();
+            return;
+        }
+
+        if (msg.type === 'DELIVER_BATCHES' && Array.isArray(msg.batches) && msg.batches.length > 0) {
+            if (extBridgeQueueBusy) return;
+            extBridgeQueueBusy = true;
+            const batchIds = Array.isArray(msg.batchIds) ? msg.batchIds : msg.batches.map(b => b.batchId).filter(Boolean);
+            const allQuestions = msg.batches.flatMap(b => (Array.isArray(b.questions) ? b.questions : []));
+
+            try {
+                const res = await ingestExternalQuestionBatch(allQuestions, {
+                    sourceLabel: 'BASE Portal Sync',
+                    fromExtensionBridge: true
+                });
+                window.postMessage({
+                    source: 'JEE_VAULT_APP',
+                    type: 'BATCH_IMPORT_ACK',
+                    batchIds,
+                    clearQueue: true,
+                    added: res.added,
+                    updated: res.updated,
+                    reviewed: res.reviewed,
+                    discarded: res.cancelled
+                }, window.location.origin);
+            } catch (err) {
+                console.warn('Extension bridge ingest failed:', err);
+                toast(`BASE Portal Sync error: ${err.message}`, 'warn');
+                window.postMessage({
+                    source: 'JEE_VAULT_APP',
+                    type: 'BATCH_IMPORT_ACK',
+                    batchIds,
+                    clearQueue: false
+                }, window.location.origin);
+            } finally {
+                extBridgeQueueBusy = false;
+            }
+        }
+    });
 }
 
 async function stitchCanvasesVertically(topDataUrl, botDataUrl) {
@@ -4770,8 +5202,11 @@ async function startPdfExtraction() {
                     ymin: Math.max(0, Math.min(990, Number(pb.ymin) || 0)),
                     ymax: Math.max(20, Math.min(1000, Number(pb.ymax) || 1000))
                 }));
-                const previewQNum = String(b.questionNumber || '').replace(/[^0-9a-zA-Z]/g, '') || `${extractedCount + 1}`;
-                const displayQTag = previewQNum.toUpperCase() === 'CONT' ? 'CONT' : `Q.${previewQNum}`;
+                const isStemBlk = Boolean(b.isStemBlock);
+                const previewQNum = String(b.questionNumber || '').replace(/[^0-9a-zA-Z\-–]/g, '') || `${extractedCount + 1}`;
+                const displayQTag = isStemBlk
+                    ? (b.stemFromQ && b.stemToQ ? `STEM ${b.stemFromQ}–${b.stemToQ}` : 'STEM')
+                    : (previewQNum.toUpperCase() === 'CONT' ? 'CONT' : `Q.${previewQNum}`);
 
                 // LIVE STEP 1: Smooth Border Detection & Tight Whitespace Snap
                 const coarseBox = {
@@ -4915,16 +5350,16 @@ async function startPdfExtraction() {
                 const startsWithNewNum = /^\s*(?:Q(?:uestion)?\.?\s*|Prob(?:lem)?\.?\s*)?\d{1,3}\s*[\.\)\:\-\[]/i.test(leadText) && !isExplicitCont && !isEngineStitch;
                 const looksLikeOptionOrCont = /^\s*(?:\([A-Da-d1-4]\)|[A-D]\)|where\b|hence\b|find\b|then\b)/i.test(leadText);
 
-                let isStitch = prevQuestion && (
+                let isStitch = prevQuestion && !isStemBlk && (
                     b.manualStitchWithPrev === true ||
                     isEngineStitch ||
                     (i === 0 && prevQuestion.page === pageNum - 1 && !startsWithNewNum &&
-                        (isExplicitCont || prevQuestion.continuesToNextPage === true || looksLikeOptionOrCont))
+                        (isExplicitCont || prevQuestion.continuesToNextPage === true || looksLikeOptionOrCont || prevQuestion.isStemBlock === true))
                 );
 
                 // Optional Native Local AI visual stitch verification for ambiguous top-of-page slices
                 let aiStitchNote = '';
-                if (prevQuestion && i === 0 && !usedManualThisPage && localAiBordersReady && aiBorders &&
+                if (prevQuestion && !isStemBlk && i === 0 && !usedManualThisPage && localAiBordersReady && aiBorders &&
                     prevQuestion.page === pageNum - 1 && (!startsWithNewNum || isStitch)) {
                     try {
                         const stVerdict = await aiBorders.verifyCrossPageStitch(
@@ -4993,7 +5428,14 @@ async function startPdfExtraction() {
                 const qObj = {
                     id: generateUniqueId(),
                     uid: generateQuestionUid(),
-                    questionNumber: rawQNum.toUpperCase() === 'CONT' ? cleanNum : rawQNum,
+                    questionNumber: isStemBlk
+                        ? (b.stemFromQ && b.stemToQ ? `${b.stemFromQ}–${b.stemToQ}` : 'STEM')
+                        : (rawQNum.toUpperCase() === 'CONT' ? cleanNum : rawQNum),
+                    isStemBlock: isStemBlk,
+                    stemFromQ: b.stemFromQ || null,
+                    stemToQ: b.stemToQ || null,
+                    stemExpectedCount: Number(b.stemExpectedCount) || 0,
+                    stemTitle: b.stemTitle || '',
                     section: (() => {
                         const secMatch = `${blockHeaderStr} ${leadHeaderCheck}`.match(/\b(SECTION\s*[-–:]?\s*[IVX0-9]+(?:\s*\([ivx0-9a-z]+\))?)/i);
                         if (secMatch) runningPaperSection = secMatch[1].replace(/\s+/g, ' ').toUpperCase();
@@ -5074,7 +5516,9 @@ async function startPdfExtraction() {
                 const parsedAk = parseAnswerKeyTextStructured(detectedAnswerKeyPagesText.join('\n'));
                 if (parsedAk.length > 0) {
                     let appliedAkCount = 0;
-                    const orderedBatch = [...batchQuestions].sort((a, b) => (a.paperOrder || 0) - (b.paperOrder || 0));
+                    const orderedBatch = batchQuestions
+                        .filter(q => !q.isStemBlock)
+                        .sort((a, b) => (a.paperOrder || 0) - (b.paperOrder || 0));
                     orderedBatch.forEach((qItem, qIdx) => {
                         const entry = parsedAk[qIdx];
                         if (entry && entry.answer) {
@@ -5086,7 +5530,7 @@ async function startPdfExtraction() {
                         }
                     });
                     if (appliedAkCount > 0) {
-                        appendExtractLog(`🔑 Auto-mapped ${appliedAkCount}/${batchQuestions.length} Answer Keys offline from PDF!`, 'success');
+                        appendExtractLog(`🔑 Auto-mapped ${appliedAkCount}/${orderedBatch.length} Answer Keys offline from PDF!`, 'success');
                     }
                 }
             } catch (akErr) {
@@ -5095,11 +5539,19 @@ async function startPdfExtraction() {
         }
 
         // =============================================================
+        // v8.9 AUTO-PACK QUESTION STEMS & FOLLOW-UP SUBQUESTIONS
+        // =============================================================
+        const stemPackRes = autoPackQuestionStemsInBatch(batchQuestions, { paperName, defaultSubject: defaultSubj, allowedChapters: activeAllowedChapters });
+        let finalBatchToSave = stemPackRes.list;
+        if (stemPackRes.packedCount > 0) {
+            appendExtractLog(`📑 Auto-packed ${stemPackRes.packedCount} Question Stem group${stemPackRes.packedCount === 1 ? '' : 's'} with subquestions!`, 'success');
+        }
+
+        // =============================================================
         // POST-EXTRACTION REVIEW STUDIO (Optional)
         // =============================================================
-        let finalBatchToSave = batchQuestions;
-        if (reviewBeforeSaving && batchQuestions.length > 0) {
-            const reviewRes = await openBatchReviewModal(batchQuestions, pageCanvasMap, aiBatchSummary);
+        if (reviewBeforeSaving && finalBatchToSave.length > 0) {
+            const reviewRes = await openBatchReviewModal(finalBatchToSave, pageCanvasMap, aiBatchSummary);
             if (reviewRes.action === 'CANCEL') {
                 cancelPdfExtraction();
                 return;
@@ -5109,7 +5561,7 @@ async function startPdfExtraction() {
 
         // Strip transient helper fields before saving & syncing to Cloud Gist
         const cleanBatch = finalBatchToSave.map(q => {
-            const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, ...cleanQ } = q;
+            const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, isStemBlock, stemFromQ, stemToQ, stemExpectedCount, stemTitle, ...cleanQ } = q;
             return cleanQ;
         });
 
@@ -5155,8 +5607,11 @@ function getFiltered() {
         if (state.status === 'SOLVED' && !q.solved) return false;
         if (state.status === 'STARRED' && !q.starred) return false;
         if (queryTokens.length > 0) {
+            const subHay = isStemQuestion(q)
+                ? q.subQuestions.map(sq => `q.${sq.questionNumber} ${sq.questionNumber} ${sq.ocrText || ''} ${sq.hint || ''} ${sq.mistakeNote || ''}`).join(' ')
+                : '';
             const haystack = normalizeForSearch(
-                `q.${q.questionNumber} ${q.questionNumber} ${q.subject || ''} ${q.chapter || ''} ${q.paperName || ''} ${q.noteTag || ''} ${q.mistakeNote || ''} ${q.ocrText || ''} ${q.hint || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`
+                `q.${q.questionNumber} ${q.questionNumber} ${q.subject || ''} ${q.chapter || ''} ${q.paperName || ''} ${q.noteTag || ''} ${q.mistakeNote || ''} ${q.ocrText || ''} ${q.hint || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''} ${subHay}`
             );
             for (const token of queryTokens) if (!haystack.includes(token)) return false;
         }
@@ -5576,7 +6031,10 @@ function buildCardHtml(q) {
     const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
     const subjShape = q.subject === 'Physics' ? 'm3-clover-8' : (q.subject === 'Mathematics' ? 'm3-gem' : 'm3-cookie-12');
     const hasTime = (Number(q.timeSpent) || 0) > 0;
-    const hasRough = questionHasSavedWork(q);
+    const isStem = isStemQuestion(q);
+    const stemSubCount = isStem ? q.subQuestions.length : 0;
+    const stemSolvedCount = isStem ? q.subQuestions.filter(sq => sq.solved).length : 0;
+    const hasRough = questionHasSavedWork(q) || (isStem && q.subQuestions.some(sq => questionHasSavedWork(sq)));
     const hasHint = Boolean(q.hint && String(q.hint).trim().length > 2);
     const hasAiKey = Boolean(q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0);
     const hasNote = Boolean(q.mistakeNote && String(q.mistakeNote).trim().length > 0);
@@ -5610,6 +6068,7 @@ function buildCardHtml(q) {
                         </button>
                     </div>
 
+                    ${isStem ? `<span class="m3-card-stem-pill shrink-0" title="Packed Question Stem — open preview or whiteboard to select subquestions"><i class="ph-bold ph-stack text-[10px]"></i><span>Stem • ${stemSolvedCount}/${stemSubCount}</span></span>` : ''}
                     ${q.section ? `<span class="hidden sm:inline-flex px-2 py-0.5 rounded-full m3-surface-low text-[9px] font-mono font-bold m3-text-muted shrink-0">${escapeHtml(q.section)}</span>` : ''}
                     ${q.noteTag ? `<button type="button" onclick="event.stopPropagation(); window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${escapeHtml(q.noteTag)}</button>` : ''}
                     ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
@@ -5909,17 +6368,65 @@ function getLockedPadContextList(currentQId) {
         .filter(Boolean);
 }
 
-function buildPopupCardHtml(q, idx, total) {
+function buildPopupCardHtml(q, idx, total, isCurrSlide = false) {
     if (!q) return '';
     const hasPrev = idx > 0;
     const hasNext = idx < total - 1;
-    const rawSec = state.blindModeActive ? (q.reattemptTime || 0) : (q.timeSpent || 0);
+    const isStem = isStemQuestion(q);
+    const activeSubIdx = isStem ? (isCurrSlide ? state.popupSubIdx : 0) : -1;
+    const activeSub = isStem ? getActiveSubQuestion(q, activeSubIdx) : null;
+    const target = activeSub || q;
+
+    const rawSec = state.blindModeActive ? (target.reattemptTime || 0) : (target.timeSpent || 0);
     const timerText = (state.blindModeActive ? 'R ' : '') + formatTimeSeconds(rawSec);
     const timerIconClass = state.timerPaused
         ? 'popup-timer-icon ph-fill ph-play text-xs'
         : 'popup-timer-icon ph-fill ph-pause text-xs';
     const timerIconColor = state.timerPaused ? 'var(--md-sys-color-success)' : 'var(--md-sys-color-warning)';
-    const elimList = state.blindModeActive ? [] : (q.eliminatedOptions || []);
+    const elimList = state.blindModeActive ? [] : (target.eliminatedOptions || []);
+    const spoilerKey = getPopupSpoilerKey(q, activeSubIdx);
+
+    const subQButtonLabel = activeSub
+        ? `Q.${activeSub.questionNumber} (${activeSubIdx + 1}/${q.subQuestions.length})`
+        : `Stem Only (${q.subQuestions.length} Qs)`;
+
+    const stageContentHtml = !isStem || !activeSub
+        ? `<img src="${q.imageDataUrl}" draggable="false" alt="Q.${escapeHtml(q.questionNumber)}" class="popup-preview-img rounded-xl select-none">`
+        : `
+            <div class="popup-stem-stack">
+                <div class="popup-stem-section ${state.popupStemCollapsed ? 'is-collapsed' : ''}">
+                    <div class="popup-stem-section-hdr">
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="ph-bold ph-article text-xs"></i>
+                            <span>Question Stem Info</span>
+                        </span>
+                        <button type="button" onclick="event.stopPropagation(); window.app.togglePopupStemCollapse()" class="popup-stem-toggle-btn">
+                            ${state.popupStemCollapsed ? 'Show Stem' : 'Hide Stem'}
+                        </button>
+                    </div>
+                    ${!state.popupStemCollapsed ? `
+                        <div class="popup-stem-img-body p-2.5 sm:p-3">
+                            <img src="${q.imageDataUrl}" draggable="false" alt="Question Stem" class="popup-preview-img rounded-lg select-none">
+                        </div>
+                    ` : ''}
+                </div>
+
+                <div class="popup-subq-section">
+                    <div class="popup-subq-section-hdr">
+                        <span class="inline-flex items-center gap-1.5">
+                            <i class="ph-bold ph-stack text-xs"></i>
+                            <span>Subquestion ${activeSubIdx + 1} of ${q.subQuestions.length} • Q.${escapeHtml(activeSub.questionNumber)}</span>
+                        </span>
+                        <button type="button" onclick="event.stopPropagation(); window.app.openPopupSubQMenu(this)" class="popup-stem-toggle-btn">
+                            Switch Sub-Q ▾
+                        </button>
+                    </div>
+                    <div class="popup-stem-img-body p-2.5 sm:p-3">
+                        <img src="${activeSub.imageDataUrl}" draggable="false" alt="Subquestion Q.${escapeHtml(activeSub.questionNumber)}" class="popup-preview-img rounded-lg select-none">
+                    </div>
+                </div>
+            </div>
+        `;
 
     return `
     <div class="popup-carousel-card" onclick="event.stopPropagation()">
@@ -5929,12 +6436,19 @@ function buildPopupCardHtml(q, idx, total) {
                     <button type="button" ${!hasPrev ? 'disabled' : ''} onclick="window.app.navigatePopupQuestion(-1)" class="m3-icon-group-btn" title="Previous (Left Arrow / Swipe Right)">
                         <i class="ph-bold ph-caret-left"></i>
                     </button>
-                    <span class="px-2 text-[11px] font-extrabold flex items-center justify-center shrink-0" style="color: var(--md-primary);">Q.${q.questionNumber} (${idx + 1}/${total})</span>
+                    <span class="px-2 text-[11px] font-extrabold flex items-center justify-center shrink-0" style="color: var(--md-primary);">Q.${escapeHtml(q.questionNumber)} (${idx + 1}/${total})</span>
                     <button type="button" ${!hasNext ? 'disabled' : ''} onclick="window.app.navigatePopupQuestion(1)" class="m3-icon-group-btn" title="Next (Right Arrow / Swipe Left)">
                         <i class="ph-bold ph-caret-right"></i>
                     </button>
                 </div>
-                <span class="text-xs font-bold truncate hidden sm:inline">${q.subject} • ${q.chapter}</span>
+                ${isStem ? `
+                    <button type="button" onclick="window.app.openPopupSubQMenu(this)" class="m3-subq-trigger shrink-0" title="Select Stem Subquestion">
+                        <i class="ph-bold ph-stack text-xs shrink-0"></i>
+                        <span class="truncate max-w-[118px]">${escapeHtml(subQButtonLabel)}</span>
+                        <i class="ph-bold ph-caret-down text-[9px] opacity-80 shrink-0"></i>
+                    </button>
+                ` : ''}
+                <span class="text-xs font-bold truncate hidden sm:inline">${escapeHtml(q.subject)} • ${escapeHtml(q.chapter)}</span>
             </div>
 
             <div class="flex items-center gap-1 shrink-0 ml-auto">
@@ -5950,21 +6464,23 @@ function buildPopupCardHtml(q, idx, total) {
                 </button>
 
                 <div class="m3-icon-group m3-icon-group-wb shrink-0">
-                    <button type="button" onclick="window.app.togglePopupQuestionBool('starred', ${q.id})" class="m3-icon-group-btn ${q.starred ? 'active-state' : ''}" title="Star (B)">
-                        <i class="${q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
+                    <button type="button" onclick="window.app.togglePopupQuestionBool('starred', ${q.id})" class="m3-icon-group-btn ${target.starred ? 'active-state' : ''}" title="Star (B)">
+                        <i class="${target.starred ? 'ph-fill ph-star' : 'ph-bold ph-star'}"></i>
                     </button>
-                    <button type="button" onclick="window.app.togglePopupQuestionBool('solved', ${q.id})" class="m3-icon-group-btn ${q.solved ? 'active-state' : ''}" title="Solved (S)">
-                        <i class="${q.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'}"></i>
+                    <button type="button" onclick="window.app.togglePopupQuestionBool('solved', ${q.id})" class="m3-icon-group-btn ${target.solved ? 'active-state' : ''}" title="Solved (S)">
+                        <i class="${target.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle'}"></i>
                     </button>
-                    <button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="m3-icon-group-btn ${q.noteTag ? 'active-state' : ''}" title="Tag">
+                    <button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="m3-icon-group-btn ${target.noteTag ? 'active-state' : ''}" title="Tag">
                         <i class="ph-bold ph-tag"></i>
                     </button>
                 </div>
 
                 <div class="m3-icon-group m3-icon-group-wb shrink-0">
-                    <button type="button" onclick="window.app.closeImagePopup(); window.app.openSplitModal(${q.id});" class="m3-icon-group-btn" title="Split or Trim">
-                        <i class="ph-bold ph-scissors"></i>
-                    </button>
+                    ${!isStem ? `
+                        <button type="button" onclick="window.app.closeImagePopup(); window.app.openSplitModal(${q.id});" class="m3-icon-group-btn" title="Split or Trim">
+                            <i class="ph-bold ph-scissors"></i>
+                        </button>
+                    ` : ''}
                     <button type="button" onclick="window.app.openScratchpadFromPopup(${q.id})" class="m3-icon-group-btn gap-1 text-[11px] font-bold" title="Open Whiteboard (Horizontal Screen Only)">
                         <i class="ph-bold ph-pencil-line"></i>
                         <span class="hidden md:inline">Whiteboard</span>
@@ -5977,34 +6493,34 @@ function buildPopupCardHtml(q, idx, total) {
         </div>
 
         <div class="popup-preview-stage w-full flex-1 min-h-0 overflow-y-auto bg-white m3-paper-stage p-3 sm:p-5 select-none" data-preview-qid="${q.id}" style="touch-action: pan-y; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain;">
-            <img src="${q.imageDataUrl}" draggable="false" alt="Q.${escapeHtml(q.questionNumber)}" class="popup-preview-img rounded-xl select-none">
+            ${stageContentHtml}
         </div>
 
         <div class="m3-popup-spoiler-bar shrink-0">
-            <button type="button" onclick="window.app.openQuickEditQuestionModal(${q.id})" class="h-8 px-3 m3-btn-tonal text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0" title="Edit Q.#, Answer Key, Hint &amp; Note">
+            <button type="button" onclick="window.app.openQuickEditQuestionModal(${q.id}, ${isStem ? activeSubIdx : 'null'})" class="h-8 px-3 m3-btn-tonal text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0" title="Edit Q.#, Answer Key, Hint &amp; Note">
                 <i class="ph-bold ph-pencil-simple text-xs"></i>
-                <span>Edit</span>
+                <span>Edit${activeSub ? ` Q.${escapeHtml(activeSub.questionNumber)}` : ''}</span>
             </button>
-            ${q.hint && String(q.hint).trim().length > 2 ? `
-                <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'hint', this)" class="m3-spoiler-glass-pill is-hint ${state.popupRevealedHints.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur 1-line hint">
+            ${target.hint && String(target.hint).trim().length > 2 ? `
+                <button type="button" onclick="window.app.togglePopupSpoiler('${escapeHtml(spoilerKey)}', 'hint', this)" class="m3-spoiler-glass-pill is-hint ${state.popupRevealedHints.has(spoilerKey) ? 'is-revealed' : ''}" title="Tap to reveal or blur 1-line hint">
                     <span class="m3-spoiler-label">
                         <i class="ph-fill ph-lightbulb text-sm shrink-0" style="color: var(--md-sys-color-warning);"></i>
                         <span>Hint</span>
                     </span>
                     <span class="m3-spoiler-mask">
-                        <span class="m3-spoiler-glass-content font-medium">${renderMarkdownAndLatex(q.hint)}</span>
+                        <span class="m3-spoiler-glass-content font-medium">${renderMarkdownAndLatex(target.hint)}</span>
                         <span class="m3-spoiler-tap-hint">Tap to reveal</span>
                     </span>
                 </button>
             ` : ''}
-            ${q.answerKey && q.answerKey !== 'Not solved yet' ? `
-                <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'ans', this)" class="m3-spoiler-glass-pill is-ans ${state.popupRevealedAnswers.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur answer key">
+            ${target.answerKey && target.answerKey !== 'Not solved yet' ? `
+                <button type="button" onclick="window.app.togglePopupSpoiler('${escapeHtml(spoilerKey)}', 'ans', this)" class="m3-spoiler-glass-pill is-ans ${state.popupRevealedAnswers.has(spoilerKey) ? 'is-revealed' : ''}" title="Tap to reveal or blur answer key">
                     <span class="m3-spoiler-label">
                         <i class="ph-fill ph-key text-sm shrink-0" style="color: var(--md-sys-color-success);"></i>
                         <span>Answer</span>
                     </span>
                     <span class="m3-spoiler-mask">
-                        <span class="m3-spoiler-glass-content font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey)}</span>
+                        <span class="m3-spoiler-glass-content font-mono font-extrabold">${renderMarkdownAndLatex(target.answerKey)}</span>
                         <span class="m3-spoiler-tap-hint">Tap to reveal</span>
                     </span>
                 </button>
@@ -6014,14 +6530,14 @@ function buildPopupCardHtml(q, idx, total) {
                     <span>Generate Hint &amp; Answer</span>
                 </button>
             `}
-            ${sanitizeMistakeNoteNoKey(q.mistakeNote) ? `
-                <button type="button" onclick="window.app.togglePopupSpoiler(${q.id}, 'note', this)" class="m3-spoiler-glass-pill is-note ${state.popupRevealedNotes.has(q.id) ? 'is-revealed' : ''}" title="Tap to reveal or blur note">
+            ${sanitizeMistakeNoteNoKey(target.mistakeNote) ? `
+                <button type="button" onclick="window.app.togglePopupSpoiler('${escapeHtml(spoilerKey)}', 'note', this)" class="m3-spoiler-glass-pill is-note ${state.popupRevealedNotes.has(spoilerKey) ? 'is-revealed' : ''}" title="Tap to reveal or blur note">
                     <span class="m3-spoiler-label">
                         <i class="ph-fill ph-note-pencil text-sm shrink-0" style="color: var(--md-sys-color-primary);"></i>
                         <span>Note</span>
                     </span>
                     <span class="m3-spoiler-mask">
-                        <span class="m3-spoiler-glass-content font-semibold">${renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(q.mistakeNote))}</span>
+                        <span class="m3-spoiler-glass-content font-semibold">${renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(target.mistakeNote))}</span>
                         <span class="m3-spoiler-tap-hint">Tap to reveal</span>
                     </span>
                 </button>
@@ -6030,7 +6546,6 @@ function buildPopupCardHtml(q, idx, total) {
     </div>
     `;
 }
-
 function renderPopupCarouselSlots() {
     const q = state.questions.find(i => i.id === Number(state.activePopupId));
     if (!q) return;
@@ -6047,9 +6562,9 @@ function renderPopupCarouselSlots() {
     const slideNext = document.getElementById('popupSlideNext');
     const track = document.getElementById('popupCarouselTrack');
 
-    if (slidePrev) slidePrev.innerHTML = prevQ ? buildPopupCardHtml(prevQ, idx - 1, total) : '';
-    if (slideCurr) slideCurr.innerHTML = buildPopupCardHtml(q, idx, total);
-    if (slideNext) slideNext.innerHTML = nextQ ? buildPopupCardHtml(nextQ, idx + 1, total) : '';
+    if (slidePrev) slidePrev.innerHTML = prevQ ? buildPopupCardHtml(prevQ, idx - 1, total, false) : '';
+    if (slideCurr) slideCurr.innerHTML = buildPopupCardHtml(q, idx, total, true);
+    if (slideNext) slideNext.innerHTML = nextQ ? buildPopupCardHtml(nextQ, idx + 1, total, false) : '';
 
     if (track) {
         track.style.transition = 'none';
@@ -6074,7 +6589,17 @@ function isPopupQuestionTooTallToFit(card, stage, img) {
         ? Math.max(120, stage.clientHeight - padY)
         : Math.min(maxAvailH, stage.clientHeight - padY > 120 ? (stage.clientHeight - padY) : maxAvailH);
 
-    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+    const allImgs = Array.from(stage.querySelectorAll('.popup-preview-img'));
+    if (allImgs.length > 1) {
+        let totalFillH = 88;
+        for (const im of allImgs) {
+            if (im.naturalWidth > 0 && im.naturalHeight > 0) {
+                totalFillH += (availW - 24) * (im.naturalHeight / im.naturalWidth);
+            }
+        }
+        return totalFillH > effectiveAvailH + 8;
+    }
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
         const widthFillHeight = availW * (img.naturalHeight / img.naturalWidth);
         return widthFillHeight > effectiveAvailH + 8;
     }
@@ -6149,6 +6674,8 @@ function animatePopupCarouselToNeighbor(dir) {
 
     setTimeout(() => {
         state.activePopupId = targetQ.id;
+        state.popupSubIdx = isStemQuestion(targetQ) ? 0 : -1;
+        state.popupStemCollapsed = false;
         syncUrlHashWithActiveQuestion(targetQ);
         renderPopupCarouselSlots();
         state.isPopupAnimating = false;
@@ -6258,17 +6785,24 @@ function initPopupSwipeNavigation() {
     window.addEventListener('mouseup', onDragEnd);
 }
 
+function getActiveBoardKey() {
+    const q = state.questions.find(i => i.id === Number(state.activePadId));
+    if (!q) return state.activePadId || 'default';
+    const sq = getActiveSubQuestion(q, state.padSubIdx);
+    return sq ? `${q.id}::sub::${sq.id}` : String(q.id);
+}
+
 function getActiveBoardContainer() {
-    const id = state.activePadId || 'default';
-    if (!state.wbBoards[id]) {
-        state.wbBoards[id] = {
+    const key = getActiveBoardKey();
+    if (!state.wbBoards[key]) {
+        state.wbBoards[key] = {
             currentPage: 0,
             pages: [{ items: [], undoStack: [], redoStack: [], scale: 1.0, panX: 0, panY: 0 }],
             blindPage: { items: [], undoStack: [], redoStack: [], scale: 1.0, panX: 0, panY: 0 },
             initialized: false
         };
     }
-    return state.wbBoards[id];
+    return state.wbBoards[key];
 }
 
 function getActiveBoard() {
@@ -6343,13 +6877,14 @@ function serializeBoardItemsList(items) {
                 id: it.id,
                 type: 'IMAGE',
                 isOriginalQ: Boolean(it.isOriginalQ),
+                isOriginalSubQ: Boolean(it.isOriginalSubQ),
                 groupId: it.groupId || null,
                 x: Math.round(it.x * 10) / 10,
                 y: Math.round(it.y * 10) / 10,
                 w: Math.round(it.w * 10) / 10,
                 h: Math.round(it.h * 10) / 10,
                 rotation: Math.round((Number(it.rotation) || 0) * 10) / 10,
-                src: it.isOriginalQ ? null : it.src
+                src: (it.isOriginalQ || it.isOriginalSubQ) ? null : it.src
             };
         }
         return {
@@ -6373,6 +6908,7 @@ function syncActiveBoardToQuestionGist(immediate = false) {
     if (state.blindModeActive) return;
     const q = state.questions.find(i => i.id === Number(state.activePadId));
     if (!q || state.wbIsLoading) return;
+    const targetRec = getActiveSubOrParent(q, state.padSubIdx);
     const container = getActiveBoardContainer();
     const currPage = getActiveBoard();
     currPage.scale = state.wbScale;
@@ -6381,8 +6917,8 @@ function syncActiveBoardToQuestionGist(immediate = false) {
 
     const anyRoughAcrossPages = container.pages.length > 1 || container.pages.some(p => pageHasRoughWork(p.items));
     if (!anyRoughAcrossPages) {
-        if (q.whiteboardData !== null) {
-            q.whiteboardData = null;
+        if (targetRec.whiteboardData !== null) {
+            targetRec.whiteboardData = null;
             scheduleCloudAutoSync(true);
         }
         return;
@@ -6395,7 +6931,7 @@ function syncActiveBoardToQuestionGist(immediate = false) {
         items: serializeBoardItemsList(p.items)
     }));
 
-    q.whiteboardData = {
+    targetRec.whiteboardData = {
         v: 2,
         currentPage: container.currentPage || 0,
         scale: serializedPages[0].scale,
@@ -6439,23 +6975,25 @@ const loadImageElementAsync = (src) => new Promise((resolve) => {
     img.src = src;
 });
 
-async function hydrateSerializedItems(rawItems, q, baseQImg, defaultQItem, token, ensureBaseImage = false) {
+async function hydrateSerializedItems(rawItems, q, baseQImg, defaultQItem, token, ensureBaseImage = false, subQ = null, baseSubImg = null, defaultSubItem = null) {
     const hydrated = [];
     for (const rawIt of (rawItems || [])) {
         if (rawIt.type === 'IMAGE') {
-            const srcToLoad = rawIt.isOriginalQ ? q.imageDataUrl : (rawIt.src || q.imageDataUrl);
-            const loadedImg = rawIt.isOriginalQ ? baseQImg : await loadImageElementAsync(srcToLoad);
+            const isSubOrig = Boolean(rawIt.isOriginalSubQ && subQ && baseSubImg);
+            const srcToLoad = isSubOrig ? subQ.imageDataUrl : (rawIt.isOriginalQ ? q.imageDataUrl : (rawIt.src || q.imageDataUrl));
+            const loadedImg = isSubOrig ? baseSubImg : (rawIt.isOriginalQ ? baseQImg : await loadImageElementAsync(srcToLoad));
             if (token !== state.wbLoadToken) return null;
             if (loadedImg) {
                 hydrated.push({
                     id: rawIt.id || generateUniqueId(),
                     type: 'IMAGE',
                     isOriginalQ: Boolean(rawIt.isOriginalQ),
+                    isOriginalSubQ: isSubOrig,
                     groupId: rawIt.groupId || null,
                     x: Number(rawIt.x) ?? 36,
                     y: Number(rawIt.y) ?? 44,
-                    w: Number(rawIt.w) || (defaultQItem ? defaultQItem.w : 500),
-                    h: Number(rawIt.h) || (defaultQItem ? defaultQItem.h : 250),
+                    w: Number(rawIt.w) || (isSubOrig && defaultSubItem ? defaultSubItem.w : (defaultQItem ? defaultQItem.w : 500)),
+                    h: Number(rawIt.h) || (isSubOrig && defaultSubItem ? defaultSubItem.h : (defaultQItem ? defaultQItem.h : 250)),
                     rotation: Number(rawIt.rotation) || 0,
                     src: srcToLoad,
                     imgEl: loadedImg
@@ -6477,21 +7015,54 @@ async function hydrateSerializedItems(rawItems, q, baseQImg, defaultQItem, token
     if (ensureBaseImage && !hydrated.some(it => it.isOriginalQ) && defaultQItem) {
         hydrated.unshift({ ...defaultQItem, id: generateUniqueId() });
     }
+    if (ensureBaseImage && defaultSubItem && !hydrated.some(it => it.isOriginalSubQ)) {
+        hydrated.splice(1, 0, { ...defaultSubItem, id: generateUniqueId() });
+    }
     return hydrated;
 }
 
 async function loadQuestionBoardInBackground(q) {
     const token = ++state.wbLoadToken;
+    const activeSub = getActiveSubQuestion(q, state.padSubIdx);
+    const targetRec = activeSub || q;
     const container = getActiveBoardContainer();
 
     setWhiteboardLoadingLock(true);
 
-    const baseQImg = await loadImageElementAsync(q.imageDataUrl);
+    const [baseQImg, baseSubImg] = await Promise.all([
+        loadImageElementAsync(q.imageDataUrl),
+        activeSub ? loadImageElementAsync(activeSub.imageDataUrl) : Promise.resolve(null)
+    ]);
     if (token !== state.wbLoadToken) return;
 
     const defaultQItem = baseQImg ? createDefaultQuestionImageItem(q, baseQImg) : null;
+    let defaultSubItem = null;
+    if (activeSub && baseSubImg) {
+        const subW = defaultQItem ? defaultQItem.w : Math.min(680, Math.max(400, Math.round(window.innerWidth * 0.45)));
+        const subRatio = baseSubImg.height / (baseSubImg.width || 1);
+        const subH = Math.round(subW * subRatio);
+        defaultSubItem = {
+            id: generateUniqueId(),
+            type: 'IMAGE',
+            isOriginalQ: true,
+            isOriginalSubQ: true,
+            groupId: null,
+            x: defaultQItem ? defaultQItem.x : 36,
+            y: defaultQItem ? (defaultQItem.y + defaultQItem.h + 16) : 44,
+            w: subW,
+            h: subH,
+            rotation: 0,
+            src: activeSub.imageDataUrl,
+            imgEl: baseSubImg
+        };
+    }
+
+    const defaultBaseItems = [];
+    if (defaultQItem) defaultBaseItems.push(defaultQItem);
+    if (defaultSubItem) defaultBaseItems.push(defaultSubItem);
+
     container.blindPage = {
-        items: defaultQItem ? [{ ...defaultQItem, id: generateUniqueId() }] : [],
+        items: defaultBaseItems.map(it => ({ ...it, id: generateUniqueId() })),
         undoStack: [],
         redoStack: [],
         scale: 1.0,
@@ -6499,7 +7070,7 @@ async function loadQuestionBoardInBackground(q) {
         panY: 0
     };
 
-    const saved = q.whiteboardData;
+    const saved = targetRec.whiteboardData;
     const rawPages = saved?.pages && Array.isArray(saved.pages) && saved.pages.length > 0
         ? saved.pages
         : (saved && Array.isArray(saved.items) ? [{ scale: saved.scale, panX: saved.panX, panY: saved.panY, items: saved.items }] : []);
@@ -6507,10 +7078,10 @@ async function loadQuestionBoardInBackground(q) {
     const hasSavedRoughWork = rawPages.length > 1 || rawPages.some(p => pageHasRoughWork(p.items));
 
     if (!hasSavedRoughWork) {
-        q.whiteboardData = null;
+        targetRec.whiteboardData = null;
         container.currentPage = 0;
         container.pages = [{
-            items: defaultQItem ? [defaultQItem] : [],
+            items: defaultBaseItems.map(it => ({ ...it, id: generateUniqueId() })),
             undoStack: [],
             redoStack: [],
             scale: 1.0,
@@ -6527,9 +7098,9 @@ async function loadQuestionBoardInBackground(q) {
         return;
     }
 
-    if (!container.initialized && defaultQItem) {
+    if (!container.initialized && defaultBaseItems.length > 0) {
         container.pages = [{
-            items: [defaultQItem],
+            items: defaultBaseItems.map(it => ({ ...it, id: generateUniqueId() })),
             undoStack: [],
             redoStack: [],
             scale: Number(rawPages[0]?.scale) || 1.0,
@@ -6548,7 +7119,10 @@ async function loadQuestionBoardInBackground(q) {
     const hydratedPages = [];
     for (let pIdx = 0; pIdx < rawPages.length; pIdx++) {
         const rawP = rawPages[pIdx];
-        const items = await hydrateSerializedItems(rawP.items, q, baseQImg, defaultQItem, token, pIdx === 0);
+        const items = await hydrateSerializedItems(
+            rawP.items, q, baseQImg, defaultQItem, token, pIdx === 0,
+            activeSub, baseSubImg, defaultSubItem
+        );
         if (token !== state.wbLoadToken || !items) return;
         hydratedPages.push({
             items,
@@ -6573,7 +7147,6 @@ async function loadQuestionBoardInBackground(q) {
     refreshWhiteboardPageIndicator();
     renderWhiteboardCanvas();
 }
-
 function cloneBoardItems(items) {
     return items.map(it => {
         if (it.type === 'IMAGE') return { ...it, rotation: Number(it.rotation) || 0 };
@@ -6761,6 +7334,10 @@ function refreshScratchpadTopBarAndHints() {
     const q = state.questions.find(i => i.id === Number(state.activePadId));
     if (!q) return;
 
+    const isStem = isStemQuestion(q);
+    const activeSub = isStem ? getActiveSubQuestion(q, state.padSubIdx) : null;
+    const target = activeSub || q;
+
     const activeList = getLockedPadContextList(q.id);
     const idx = activeList.findIndex(item => item.id === q.id);
 
@@ -6768,6 +7345,18 @@ function refreshScratchpadTopBarAndHints() {
     if (titleEl) {
         const shortSubj = q.subject === 'Mathematics' ? 'Maths' : q.subject;
         titleEl.textContent = `Q.${q.questionNumber} (${idx + 1}/${activeList.length}) • ${shortSubj}`;
+    }
+
+    const subBtn = document.getElementById('padSubQMenuBtn');
+    const subLbl = document.getElementById('padSubQLabel');
+    if (subBtn) {
+        subBtn.classList.toggle('hidden', !isStem);
+        subBtn.classList.toggle('inline-flex', isStem);
+    }
+    if (subLbl && isStem) {
+        subLbl.textContent = activeSub
+            ? `Q.${activeSub.questionNumber} (${state.padSubIdx + 1}/${q.subQuestions.length})`
+            : `Stem Only`;
     }
 
     const prevBtn = document.getElementById('padPrevBtn');
@@ -6782,18 +7371,18 @@ function refreshScratchpadTopBarAndHints() {
     const tagBtn = document.getElementById('padTagBtn');
 
     if (starBtn && starIcon) {
-        starBtn.classList.toggle('active-state', Boolean(q.starred));
-        starIcon.className = q.starred ? 'ph-fill ph-star' : 'ph-bold ph-star';
+        starBtn.classList.toggle('active-state', Boolean(target.starred));
+        starIcon.className = target.starred ? 'ph-fill ph-star' : 'ph-bold ph-star';
     }
     if (solvedBtn && solvedIcon) {
-        solvedBtn.classList.toggle('active-state', Boolean(q.solved));
-        solvedIcon.className = q.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle';
+        solvedBtn.classList.toggle('active-state', Boolean(target.solved));
+        solvedIcon.className = target.solved ? 'ph-fill ph-check-circle' : 'ph-bold ph-circle';
     }
     if (tagBtn) {
-        tagBtn.classList.toggle('active-state', Boolean(q.noteTag));
+        tagBtn.classList.toggle('active-state', Boolean(target.noteTag));
     }
 
-    const elimList = state.blindModeActive ? [] : (q.eliminatedOptions || []);
+    const elimList = state.blindModeActive ? [] : (target.eliminatedOptions || []);
     document.querySelectorAll('.wb-opt-elim').forEach(btn => {
         const opt = btn.getAttribute('data-opt-btn');
         btn.classList.toggle('eliminated', elimList.includes(opt));
@@ -6839,44 +7428,59 @@ function refreshScratchpadTopBarAndHints() {
 
     if (hintTxt) {
         hintTxt.innerHTML = renderMarkdownAndLatex(
-            q.hint || 'Click "Generate with Gemini 3.8" to get a 1-line hint →'
+            target.hint || 'Click "Generate with Gemini 3.8" to get a 1-line hint →'
         );
     }
     if (ansTxt) {
         ansTxt.innerHTML = renderMarkdownAndLatex(
-            q.answerKey || 'Not solved yet'
+            target.answerKey || 'Not solved yet'
         );
     }
 
-    if (solveBtn) solveBtn.classList.toggle('hidden', Boolean(q.hint && q.answerKey));
+    if (solveBtn) solveBtn.classList.toggle('hidden', Boolean(target.hint && target.answerKey));
 
-    // Sync Whiteboard Pinned Question Strip & Mistake Note
+    // Sync Whiteboard Pinned Question Strip (Stem + active SubQ if packed!) & Mistake Note
     const pinBtn = document.getElementById('wbPinQuestionBtn');
     const pinStrip = document.getElementById('wbPinnedQuestionStrip');
     const pinImg = document.getElementById('wbPinnedImg');
+    const pinSubWrap = document.getElementById('wbPinnedSubWrap');
+    const pinSubImg = document.getElementById('wbPinnedSubImg');
+    const pinSubBadge = document.getElementById('wbPinnedSubBadge');
     const pinTitle = document.getElementById('wbPinnedTitle');
+
     if (pinBtn) pinBtn.classList.toggle('active-state', Boolean(state.wbPinQuestion));
     if (pinStrip) {
         pinStrip.classList.toggle('hidden', !state.wbPinQuestion);
         pinStrip.classList.toggle('is-expanded', Boolean(state.wbPinExpanded));
     }
     if (pinImg && q.imageDataUrl) pinImg.src = q.imageDataUrl;
-    if (pinTitle) pinTitle.textContent = `Pinned: Q.${q.questionNumber} • ${q.chapter}`;
+    if (pinSubWrap && pinSubImg) {
+        if (activeSub && activeSub.imageDataUrl) {
+            pinSubWrap.classList.remove('hidden');
+            pinSubImg.src = activeSub.imageDataUrl;
+            if (pinSubBadge) pinSubBadge.textContent = `Subquestion Q.${activeSub.questionNumber}`;
+        } else {
+            pinSubWrap.classList.add('hidden');
+        }
+    }
+    if (pinTitle) {
+        pinTitle.textContent = activeSub
+            ? `Pinned: Stem + Q.${activeSub.questionNumber} • ${q.chapter}`
+            : `Pinned: Q.${q.questionNumber} • ${q.chapter}`;
+    }
 
     const noteBtn = document.getElementById('wbMistakeNoteBtn');
     const noteBar = document.getElementById('padMistakeNoteBar');
     const noteInp = document.getElementById('padMistakeNoteInput');
-    if (noteBtn) noteBtn.classList.toggle('active-state', Boolean(state.wbShowMistakeNote || (q.mistakeNote && q.mistakeNote.trim())));
+    if (noteBtn) noteBtn.classList.toggle('active-state', Boolean(state.wbShowMistakeNote || (target.mistakeNote && target.mistakeNote.trim())));
     if (noteBar) {
         noteBar.classList.toggle('hidden', !state.wbShowMistakeNote);
         noteBar.classList.toggle('flex', Boolean(state.wbShowMistakeNote));
     }
     if (noteInp && document.activeElement !== noteInp) {
-        noteInp.value = sanitizeMistakeNoteNoKey(q.mistakeNote || '');
+        noteInp.value = sanitizeMistakeNoteNoKey(target.mistakeNote || '');
     }
 }
-
-
 function rdpSimplify(points, epsilon) {
     if (points.length < 3) return points;
     let dmax = 0, index = 0;
@@ -8760,7 +9364,9 @@ function brRenderCurrent() {
     document.getElementById('brNextBtn').disabled = posInVis >= visible.length - 1;
 
     document.getElementById('brQuestionImg').src = q.imageDataUrl;
-    document.getElementById('brPagePill').textContent = q.isStitched ? `Page ${q.page} (Stitched)` : `Page ${q.page}`;
+    document.getElementById('brPagePill').textContent = isStemQuestion(q)
+        ? `Page ${q.page} • Stem (${q.subQuestions.length} Sub-Qs)`
+        : (q.isStitched ? `Page ${q.page} (Stitched)` : `Page ${q.page}`);
 
     const confPct = Math.round((Number(meta.confidence) || 0.78) * 100);
     const confBadge = document.getElementById('brConfBadge');
@@ -9605,6 +10211,8 @@ window.app = {
             capturePadNavigationContext(q.id);
         }
         state.activePopupId = q.id;
+        state.popupSubIdx = isStemQuestion(q) ? 0 : -1;
+        state.popupStemCollapsed = false;
         state.isPopupAnimating = false;
         initQuestionTimerIdle();
         syncUrlHashWithActiveQuestion(q);
@@ -9616,11 +10224,189 @@ window.app = {
             toast('Whiteboard is only allowed on horizontal screens.', 'warn');
             return;
         }
+        const carrySubIdx = state.popupSubIdx;
         // Smoothly animate the preview card out while morphing the Whiteboard in
         this.closeImagePopup(true);
         setTimeout(() => {
-            this.openScratchpad(id, true);
+            this.openScratchpad(id, true, 0, carrySubIdx);
         }, 110);
+    },
+    togglePopupStemCollapse() {
+        state.popupStemCollapsed = !state.popupStemCollapsed;
+        renderPopupCarouselSlots();
+    },
+    buildSubQuestionPopupOptions(q, currentSubIdx) {
+        return [
+            {
+                value: '-1',
+                label: 'Stem Info Only',
+                icon: 'ph-article'
+            },
+            ...q.subQuestions.map((sq, i) => {
+                const marks = [
+                    sq.solved ? '✓' : '',
+                    sq.starred ? '★' : '',
+                    (sq.answerKey && sq.answerKey !== 'Not solved yet') ? 'Key' : ''
+                ].filter(Boolean).join(' ');
+                return {
+                    value: String(i),
+                    label: `Sub-Q ${i + 1} • Q.${sq.questionNumber}${marks ? ` (${marks})` : ''}`,
+                    icon: sq.solved ? 'ph-check-circle' : 'ph-file-text',
+                    dividerTop: i === 0
+                };
+            }),
+            {
+                value: '__UNPACK__',
+                label: 'Unpack Stem into Separate Questions',
+                icon: 'ph-arrows-split',
+                dividerTop: true,
+                danger: true
+            }
+        ];
+    },
+    openPopupSubQMenu(anchorEl) {
+        const q = state.questions.find(i => i.id === Number(state.activePopupId));
+        if (!q || !isStemQuestion(q)) return;
+        const opts = this.buildSubQuestionPopupOptions(q, state.popupSubIdx);
+        openCustomDropdown(anchorEl, opts, String(state.popupSubIdx), async (val) => {
+            if (val === '__UNPACK__') {
+                await this.unpackStemQuestionById(q.id, 'POPUP');
+                return;
+            }
+            const nextIdx = Number(val);
+            if (Number.isFinite(nextIdx) && nextIdx !== state.popupSubIdx) {
+                initQuestionTimerIdle();
+                state.popupSubIdx = nextIdx;
+                state.popupStemCollapsed = false;
+                renderPopupCarouselSlots();
+            }
+        });
+    },
+    openPadSubQMenu(anchorEl) {
+        const q = state.questions.find(i => i.id === Number(state.activePadId));
+        if (!q || !isStemQuestion(q)) return;
+        const opts = this.buildSubQuestionPopupOptions(q, state.padSubIdx);
+        openCustomDropdown(anchorEl, opts, String(state.padSubIdx), async (val) => {
+            if (val === '__UNPACK__') {
+                await this.unpackStemQuestionById(q.id, 'PAD');
+                return;
+            }
+            const nextIdx = Number(val);
+            if (Number.isFinite(nextIdx) && nextIdx !== state.padSubIdx) {
+                if (!state.wbIsLoading) syncActiveBoardToQuestionGist(true);
+                initQuestionTimerIdle();
+                state.padSubIdx = nextIdx;
+                state.padShowHint = false;
+                state.padShowAns = false;
+                state.wbSelectedIds = [];
+                refreshScratchpadTopBarAndHints();
+                loadQuestionBoardInBackground(q);
+            }
+        });
+    },
+    async unpackStemQuestionById(qId, origin = 'FEED') {
+        const qIdx = state.questions.findIndex(i => i.id === Number(qId));
+        if (qIdx === -1) return;
+        const stemQ = state.questions[qIdx];
+        if (!isStemQuestion(stemQ)) return;
+        const ok = await openM3ConfirmDialog({
+            title: 'Unpack Question Stem?',
+            message: `This separates the Stem info and its ${stemQ.subQuestions.length} subquestions back into individual cards (keeping all answer keys, notes & rough work).`,
+            icon: 'ph-arrows-split',
+            confirmLabel: 'Unpack'
+        });
+        if (!ok) return;
+
+        const unpacked = unpackStemIntoQuestions(stemQ);
+        state.questions.splice(qIdx, 1, ...unpacked);
+        state.wbBoards = {};
+        if (origin === 'POPUP') this.closeImagePopup();
+        if (origin === 'PAD') this.closeScratchpad();
+        scheduleCloudAutoSync();
+        toast(`Unpacked stem into ${unpacked.length} individual questions.`, 'success');
+    },
+    openBulkPackStemMenu(anchorEl) {
+        if (state.selectedIds.size < 2) {
+            return toast('Select the Question Stem + at least 1 follow-up question first.', 'warn');
+        }
+        const selectedList = state.questions.filter(q => state.selectedIds.has(q.id));
+        const opts = selectedList.map((q, idx) => ({
+            value: String(q.id),
+            label: `Use Q.${q.questionNumber} as Stem Info (${idx === 0 ? 'First Selected • Recommended' : q.chapter})`,
+            icon: idx === 0 ? 'ph-article' : 'ph-file-text'
+        }));
+        openCustomDropdown(anchorEl, opts, String(selectedList[0].id), (stemIdStr) => {
+            const stemId = Number(stemIdStr);
+            const stemQ = state.questions.find(q => q.id === stemId);
+            if (!stemQ) return;
+            const childQs = selectedList.filter(q => q.id !== stemId);
+            const childIdSet = new Set(childQs.map(c => c.id));
+            packQuestionsIntoStem(stemQ, childQs);
+            state.questions = state.questions.filter(q => !childIdSet.has(q.id));
+            state.wbBoards = {};
+            this.exitMultiSelectMode();
+            scheduleCloudAutoSync();
+            toast(`Packed Stem + ${stemQ.subQuestions.length} subquestions (Q.${stemQ.questionNumber}) ✓`, 'success');
+        });
+    },
+    openBrPackStemMenu(anchorEl) {
+        const idx = brState.currentIdx;
+        const cur = brState.questions[idx];
+        if (!cur) return;
+        const remAfter = brState.questions.length - 1 - idx;
+        const opts = [];
+        if (remAfter >= 1) opts.push({ value: 'NEXT_1', label: `Pack Current (Stem) + Next 1 Q`, icon: 'ph-stack' });
+        if (remAfter >= 2) opts.push({ value: 'NEXT_2', label: `Pack Current (Stem) + Next 2 Qs`, icon: 'ph-stack' });
+        if (remAfter >= 3) opts.push({ value: 'NEXT_3', label: `Pack Current (Stem) + Next 3 Qs`, icon: 'ph-stack' });
+        if (idx > 0) {
+            const prev = brState.questions[idx - 1];
+            opts.push({
+                value: 'ATTACH_PREV',
+                label: `Attach Current Q as Sub-Q to Prev (Q.${prev.questionNumber})`,
+                icon: 'ph-arrow-elbow-left-up',
+                dividerTop: opts.length > 0
+            });
+        }
+        if (isStemQuestion(cur)) {
+            opts.push({
+                value: 'UNPACK',
+                label: `Unpack Current Stem (${cur.subQuestions.length} Sub-Qs)`,
+                icon: 'ph-arrows-split',
+                dividerTop: true,
+                danger: true
+            });
+        }
+        if (opts.length === 0) return toast('Need at least 2 questions to pack a Stem.', 'info');
+
+        openCustomDropdown(anchorEl, opts, '', (action) => {
+            if (action.startsWith('NEXT_')) {
+                const cnt = parseInt(action.replace('NEXT_', ''), 10) || 1;
+                const children = brState.questions.splice(idx + 1, cnt);
+                packQuestionsIntoStem(cur, children);
+                if (cur._reviewMeta) cur._reviewMeta.borderNote = `Packed Stem + ${cur.subQuestions.length} Subquestions`;
+                brRenderCurrent();
+                toast(`Packed Stem + ${cur.subQuestions.length} subquestions ✓`, 'success');
+            } else if (action === 'ATTACH_PREV' && idx > 0) {
+                const prev = brState.questions[idx - 1];
+                const [removed] = brState.questions.splice(idx, 1);
+                packQuestionsIntoStem(prev, [removed]);
+                if (prev._reviewMeta) prev._reviewMeta.borderNote = `Packed Stem + ${prev.subQuestions.length} Subquestions`;
+                brState.currentIdx = idx - 1;
+                brRenderCurrent();
+                toast(`Attached Q.${removed.questionNumber} to Stem (Q.${prev.questionNumber}) ✓`, 'success');
+            } else if (action === 'UNPACK' && isStemQuestion(cur)) {
+                const unpacked = unpackStemIntoQuestions(cur).map(u => ({
+                    ...u,
+                    _skipInReview: false,
+                    _origSubject: u.subject,
+                    _origChapter: u.chapter,
+                    _reviewMeta: { confidence: 0.9, needsReview: false, borderNote: 'Unpacked from Stem' }
+                }));
+                brState.questions.splice(idx, 1, ...unpacked);
+                brRenderCurrent();
+                toast(`Unpacked into ${unpacked.length} items.`, 'info');
+            }
+        });
     },
     closeImagePopup(keepHash = false) {
         closeCustomDropdown();
@@ -9809,7 +10595,7 @@ window.app = {
         }
     },
     getActivePadId: () => state.activePadId,
-    openScratchpad(id, keepContext = false, slideDir = 0) {
+    openScratchpad(id, keepContext = false, slideDir = 0, initialSubIdx = null) {
         closeCustomDropdown();
         if (isVerticalScreen()) {
             toast('Whiteboard is only allowed on horizontal screens.', 'warn');
@@ -9824,6 +10610,9 @@ window.app = {
             capturePadNavigationContext(q.id);
         }
         state.activePadId = Number(id);
+        state.padSubIdx = isStemQuestion(q)
+            ? (typeof initialSubIdx === 'number' && initialSubIdx >= -1 && initialSubIdx < q.subQuestions.length ? initialSubIdx : 0)
+            : -1;
         state.padShowHint = false;
         state.padShowAns = false;
         state.blindModeActive = false;
@@ -10166,14 +10955,16 @@ window.app = {
     },
 
     toggleEliminateOption(optLetter, explicitQId = null) {
+        const isPad = !document.getElementById('scratchpadModal')?.classList.contains('hidden');
         const targetId = explicitQId || state.activePadId || state.activePopupId;
         const q = state.questions.find(i => i.id === Number(targetId));
         if (!q) return;
-        if (!Array.isArray(q.eliminatedOptions)) q.eliminatedOptions = [];
-        if (q.eliminatedOptions.includes(optLetter)) {
-            q.eliminatedOptions = q.eliminatedOptions.filter(o => o !== optLetter);
+        const target = getActiveSubOrParent(q, isPad ? state.padSubIdx : state.popupSubIdx);
+        if (!Array.isArray(target.eliminatedOptions)) target.eliminatedOptions = [];
+        if (target.eliminatedOptions.includes(optLetter)) {
+            target.eliminatedOptions = target.eliminatedOptions.filter(o => o !== optLetter);
         } else {
-            q.eliminatedOptions.push(optLetter);
+            target.eliminatedOptions.push(optLetter);
         }
         if (!document.getElementById('scratchpadModal')?.classList.contains('hidden')) {
             refreshScratchpadTopBarAndHints();
@@ -10198,11 +10989,16 @@ window.app = {
         updateTimerUI();
     },
     resetQuestionTimer() {
+        const isPad = Boolean(state.activePadId);
         const activeId = state.activePadId || state.activePopupId;
         const q = state.questions.find(i => i.id === Number(activeId));
         if (!q) return;
-        if (state.blindModeActive) q.reattemptTime = 0;
-        else q.timeSpent = 0;
+        const target = getActiveSubOrParent(q, isPad ? state.padSubIdx : state.popupSubIdx);
+        if (state.blindModeActive) target.reattemptTime = 0;
+        else {
+            target.timeSpent = 0;
+            if (target !== q) syncStemAggregateStatus(q);
+        }
         state.timerPaused = true;
         clearInterval(state.timerInterval);
         state.timerInterval = null;
@@ -10578,7 +11374,15 @@ window.app = {
         const targetId = qId || state.activePopupId;
         const q = state.questions.find(i => i.id === Number(targetId));
         if (!q) return;
-        this.toggleQBool(q.id, field);
+        const sub = getActiveSubQuestion(q, state.popupSubIdx);
+        if (sub) {
+            sub[field] = !sub[field];
+            syncStemAggregateStatus(q);
+            scheduleCloudAutoSync(true);
+            refreshCountsAndDrawerOnly();
+        } else {
+            this.toggleQBool(q.id, field);
+        }
         renderPopupCarouselSlots();
     },
     async saveSettings(closeModalAfter = true) {
@@ -10815,7 +11619,15 @@ window.app = {
     togglePadQuestionBool(field) {
         const q = state.questions.find(i => i.id === Number(state.activePadId));
         if (!q) return;
-        this.toggleQBool(q.id, field);
+        const sub = getActiveSubQuestion(q, state.padSubIdx);
+        if (sub) {
+            sub[field] = !sub[field];
+            syncStemAggregateStatus(q);
+            scheduleCloudAutoSync(true);
+            refreshCountsAndDrawerOnly();
+        } else {
+            this.toggleQBool(q.id, field);
+        }
         refreshScratchpadTopBarAndHints();
     },
     togglePadHint() {
@@ -11019,19 +11831,26 @@ window.app = {
         const btnLbl = document.getElementById('padSolveNowBtnLabel');
         if (btnLbl) btnLbl.textContent = `Solving with ${getSelectedModel()}...`;
         try {
+            const activeSub = getActiveSubQuestion(q, state.padSubIdx);
+            const targetRec = activeSub || q;
+            let solvePayloadQ = q;
+            if (activeSub) {
+                const combined = await stitchCanvasesVertically(q.imageDataUrl, activeSub.imageDataUrl);
+                solvePayloadQ = { ...q, questionNumber: activeSub.questionNumber, imageDataUrl: combined.dataUrl };
+            }
             const res = await fetchSingleQuestionAnswerAndHint(
-                q,
+                solvePayloadQ,
                 null,
                 (m, t) => appendSolverLog(m, t)
             );
             if (res && res.answerKey) {
-                q.answerKey = res.answerKey;
-                q.hint = res.hint || 'Use core conservation laws.';
+                targetRec.answerKey = res.answerKey;
+                targetRec.hint = res.hint || 'Use core conservation laws.';
                 state.padShowHint = true;
                 state.padShowAns = true;
                 refreshScratchpadTopBarAndHints();
                 scheduleCloudAutoSync(true);
-                toast(`Solved Q.${q.questionNumber}: Ans = ${q.answerKey}`, 'success');
+                toast(`Solved Q.${targetRec.questionNumber}: Ans = ${targetRec.answerKey}`, 'success');
             }
         } catch (err) {
             toast(`Failed to generate hint: ${err.message}`, 'warn');
@@ -11559,16 +12378,16 @@ window.app = {
         slot.setAttribute('data-open-kind', kind);
         btnEl?.classList.add('is-open');
     },
-    togglePopupSpoiler(id, kind, el) {
-        const numId = Number(id);
+    togglePopupSpoiler(spoilerKey, kind, el) {
+        const key = String(spoilerKey);
         const setRef = kind === 'hint'
             ? state.popupRevealedHints
             : (kind === 'note' ? state.popupRevealedNotes : state.popupRevealedAnswers);
-        if (setRef.has(numId)) {
-            setRef.delete(numId);
+        if (setRef.has(key)) {
+            setRef.delete(key);
             el?.classList.remove('is-revealed');
         } else {
-            setRef.add(numId);
+            setRef.add(key);
             el?.classList.add('is-revealed');
         }
     },
@@ -11584,15 +12403,23 @@ window.app = {
             btnEl.innerHTML = '<i class="ph-bold ph-spinner animate-spin text-xs"></i><span>Solving...</span>';
         }
         try {
-            const res = await fetchSingleQuestionAnswerAndHint(q);
+            const activeSub = getActiveSubQuestion(q, state.popupSubIdx);
+            const targetRec = activeSub || q;
+            let solvePayloadQ = q;
+            if (activeSub) {
+                const combined = await stitchCanvasesVertically(q.imageDataUrl, activeSub.imageDataUrl);
+                solvePayloadQ = { ...q, questionNumber: activeSub.questionNumber, imageDataUrl: combined.dataUrl };
+            }
+            const res = await fetchSingleQuestionAnswerAndHint(solvePayloadQ);
             if (res && res.answerKey) {
-                q.answerKey = res.answerKey;
-                q.hint = res.hint || '';
-                state.popupRevealedHints.add(q.id);
-                state.popupRevealedAnswers.add(q.id);
+                targetRec.answerKey = res.answerKey;
+                targetRec.hint = res.hint || '';
+                const sKey = getPopupSpoilerKey(q, state.popupSubIdx);
+                state.popupRevealedHints.add(sKey);
+                state.popupRevealedAnswers.add(sKey);
                 renderPopupCarouselSlots();
                 scheduleCloudAutoSync(true);
-                toast(`Generated Hint & Answer (${q.answerKey}) ✓`, 'success');
+                toast(`Generated Hint & Answer (${targetRec.answerKey}) ✓`, 'success');
             }
         } catch (err) {
             toast(`Solver error: ${err.message}`, 'warn');
@@ -12455,7 +13282,8 @@ window.app = {
     updateActivePadMistakeNote(val) {
         const q = state.questions.find(i => i.id === Number(state.activePadId));
         if (!q) return;
-        q.mistakeNote = String(val || '');
+        const target = getActiveSubOrParent(q, state.padSubIdx);
+        target.mistakeNote = String(val || '');
         clearTimeout(wbSaveTimer);
         wbSaveTimer = setTimeout(() => scheduleCloudAutoSync(true), 700);
     },
@@ -13555,51 +14383,63 @@ window.app = {
     // =========================================================================
     // v8.0 FEATURE #9: INLINE MANUAL ANSWER KEY, HINT & Q.# EDITOR
     // =========================================================================
-    openQuickEditQuestionModal(id) {
+    openQuickEditQuestionModal(id, explicitSubIdx = null) {
         closeCustomDropdown();
         const q = state.questions.find(i => i.id === Number(id));
         if (!q) return;
+        const isPadOpen = !document.getElementById('scratchpadModal')?.classList.contains('hidden');
+        const resolvedSubIdx = explicitSubIdx !== null && explicitSubIdx !== undefined
+            ? Number(explicitSubIdx)
+            : (isPadOpen ? state.padSubIdx : state.popupSubIdx);
+        const sub = getActiveSubQuestion(q, resolvedSubIdx);
+        const target = sub || q;
+
         state.quickEditQId = q.id;
+        state.quickEditSubIdx = sub ? resolvedSubIdx : null;
         const t = document.getElementById('quickEditTitle');
         const s = document.getElementById('quickEditSub');
-        if (t) t.textContent = `Edit Q.${q.questionNumber} (${q.subject})`;
+        if (t) t.textContent = sub ? `Edit Sub-Q Q.${sub.questionNumber} (${q.subject})` : `Edit Q.${q.questionNumber} (${q.subject})`;
         if (s) s.textContent = `${q.chapter} • ${q.paperName || 'Vault'}`;
         const qInp = document.getElementById('qeQNumInput');
         const secInp = document.getElementById('qeSectionInput');
         const ansInp = document.getElementById('qeAnswerInput');
         const hintInp = document.getElementById('qeHintInput');
         const noteInp = document.getElementById('qeNoteInput');
-        if (qInp) qInp.value = q.questionNumber || '';
+        if (qInp) qInp.value = target.questionNumber || '';
         if (secInp) secInp.value = q.section || '';
-        if (ansInp) ansInp.value = (q.answerKey && q.answerKey !== 'Not solved yet') ? q.answerKey : '';
-        if (hintInp) hintInp.value = q.hint || '';
-        if (noteInp) noteInp.value = q.mistakeNote || '';
+        if (ansInp) ansInp.value = (target.answerKey && target.answerKey !== 'Not solved yet') ? target.answerKey : '';
+        if (hintInp) hintInp.value = target.hint || '';
+        if (noteInp) noteInp.value = sanitizeMistakeNoteNoKey(target.mistakeNote || '');
         animateModalOpen('quickEditQuestionModal');
         setTimeout(() => ansInp?.focus(), 80);
     },
     closeQuickEditQuestionModal() {
         animateModalClose('quickEditQuestionModal', () => {
             state.quickEditQId = null;
+            state.quickEditSubIdx = null;
         });
     },
     saveQuickEditQuestion() {
         const q = state.questions.find(i => i.id === Number(state.quickEditQId));
         if (!q) return;
+        const sub = state.quickEditSubIdx !== null ? getActiveSubQuestion(q, state.quickEditSubIdx) : null;
+        const target = sub || q;
         const newQNum = (document.getElementById('qeQNumInput')?.value || '').trim();
         const newSec = (document.getElementById('qeSectionInput')?.value || '').trim();
         const newAns = (document.getElementById('qeAnswerInput')?.value || '').trim();
         const newHint = (document.getElementById('qeHintInput')?.value || '').trim();
         const newNote = (document.getElementById('qeNoteInput')?.value || '').trim();
 
-        if (newQNum) q.questionNumber = newQNum;
+        if (newQNum) target.questionNumber = newQNum;
         q.section = newSec;
-        q.answerKey = newAns ? normalizeDisplayAnswer(newAns) : '';
-        q.hint = newHint;
-        q.mistakeNote = newNote;
-        if (q.answerKey) {
-            const aType = classifyAnswerStringType(q.answerKey);
-            if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(aType)) q.questionType = aType;
+        target.answerKey = newAns ? normalizeDisplayAnswer(newAns) : '';
+        target.hint = newHint;
+        target.mistakeNote = newNote;
+        if (target.answerKey) {
+            const aType = classifyAnswerStringType(target.answerKey);
+            if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(aType)) target.questionType = aType;
         }
+        if (sub) syncStemAggregateStatus(q);
 
         this.closeQuickEditQuestionModal();
         if (state.activePopupId === q.id) renderPopupCarouselSlots();
@@ -14646,6 +15486,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     initPopupSwipeNavigation();
     initWhiteboardThreeFingerSwipe();
     initFeedCardSwipeAndLongPress();
+    initExtensionVaultBridge();
     applyDarkPaperMode(localStorage.getItem('jee_dark_paper_mode') === 'true', false);
     applyMaterialThemeFromSeed(
         localStorage.getItem('jee_m3_seed_color') || '#4f46e5',
@@ -14680,11 +15521,13 @@ window.addEventListener('DOMContentLoaded', async () => {
         sortAndRefreshQuestions(false);
         updateAllSegmentedGliders();
         checkAndOpenQuestionFromUrlHash();
+        notifyExtensionVaultReady();
         pullFromCloudGist(false, { silentBackground: true });
     } else {
         renderAll();
         updateAllSegmentedGliders();
         await pullFromCloudGist(false);
         checkAndOpenQuestionFromUrlHash();
+        notifyExtensionVaultReady();
     }
 });
