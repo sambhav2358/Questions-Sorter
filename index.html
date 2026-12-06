@@ -15,7 +15,7 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=8.9">
+    <link rel="stylesheet" href="./styles.css?v=9.1">
     <script src="./local-vision-engine.js?v=5.0"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -1766,7 +1766,11 @@
     <!-- =================================================================== -->
     <div id="bulkActionBar" class="m3-bulk-action-bar hidden" role="toolbar" aria-label="Bulk Selection Actions">
         <div class="flex items-center gap-1.5 pr-1 shrink-0">
-            <span id="bulkSelectedCountPill" class="h-8 px-3 rounded-full m3-primary-pill font-mono text-xs font-extrabold inline-flex items-center gap-1.5">
+            <button type="button" id="bulkExitSelectBtn" onclick="window.app.exitMultiSelectMode()" class="h-8 px-3 rounded-full m3-btn-error-tonal text-xs font-extrabold inline-flex items-center gap-1 shrink-0" title="Exit Selection Mode (Esc / Swipe Back)">
+                <i class="ph-bold ph-x text-xs"></i>
+                <span>Exit</span>
+            </button>
+            <span id="bulkSelectedCountPill" class="h-8 px-2.5 rounded-full m3-primary-pill font-mono text-xs font-extrabold inline-flex items-center gap-1.5">
                 <i class="ph-fill ph-check-square text-sm"></i>
                 <span id="bulkSelectedCountText">0</span>
             </span>
@@ -1799,10 +1803,6 @@
         </button>
         <button type="button" onclick="window.app.bulkDeleteSelected()" class="m3-float-tool-btn text-xs hover:!bg-[var(--md-sys-color-error)] hover:!text-[var(--md-sys-color-on-error)]" title="Delete Selected">
             <i class="ph-bold ph-trash text-base"></i>
-        </button>
-        <span class="m3-float-divider"></span>
-        <button type="button" onclick="window.app.exitMultiSelectMode()" class="m3-float-tool-btn text-xs" title="Exit Multi-Select (Esc)">
-            <i class="ph-bold ph-x text-base"></i>
         </button>
     </div>
 
@@ -2445,6 +2445,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=9.0"></script>
+    <script src="./app.js?v=9.1"></script>
 </body>
 </html>
