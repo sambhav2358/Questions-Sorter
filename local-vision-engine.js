@@ -2,7 +2,7 @@
  * ============================================================================
  * JEE LOCAL VISION, BORDER, CROSS-PAGE STITCH & CHAPTER CLASSIFICATION ENGINE
  * File Name for GitHub: local-vision-engine.js
- * Version: 4.1.0 (Auto Question Stem / Passage / Comprehension Slicer)
+ * Version: 5.0.0 (Foolproof Section-Segmented DP, Multi-Stem Slicer & Deterministic Stem Linker)
  * ============================================================================
  * 100% Offline, Zero-API Document Intelligence Engine for Indian JEE Papers
  * (Resonance, Allen, FIITJEE, BASE, Narayana, Sri Chaitanya, PW, JEE Main/Adv)
@@ -32,7 +32,7 @@
 (function (globalScope) {
     'use strict';
 
-    const ENGINE_VERSION = '4.1.0';
+    const ENGINE_VERSION = '5.0.0';
     const STORAGE_FEEDBACK_KEY = 'jee_local_vision_nb_feedback_v1';
 
     const DEFAULT_CONFIG = {
@@ -765,7 +765,7 @@
     };
 
     // ========================================================================
-    // MODULE 2: PDF.JS VECTOR TEXT & SAFE HEADER/FOOTER EXTRACTOR
+    // MODULE 2: PDF.JS VECTOR TEXT & SAFE HEADER/FOOTER EXTRACTOR (v5.0)
     // ========================================================================
     const PDFVectorExtractor = {
         async extractPageTokens(page) {
@@ -786,7 +786,7 @@
                     if (angleDeg > 12 && angleDeg < 168) continue;
 
                     const fontH = Math.max(6, Math.hypot(t[2] || 0, t[3] || 10));
-                    if (fontH > 42) continue;
+                    if (fontH > 44) continue;
 
                     const xPt = t[4];
                     const baselineY = t[5];
@@ -820,14 +820,14 @@
             if (!tokens || tokens.length === 0) return [];
             const heights = tokens.map(t => t.hNorm).filter(h => h > 3 && h < 45);
             const medH = Utils.median(heights) || 12;
-            const yTol = Utils.clamp(medH * 0.56, 5.2, 10.5);
+            const yTol = Utils.clamp(medH * 0.60, 5.4, 11.2);
 
             const sorted = [...tokens].sort((a, b) => (a.yMid !== b.yMid ? a.yMid - b.yMid : a.xmin - b.xmin));
             const lines = [];
 
             for (const tok of sorted) {
                 let bestLine = null, bestDist = Infinity;
-                for (let i = lines.length - 1; i >= Math.max(0, lines.length - 8); i--) {
+                for (let i = lines.length - 1; i >= Math.max(0, lines.length - 10); i--) {
                     const ln = lines[i];
                     const d = Math.abs(tok.yMid - ln.yMid);
                     if (d <= yTol && d < bestDist) {
@@ -863,15 +863,29 @@
                     const cur = ln.tokens[i];
                     if (i > 0) {
                         const prev = ln.tokens[i - 1];
-                        if (cur.xmin - prev.xmax > 1.8) built += ' ';
+                        if (cur.xmin - prev.xmax > 1.6) built += ' ';
                     }
                     built += cur.str;
                 }
                 ln.text = Utils.normalizeWhitespace(built);
                 ln.firstToken = ln.tokens[0];
                 ln.startsBold = Boolean(ln.tokens[0]?.isBold);
+                ln.xGapAfterFirst = ln.tokens.length >= 2 ? (ln.tokens[1].xmin - ln.tokens[0].xmax) : 0;
             }
             return lines.sort((a, b) => a.topNorm - b.topNorm);
+        },
+
+        extractStructuredPageText(tokens) {
+            if (!tokens || tokens.length === 0) return '';
+            const sorted = [...tokens].sort((a, b) => (a.yMid !== b.yMid ? a.yMid - b.yMid : a.xmin - b.xmin));
+            const rows = [];
+            for (const tok of sorted) {
+                let b = rows.find(r => Math.abs(r.yMid - tok.yMid) <= 4.8);
+                if (!b) { b = { yMid: tok.yMid, items: [] }; rows.push(b); }
+                b.items.push(tok);
+            }
+            rows.sort((a, b) => a.yMid - b.yMid);
+            return rows.map(r => r.items.sort((u, v) => u.xmin - v.xmin).map(u => u.str).join(' ')).join('\n');
         },
 
         detectDocumentHeaderFooterBands(allPageRawTokens, cfg = DEFAULT_CONFIG) {
@@ -885,9 +899,9 @@
                     .replace(/\b\d+\b/g, '#')
                     .slice(0, 70);
 
-            const PROTECTED_CONTENT_RX = /^(?:(?:Q(?:uestion|\.)?\s*)?\d{1,3}\s*[\.\)]|\([A-Da-d]\)|PART\s+\d|SECTION[\s\-]|EXERCISE|PASSAGE|COMPREHENSION|PARAGRAPH|QUESTION\s*STEM|COMMON\s*DATA|DIRECTION[S]?\s*(?:FOR|\()|READ\s+THE\s+FOLLOWING)/i;
+            const PROTECTED_CONTENT_RX = /^(?:(?:Q(?:uestion|\.)?\s*)?\d{1,3}\s*[\.\)\:\[]|\(\d{1,3}\)|\[\d{1,3}\]|\([A-Da-d]\)|[A-D]\)\s|PART\s+[\dIVXA-Z]|SECTION[\s\-]|EXERCISE|PASSAGE|COMPREHENSION|LINKED\s*COMPREHENSION|PARAGRAPH|QUESTION\s*STEM|COMMON\s*(?:DATA|CONTENT|INFORMATION|PARAGRAPH|PASSAGE)|DIRECTION[S]?\s*(?:FOR|\()|INSTRUCTION[S]?\s*(?:FOR|\()|READ\s+THE\s+FOLLOWING|FOR\s+(?:Q(?:uestion)?\.?|QUESTIONS?)\s*\d|ANSWER\s+Q\.?\s*\d)/i;
             const STANDALONE_PAGE_NUM_RX = /^(?:page\s*\d+(?:\s*(?:of|\/)\s*\d+)?|-\s*\d+\s*-|\[\s*\d+\s*\]|\d{1,3})$/i;
-            const FOOTER_BOILERPLATE_RX = /^(?:www\.|https?:\/\/|reg\.?\s*&?\s*corp|corporate\s*office|resonance\s*eduventures|allen\s*career\s*institute|fiitjee\s*ltd|base\s*educational|sri\s*chaitanya|narayana|pw\s*vidyapeeth|copyright|all\s*rights\s*reserved|space\s*for\s*rough\s*work|rough\s*work)/i;
+            const FOOTER_BOILERPLATE_RX = /^(?:www\.|https?:\/\/|reg\.?\s*&?\s*corp|corporate\s*office|resonance\s*eduventures|allen\s*career\s*institute|fiitjee\s*ltd|base\s*educational|sri\s*chaitanya|narayana|pw\s*vidyapeeth|copyright|all\s*rights\s*reserved|space\s*for\s*rough\s*work|rough\s*work|paper\s*code\s*:|test\s*id\s*:)/i;
 
             const perPageLines = allPageRawTokens.map(toks => this.groupTokensIntoLines(toks));
 
@@ -912,7 +926,7 @@
                 }
             }
 
-            const minRepeat = numPages >= 5 ? Math.max(3, Math.ceil(numPages * 0.40)) : (numPages >= 3 ? 2 : 99);
+            const minRepeat = numPages >= 5 ? Math.max(3, Math.ceil(numPages * 0.38)) : (numPages >= 2 ? 2 : 99);
             const repeatedHeaders = new Set([...headerPatterns.entries()].filter(([, c]) => c >= minRepeat).map(([k]) => k));
             const repeatedFooters = new Set([...footerPatterns.entries()].filter(([, c]) => c >= minRepeat).map(([k]) => k));
 
@@ -960,22 +974,58 @@
     };
 
     // ========================================================================
-    // MODULE 3: TABLE-SAFE RECURSIVE XY-CUT & MIXED-LAYOUT PARTITIONER
+    // MODULE 3: TABLE-SAFE RECURSIVE XY-CUT, SECTION TRACKER & MULTI-STEM SLICER (v5.0)
     // ========================================================================
     const LayoutPartitioner = {
-        SECTION_BANNER_RX: /^(?:PART|SECTION|SUB[\-\s]?SECTION|EXERCISE|LEVEL|DPP|WORKSHEET|SHEET|MODULE|STAGE|TYPE|CATEGORY)[\s\-\:\.]*(?:[IVX\dA-Z]+)?(?:\s*[\:\-\(\[]|\s+(?:PHYSICS|CHEMISTRY|MATHEMATICS|MATHS|SINGLE|MULTIPLE|INTEGER|NUMERICAL|MATRIX|MATCH|COMPREHENSION|PARAGRAPH|SUBJECTIVE|ASSERTION)|$)/i,
+        SECTION_BANNER_RX: /^(?:(?:PART|SECTION|SUB[\-\s]?SECTION|EXERCISE|LEVEL|DPP|WORKSHEET|SHEET|MODULE|STAGE|TYPE|CATEGORY)[\s\-\:\.]*(?:[IVX\dA-Z]+(?:\s*\([ivx\da-z]+\))?)?(?:\s*[\:\-\(\[]|\s+(?:PHYSICS|CHEMISTRY|MATHEMATICS|MATHS|SINGLE|MULTIPLE|ONE\s+OR\s+MORE|INTEGER|NUMERICAL|MATRIX|MATCH|MATCHING|COMPREHENSION|PARAGRAPH|PASSAGE|QUESTION\s*STEM|SUBJECTIVE|ASSERTION)|$)|(?:SINGLE\s+CORRECT|ONE\s+OR\s+MORE\s+THAN\s+ONE\s+CORRECT|INTEGER\s+(?:VALUE\s+)?TYPE|NUMERICAL\s+(?:VALUE\s+)?TYPE|MATRIX\s*[\-\s]*MATCH\s*TYPE|MATCHING\s+LIST\s+TYPE|PARAGRAPH\s+TYPE|COMPREHENSION\s+TYPE|LINKED\s+COMPREHENSION\s+TYPE)\b)/i,
         SUBJECT_ONLY_RX: /^(?:PART[\s\-]*[IVX1-3A-C][\s\:\-]*)?(PHYSICS|CHEMISTRY|MATHEMATICS|MATHS)\s*(?:\(.*?\))?$/i,
-        PASSAGE_START_RX: /^(?:(?:QUESTION\s*STEM|COMMON\s*DATA(?:\s*QUESTIONS?)?|LINKED\s*COMPREHENSION|COMPREHENSION|PARAGRAPH|PASSAGE)(?:\s*(?:FOR|TYPE|NO\.?|#|-|–|:|\(|\"|'|“|[IVX\dA-Z]\b))?|DIRECTION[S]?\s*(?:FOR\b|\(\s*Q)|READ\s+THE\s+FOLLOWING\s+(?:PASSAGE|PARAGRAPH|COMPREHENSION|DATA|INFORMATION|STEM))/i,
+        PASSAGE_START_RX: /^(?:(?:QUESTION\s*STEM|COMMON\s*(?:DATA|CONTENT|INFORMATION|PARAGRAPH|PASSAGE)(?:\s*(?:FOR|QUESTIONS?))?|LINKED\s*COMPREHENSION|COMPREHENSION|PARAGRAPH|PASSAGE)(?:\s*(?:FOR|TYPE|NO\.?|#|-|–|—|:|\(|\"|'|“|[IVX\dA-Z]\b)|$)|(?:DIRECTION|INSTRUCTION)[S]?\s*(?:FOR\b|\(\s*Q|\(\s*\d|:)|READ\s+THE\s+FOLLOWING\s+(?:PASSAGE|PARAGRAPH|COMPREHENSION|WRITE[\-\s]?UP|DATA|INFORMATION|STEM|TABLE|CASE)|FOR\s+(?:QUESTION(?:\s*NOS?\.?|S)?|Q\.?\s*NOS?\.?|Q\.?)\s*\d{1,3}\s*(?:TO|\-|–|—|&|AND|,)|(?:QUESTION(?:\s*NOS?\.?|S)?|Q\.?\s*NOS?\.?|Q\.?)\s*\d{1,3}\s*(?:TO|\-|–|—|&|AND|,)\s*(?:Q\.?\s*)?\d{1,3}\s*(?:ARE\s+BASED|BASED\s+ON|REFER\s+TO|:)|ANSWER\s+(?:Q\.?\s*\d{1,3}|QUESTIONS?\s*\d{1,3})\s*(?:,|&|AND|TO|\-|–)\s*(?:Q\.?\s*)?\d{1,3})/i,
         STEM_RANGE_RX: /(?:question(?:\s*nos?\.?|s)?|q\.?\s*nos?\.?|q\.?)\s*(\d{1,3})(?:\s*,\s*(?:q\.?\s*)?(\d{1,3}))*\s*(?:to|\-|–|—|&|and|,)\s*(?:q\.?\s*)?(\d{1,3})/i,
         STEM_BARE_RANGE_RX: /\(\s*(\d{1,3})\s*(?:to|\-|–|—|&|and)\s*(\d{1,3})\s*\)/i,
+        INSTRUCTION_LINE_RX: /\b(?:this\s+section\s+contains|maximum\s+marks|full\s+marks|partial\s+marks|zero\s+marks|negative\s+marks|marking\s+scheme|each\s+question\s+has\s+(?:four|4)\s+options|one\s+or\s+more\s+than\s+one\s+option|answer\s+to\s+each\s+question\s+is\s+a\s+(?:numerical|single|non-negative|integer)|for\s+each\s+question,?\s+enter\s+the\s+correct|if\s+none\s+of\s+the\s+options|truncated\/rounded|rounded[\-\s]?off\s+to\s+the\s+second\s+decimal|based\s+on\s+each\s+paragraph,?\s+there\s+are)\b/i,
+        ANSWER_KEY_HEADER_RX: /^(?:(?:PART\s*\d+\s*[:\-]?\s*)?(?:ANSWER\s*KEY[S]?|ANSWERS?\s*(?:&|AND)\s*HINTS?|HINTS?\s*(?:&|AND)\s*SOLUTIONS?|DETAILED\s*SOLUTIONS?|SOLUTIONS?|KEY\s*(?:&|AND)\s*SOLUTIONS?)(?:\s*[:\-\(\[].*)?)$/i,
+        MATRIX_LEFT_RX: /\b(?:COLUMN|LIST)\s*[\-\s]*(?:I|1)\b/i,
+        MATRIX_RIGHT_RX: /\b(?:COLUMN|LIST)\s*[\-\s]*(?:II|2)\b/i,
+
+        detectSectionType(txt) {
+            const s = String(txt || '');
+            if (/\b(?:paragraph|comprehension|passage|question\s*stem|common\s*data)\b/i.test(s)) return 'STEM_SECTION';
+            if (/\b(?:matrix|matching\s*list)\b/i.test(s)) return 'MATRIX_SECTION';
+            return 'NORMAL';
+        },
+
+        extractSectionLabel(txt) {
+            const s = String(txt || '').trim();
+            const m = s.match(/\b(SECTION\s*[-–:]?\s*[IVX0-9A-Z]+(?:\s*\([ivx0-9a-z]+\))?)/i);
+            if (m) return m[1].replace(/\s+/g, ' ').toUpperCase();
+            return s.slice(0, 40);
+        },
+
+        isInstructionBoilerplateBlock(lines) {
+            if (!Array.isArray(lines) || lines.length === 0) return false;
+            const joined = lines.map(l => l.text).join(' ');
+            if (this.isStemHeaderLine(lines[0]?.text || '')) return false;
+            if (/(?:\([A-D]\)|\b[A-D]\)\s)/.test(joined)) return false;
+            const instHits = lines.filter(l => this.INSTRUCTION_LINE_RX.test(l.text)).length;
+            if (instHits >= 2) return true;
+            if (instHits === 1 && lines.length <= 4 && joined.length < 320 && !/\b(?:find|calculate|determine|mass|velocity|circle|reaction|compound|equation|figure)\b/i.test(joined)) {
+                return true;
+            }
+            return false;
+        },
 
         isStemHeaderLine(rawText) {
             const txt = String(rawText || '').trim();
             if (!txt || txt.length < 7) return false;
-            // Reject section titles like "SECTION-II (Paragraph Type)" — those are handled by SECTION_BANNER_RX
             if (this.SECTION_BANNER_RX.test(txt)) return false;
-            // Reject lines that are clearly an option or a regular numbered question body
-            if (/^\s*(?:\([A-Da-d]\)|[A-D]\)|(?:Q\.?\s*)?\d{1,3}\s*[\.\)])/i.test(txt)) return false;
+            if (/^\s*(?:\([A-Da-d]\)|[A-D]\)\s)/i.test(txt)) return false;
+            // Reject normal single-question starts like "1) Answer the following by appropriately matching..."
+            // UNLESS the line literally starts with a multi-question range ("Q.13 to Q.15 are based on...")
+            const startsSingleNum = /^\s*(?:Q(?:uestion)?\.?\s*)?\d{1,3}\s*[\.\)]/i.test(txt);
+            if (startsSingleNum) {
+                const isExplicitRangeStart = /^\s*(?:Q(?:uestion)?\.?\s*)?\d{1,3}\s*(?:to|\-|–|—|&|and)\s*(?:Q\.?\s*)?\d{1,3}\b/i.test(txt);
+                if (!isExplicitRangeStart) return false;
+            }
             return this.PASSAGE_START_RX.test(txt);
         },
 
@@ -983,11 +1033,19 @@
             const line1 = String(lines?.[lineIdx]?.text || '').trim();
             if (!this.isStemHeaderLine(line1)) return null;
 
-            // Check line 1 + line 2 combined in case the Q-range is printed on the subtitle line
-            const line2 = String(lines?.[lineIdx + 1]?.text || '').trim();
-            const useLine2 = line2 && !/^\s*(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(line2) &&
-                /(?:question|q\.?\s*no|for\s+q|\(\s*q?\.?\s*\d+\s*(?:to|\-|–|&|and))/i.test(line2);
-            const combined = useLine2 ? `${line1} ${line2}` : line1;
+            // Inspect up to 2 subtitle lines in case the Q-range sits on line 2 or 3 (e.g. PARAGRAPH "A" / (Q.11 to Q.13))
+            const parts = [line1];
+            for (let k = 1; k <= 2; k++) {
+                const nextTxt = String(lines?.[lineIdx + k]?.text || '').trim();
+                if (!nextTxt) break;
+                if (/^\s*(?:Q\.?\s*\d{1,3}\s*[\.\)]|\d{1,3}\s*[\.\)])/i.test(nextTxt)) break;
+                if (/(?:question|q\.?\s*no|for\s+q|\(\s*q?\.?\s*\d+\s*(?:to|\-|–|&|and))/i.test(nextTxt)) {
+                    parts.push(nextTxt);
+                } else {
+                    break;
+                }
+            }
+            const combined = parts.join(' ');
 
             let fromQ = null;
             let toQ = null;
@@ -1007,42 +1065,47 @@
             return {
                 lineIdx,
                 topNorm: lines[lineIdx].topNorm,
-                title: line1.slice(0, 85),
+                title: line1.slice(0, 88),
                 text: combined,
                 fromQ,
                 toQ,
                 expectedCount
             };
         },
-        ANSWER_KEY_HEADER_RX: /(?:^|\b)(?:ANSWER\s*KEY[S]?|ANSWERS?\s*(?:&|AND)?\s*HINTS?|HINTS?\s*(?:&|AND)?\s*SOLUTIONS?|DETAILED\s*SOLUTIONS?|SOLUTIONS?)\b/i,
-        MATRIX_LEFT_RX: /\b(?:COLUMN|LIST)\s*[\-\s]*(?:I|1)\b/i,
-        MATRIX_RIGHT_RX: /\b(?:COLUMN|LIST)\s*[\-\s]*(?:II|2)\b/i,
 
         detectAnswerKeyPage(lines, fullText, alreadyInPostSection = false, parseValues = false) {
-            const topLines = (lines || []).slice(0, 7);
+            const topLines = (lines || []).slice(0, 8);
             const hasHeaderLine = topLines.some(l => {
                 const t = l.text.trim();
-                return t.length <= 60 && this.ANSWER_KEY_HEADER_RX.test(t);
+                if (/^(?:\([A-Da-d]\)|[A-D]\)|(?:Q\.?\s*)?\d{1,3}\s*[\.\)])/i.test(t)) return false;
+                return t.length <= 55 && this.ANSWER_KEY_HEADER_RX.test(t);
             });
 
-            const solMarkers = (fullText.match(/\b(?:Explain\s*Question|Question\s*Explanation|Final\s*Answer|Concept)\s*:/gi) || []).length;
-            const isSolutionBody = solMarkers >= 2;
+            const solMarkers = (fullText.match(/\b(?:Explain\s*Question|Question\s*Explanation|Final\s*Answer|Concept|Solution)\s*:/gi) || []).length;
+            const isSolutionBody = solMarkers >= 2 || topLines.some(l => /^(?:HINTS?\s*(?:&|AND)?\s*)?(?:DETAILED\s*)?SOLUTIONS?$/i.test(l.text.trim()));
 
             const pairMatches = fullText.match(/(?:^|\s)(?:Q\.?\s*)?(\d{1,3})\s*[\.\)\:\-]\s*(?:\(?[A-D](?:\s*,\s*[A-D])*\)?|\d+(?:\.\d+)?)(?=\s|$)/gi) || [];
             const isDenseKeyGrid = pairMatches.length >= 12 && fullText.length / Math.max(1, pairMatches.length) < 35;
 
             const hasHorizontalKeyTable = lines.some(l => /^Q\.?\s+\d+/.test(l.text)) &&
-                lines.some(l => /^(?:A\.?|Ans\.?)\s+(?:\d|[A-D]\b)/i.test(l.text));
+                lines.some(l => /^(?:A\.?|Ans\.?)\s+(?:-?\d|[A-D]\b)/i.test(l.text));
 
             const isPostQuestionPage = Boolean(alreadyInPostSection || hasHeaderLine || isSolutionBody || isDenseKeyGrid || hasHorizontalKeyTable);
             if (!isPostQuestionPage) {
-                return { isAnswerKey: false, isSolutionPage: false, parsedAnswers: {}, parsedHints: {} };
+                return { isAnswerKey: false, isSolutionPage: false, isPureAnswerKeyTable: false, parsedAnswers: {}, parsedHints: {} };
             }
+
+            const isPureAnswerKeyTable = !isSolutionBody && (
+                hasHorizontalKeyTable ||
+                isDenseKeyGrid ||
+                topLines.some(l => /^ANSWER\s*KEY[S]?$/i.test(l.text.trim())) ||
+                lines.some(l => /^Q\.?\s*$/i.test(l.text.trim())) && lines.some(l => /^A(?:ns)?\.?\s*$/i.test(l.text.trim()))
+            );
 
             const parsedAnswers = {};
             const parsedHints = {};
 
-            if (parseValues) {
+            if (parseValues && !isSolutionBody) {
                 for (let i = 0; i < lines.length - 1; i++) {
                     const qLine = lines[i].text.trim();
                     if (/^Q\.?\s+\d+/i.test(qLine)) {
@@ -1063,19 +1126,18 @@
                         }
                     }
                 }
-                if (!isSolutionBody) {
-                    const pairRx = /(?:^|\s)(?:Q\.?\s*)?(\d{1,3})\s*[\.\)\:\-]\s*(\(?[A-D](?:\s*,\s*[A-D])*\)?|-?\d+(?:\.\d+)?)(?=\s|$)/gi;
-                    let m;
-                    while ((m = pairRx.exec(fullText)) !== null) {
-                        const qn = String(parseInt(m[1], 10));
-                        if (!parsedAnswers[qn]) parsedAnswers[qn] = m[2].trim();
-                    }
+                const pairRx = /(?:^|\s)(?:Q\.?\s*)?(\d{1,3})\s*[\.\)\:\-]\s*(\(?[A-D](?:\s*,\s*[A-D])*\)?|-?\d+(?:\.\d+)?)(?=\s|$)/gi;
+                let m;
+                while ((m = pairRx.exec(fullText)) !== null) {
+                    const qn = String(parseInt(m[1], 10));
+                    if (!parsedAnswers[qn]) parsedAnswers[qn] = m[2].trim();
                 }
             }
 
             return {
                 isAnswerKey: true,
-                isSolutionPage: isSolutionBody || /SOLUTIONS?/i.test(topLines.map(l => l.text).join(' ')),
+                isSolutionPage: isSolutionBody,
+                isPureAnswerKeyTable,
                 parsedAnswers,
                 parsedHints
             };
@@ -1089,13 +1151,13 @@
                 const lines = PDFVectorExtractor.groupTokensIntoLines(pd.cleanTokens || pd.rawTokens || []);
                 const wideProse = lines.filter(l =>
                     l.xmin < 220 && l.xmax > 690 && l.text.length >= 38 &&
-                    !this.SECTION_BANNER_RX.test(l.text)
+                    !this.SECTION_BANNER_RX.test(l.text) && !this.isStemHeaderLine(l.text)
                 );
                 if (wideProse.length >= 2) {
                     fullWidthProsePages++;
-                } else if (lines.length >= 12) {
+                } else if (lines.length >= 10) {
                     const hasLeftAnchor = lines.some(l => l.xmin < 200 && /^(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(l.text));
-                    const hasRightAnchor = lines.some(l => l.xmin > 480 && l.xmin < 640 && /^(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(l.text));
+                    const hasRightAnchor = lines.some(l => l.xmin > 475 && l.xmin < 640 && /^(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(l.text));
                     if (hasLeftAnchor && hasRightAnchor) clearTwoColPages++;
                 }
             }
@@ -1103,7 +1165,7 @@
             const total = Math.max(1, questionPages.length);
             return {
                 isPredominantlySingleCol: fullWidthProsePages >= Math.max(1, Math.ceil(total * 0.55)) && clearTwoColPages === 0,
-                isPredominantlyTwoCol: clearTwoColPages >= Math.max(1, Math.ceil(total * 0.50)),
+                isPredominantlyTwoCol: clearTwoColPages >= Math.max(1, Math.ceil(total * 0.45)),
                 fullWidthProsePages,
                 clearTwoColPages
             };
@@ -1142,18 +1204,18 @@
                     const leftLines = PDFVectorExtractor.groupTokensIntoLines(leftToks);
                     const rightLines = PDFVectorExtractor.groupTokensIntoLines(rightToks);
 
-                    if (leftLines.length < 3 || rightLines.length < 3) return false;
+                    if (leftLines.length < 2 || rightLines.length < 2) return false;
 
                     const rightAnchors = rightLines.filter(l =>
                         l.xmin <= gutterX + 95 && /^(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])(?:\s|$)/i.test(l.text)
                     );
-                    const rightProse = rightLines.filter(l => (l.xmax - l.xmin) > 200 && l.text.length >= 25);
+                    const rightProse = rightLines.filter(l => (l.xmax - l.xmin) > 190 && l.text.length >= 22);
 
                     if (docConsensus?.isPredominantlySingleCol) {
                         if (rightAnchors.length === 0 || rightProse.length < 2) return false;
                     } else {
                         const maxRightX = Math.max(...rightLines.map(l => l.xmax), 0);
-                        if (rightAnchors.length === 0 && (rightProse.length < 2 || maxRightX < 760)) {
+                        if (rightAnchors.length === 0 && (rightProse.length < 2 || maxRightX < 750)) {
                             return false;
                         }
                     }
@@ -1247,6 +1309,126 @@
             return { isTwoColumn: false, gutterX: 500, reason: 'single-column' };
         },
 
+        /**
+         * Iteratively splits ALL full-width Question Stems / Paragraphs sitting above
+         * 2-column follow-up questions within a ySlice (handles 1, 2, 3+ stems per page!).
+         */
+        splitFullWidthStemsInSlice(sl, bodyTokens, maskObj, rulingLines, docConsensus, cfg) {
+            const results = [];
+            let curYMin = sl.ymin;
+            let guard = 0;
+
+            while (curYMin < sl.ymax - 24 && guard++ < 8) {
+                const subTokens = bodyTokens.filter(t => t.yMid >= curYMin && t.yMid <= sl.ymax);
+                const subLines = PDFVectorExtractor.groupTokensIntoLines(subTokens);
+                const stemLineIdx = subLines.findIndex(l =>
+                    this.isStemHeaderLine(l.text) &&
+                    ((l.xmin < 360 && l.xmax > 560) || Math.abs((l.xmin + l.xmax) / 2 - 500) < 175)
+                );
+
+                if (stemLineIdx < 0) {
+                    results.push({
+                        ...sl,
+                        ymin: curYMin,
+                        startsAfterSectionBanner: curYMin === sl.ymin ? sl.startsAfterSectionBanner : false
+                    });
+                    return results;
+                }
+
+                const stemStartY = Math.max(curYMin, Math.floor(subLines[stemLineIdx].topNorm - 5));
+                let firstPostStemQIdx = -1;
+                for (let li = stemLineIdx + 1; li < subLines.length; li++) {
+                    const ln = subLines[li];
+                    if (/^(?:Q(?:uestion|\.)?\s*\d{1,3}|\d{1,3}\s*[\.\)])(?:\s|$)/i.test(ln.text.trim()) &&
+                        (ln.xmin < 195 || (ln.xmin > 465 && ln.xmin < 645))) {
+                        firstPostStemQIdx = li;
+                        break;
+                    }
+                    if (li > stemLineIdx + 1 && this.isStemHeaderLine(ln.text)) {
+                        firstPostStemQIdx = li;
+                        break;
+                    }
+                }
+
+                if (firstPostStemQIdx <= stemLineIdx) {
+                    results.push({
+                        ...sl,
+                        ymin: curYMin,
+                        startsAfterSectionBanner: curYMin === sl.ymin ? sl.startsAfterSectionBanner : false
+                    });
+                    return results;
+                }
+
+                const splitY = Math.max(stemStartY + 22, Math.floor(subLines[firstPostStemQIdx].topNorm - 4));
+                const stemProseWide = subLines
+                    .slice(stemLineIdx, firstPostStemQIdx)
+                    .some(l => l.xmin < 320 && l.xmax > 640);
+
+                // Find if another full-width stem exists below splitY; check column split ONLY up to that next stem!
+                let lowerCheckEndY = sl.ymax;
+                for (let li = firstPostStemQIdx + 1; li < subLines.length; li++) {
+                    const ln = subLines[li];
+                    if (this.isStemHeaderLine(ln.text) && ((ln.xmin < 360 && ln.xmax > 560) || Math.abs((ln.xmin + ln.xmax) / 2 - 500) < 175)) {
+                        lowerCheckEndY = Math.max(splitY + 24, Math.floor(ln.topNorm - 5));
+                        break;
+                    }
+                }
+
+                const lowerTokens = subTokens.filter(t => t.yMid >= splitY && t.yMid <= lowerCheckEndY);
+                const lowerColCheck = this.detectZoneColumnSplit(lowerTokens, maskObj, rulingLines, splitY, lowerCheckEndY, docConsensus, cfg);
+
+                if (!stemProseWide || !lowerColCheck.isTwoColumn) {
+                    results.push({
+                        ...sl,
+                        ymin: curYMin,
+                        startsAfterSectionBanner: curYMin === sl.ymin ? sl.startsAfterSectionBanner : false
+                    });
+                    return results;
+                }
+
+                // Emit any content above this stem
+                if (stemStartY - curYMin >= 26) {
+                    results.push({
+                        ...sl,
+                        ymin: curYMin,
+                        ymax: stemStartY,
+                        startsAfterSectionBanner: curYMin === sl.ymin ? sl.startsAfterSectionBanner : false,
+                        followedBySectionBanner: false
+                    });
+                }
+                // Emit the full-width Stem slice
+                results.push({
+                    ...sl,
+                    ymin: stemStartY,
+                    ymax: splitY,
+                    forceSingleColumn: true,
+                    isFullWidthStemSlice: true,
+                    startsAfterSectionBanner: false,
+                    followedBySectionBanner: false
+                });
+                // Emit the 2-column follow-up slice up to lowerCheckEndY
+                if (lowerCheckEndY < sl.ymax - 24) {
+                    results.push({
+                        ...sl,
+                        ymin: splitY,
+                        ymax: lowerCheckEndY,
+                        startsAfterSectionBanner: false,
+                        followedBySectionBanner: false
+                    });
+                    curYMin = lowerCheckEndY;
+                } else {
+                    results.push({
+                        ...sl,
+                        ymin: splitY,
+                        ymax: sl.ymax,
+                        startsAfterSectionBanner: false
+                    });
+                    return results;
+                }
+            }
+            return results.length > 0 ? results : [sl];
+        },
+
         partitionPageIntoReadingZones(tokens, maskObj, rulingLines, headerCutY, footerCutY, docConsensus, pageNum, carryState, cfg = DEFAULT_CONFIG) {
             const bodyTokens = tokens.filter(t => t.botNorm > headerCutY && t.topNorm < footerCutY);
             const allLines = PDFVectorExtractor.groupTokensIntoLines(bodyTokens);
@@ -1255,9 +1437,9 @@
             for (const ln of allLines) {
                 const txt = ln.text.trim();
                 const center = (ln.xmin + ln.xmax) / 2;
-                const isCentered = Math.abs(center - 500) < 165;
+                const isCentered = Math.abs(center - 500) < 175;
                 const crossesMiddle = ln.xmin < 420 && ln.xmax > 580;
-                const isShortHeader = txt.length <= 52;
+                const isShortHeader = txt.length <= 58;
 
                 if ((crossesMiddle || isCentered || isShortHeader) &&
                     (this.SECTION_BANNER_RX.test(txt) || this.SUBJECT_ONLY_RX.test(txt))) {
@@ -1270,11 +1452,14 @@
                         ymin: Math.max(headerCutY, ln.topNorm - 4),
                         ymax: Math.min(footerCutY, ln.botNorm + 4),
                         text: txt,
-                        subjectOverride: detectedSubject
+                        subjectOverride: detectedSubject,
+                        sectionType: this.detectSectionType(txt),
+                        sectionLabel: this.extractSectionLabel(txt)
                     });
                 }
             }
 
+            // Merge immediately stacked PART + SECTION banners (e.g. "PART 1 : PHYSICS" right above "SECTION-II") into 1 sectionRunId bump
             const ySlices = [];
             let curY = headerCutY;
             let hasBannerAbove = Boolean(carryState.pendingSectionBanner);
@@ -1283,18 +1468,32 @@
             for (let bIdx = 0; bIdx < splitBands.length; bIdx++) {
                 const b = splitBands[bIdx];
                 if (b.ymin - curY >= 24) {
-                    const isPage1TitleHeader = (pageNum === 1 && curY === headerCutY && bIdx === 0);
-                    if (!isPage1TitleHeader) {
+                    const preLines = allLines.filter(l => l.yMid >= curY && l.yMid <= b.ymin);
+                    const isPage1TitleHeader = (pageNum === 1 && curY === headerCutY && bIdx === 0 && !preLines.some(l => /^(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(l.text)));
+                    if (!isPage1TitleHeader && preLines.length > 0 && !this.isInstructionBoilerplateBlock(preLines)) {
                         ySlices.push({
                             ymin: curY,
                             ymax: b.ymin,
                             subjectOverride: carryState.runningSubject,
+                            sectionRunId: carryState.sectionRunId,
+                            sectionLabel: carryState.sectionLabel,
+                            sectionType: carryState.sectionType,
                             startsAfterSectionBanner: hasBannerAbove,
                             followedBySectionBanner: true
                         });
                     }
                 }
+                const prevBand = bIdx > 0 ? splitBands[bIdx - 1] : null;
+                const isStackedRightBelowPrevBand = prevBand && (b.ymin - prevBand.ymax < 45) &&
+                    allLines.filter(l => l.yMid > prevBand.ymax && l.yMid < b.ymin).length === 0;
+                if (!isStackedRightBelowPrevBand) {
+                    carryState.sectionRunId = (carryState.sectionRunId || 0) + 1;
+                }
                 if (b.subjectOverride) carryState.runningSubject = b.subjectOverride;
+                if (b.sectionLabel) carryState.sectionLabel = b.sectionLabel;
+                if (b.sectionType !== 'NORMAL' || !isStackedRightBelowPrevBand) {
+                    carryState.sectionType = b.sectionType;
+                }
                 hasBannerAbove = true;
                 curY = b.ymax;
             }
@@ -1305,6 +1504,9 @@
                     ymin: curY,
                     ymax: footerCutY,
                     subjectOverride: carryState.runningSubject,
+                    sectionRunId: carryState.sectionRunId,
+                    sectionLabel: carryState.sectionLabel,
+                    sectionType: carryState.sectionType,
                     startsAfterSectionBanner: hasBannerAbove,
                     followedBySectionBanner: false
                 });
@@ -1317,65 +1519,18 @@
                     ymin: headerCutY,
                     ymax: footerCutY,
                     subjectOverride: carryState.runningSubject,
+                    sectionRunId: carryState.sectionRunId,
+                    sectionLabel: carryState.sectionLabel,
+                    sectionType: carryState.sectionType,
                     startsAfterSectionBanner: false,
                     followedBySectionBanner: false
                 });
             }
 
-            // Expand any ySlice that has a FULL-WIDTH Question Stem/Paragraph sitting above 2-column follow-up questions!
             const expandedSlices = [];
             for (const sl of ySlices) {
-                const sliceTokens = bodyTokens.filter(t => t.yMid >= sl.ymin && t.yMid <= sl.ymax);
-                const sliceLines = PDFVectorExtractor.groupTokensIntoLines(sliceTokens);
-                const firstStemLineIdx = sliceLines.findIndex(l =>
-                    this.isStemHeaderLine(l.text) &&
-                    (l.xmin < 360 && l.xmax > 560 || Math.abs((l.xmin + l.xmax) / 2 - 500) < 170)
-                );
-
-                if (firstStemLineIdx >= 0) {
-                    // Find where the full-width stem ends (first line after stem that looks like a Q-anchor in left/right col)
-                    const stemStartY = Math.max(sl.ymin, Math.floor(sliceLines[firstStemLineIdx].topNorm - 5));
-                    let firstPostStemQIdx = -1;
-                    for (let li = firstStemLineIdx + 1; li < sliceLines.length; li++) {
-                        const ln = sliceLines[li];
-                        if (/^(?:Q(?:uestion|\.)?\s*\d{1,3}|\d{1,3}\s*[\.\)])(?:\s|$)/i.test(ln.text.trim()) &&
-                            (ln.xmin < 180 || (ln.xmin > 470 && ln.xmin < 640))) {
-                            firstPostStemQIdx = li;
-                            break;
-                        }
-                    }
-
-                    if (firstPostStemQIdx > firstStemLineIdx) {
-                        const splitY = Math.max(stemStartY + 22, Math.floor(sliceLines[firstPostStemQIdx].topNorm - 4));
-                        const lowerTokens = sliceTokens.filter(t => t.yMid >= splitY);
-                        const lowerColCheck = this.detectZoneColumnSplit(lowerTokens, maskObj, rulingLines, splitY, sl.ymax, docConsensus, cfg);
-                        const stemProseWide = sliceLines
-                            .slice(firstStemLineIdx, firstPostStemQIdx)
-                            .some(l => l.xmin < 320 && l.xmax > 640);
-
-                        if (stemProseWide && lowerColCheck.isTwoColumn) {
-                            if (stemStartY - sl.ymin >= 28) {
-                                expandedSlices.push({ ...sl, ymax: stemStartY, followedBySectionBanner: false });
-                            }
-                            expandedSlices.push({
-                                ...sl,
-                                ymin: stemStartY,
-                                ymax: splitY,
-                                forceSingleColumn: true,
-                                isFullWidthStemSlice: true,
-                                followedBySectionBanner: false
-                            });
-                            expandedSlices.push({
-                                ...sl,
-                                ymin: splitY,
-                                ymax: sl.ymax,
-                                startsAfterSectionBanner: false
-                            });
-                            continue;
-                        }
-                    }
-                }
-                expandedSlices.push(sl);
+                const subSlices = this.splitFullWidthStemsInSlice(sl, bodyTokens, maskObj, rulingLines, docConsensus, cfg);
+                for (const ss of subSlices) expandedSlices.push(ss);
             }
 
             const orderedZones = [];
@@ -1391,6 +1546,9 @@
                         xmin: 8, xmax: Math.max(430, colInfo.gutterX - 4),
                         ymin: sl.ymin, ymax: sl.ymax,
                         subjectOverride: sl.subjectOverride,
+                        sectionRunId: sl.sectionRunId,
+                        sectionLabel: sl.sectionLabel,
+                        sectionType: sl.sectionType,
                         startsAfterSectionBanner: sl.startsAfterSectionBanner,
                         followedBySectionBanner: sl.followedBySectionBanner,
                         gutterX: colInfo.gutterX
@@ -1400,6 +1558,9 @@
                         xmin: Math.min(570, colInfo.gutterX + 4), xmax: 992,
                         ymin: sl.ymin, ymax: sl.ymax,
                         subjectOverride: sl.subjectOverride,
+                        sectionRunId: sl.sectionRunId,
+                        sectionLabel: sl.sectionLabel,
+                        sectionType: sl.sectionType,
                         startsAfterSectionBanner: false,
                         followedBySectionBanner: sl.followedBySectionBanner,
                         gutterX: colInfo.gutterX
@@ -1410,6 +1571,9 @@
                         xmin: 8, xmax: 992,
                         ymin: sl.ymin, ymax: sl.ymax,
                         subjectOverride: sl.subjectOverride,
+                        sectionRunId: sl.sectionRunId,
+                        sectionLabel: sl.sectionLabel,
+                        sectionType: sl.sectionType,
                         startsAfterSectionBanner: sl.startsAfterSectionBanner,
                         followedBySectionBanner: sl.followedBySectionBanner,
                         gutterX: 500
@@ -1421,21 +1585,55 @@
     };
 
     // ========================================================================
-    // MODULE 4: MONOTONIC SEQUENCE ANCHOR GRAPH SOLVER (VITERBI / DP)
+    // MODULE 4: SECTION-SEGMENTED MONOTONIC ANCHOR GRAPH SOLVER (v5.0)
     // ========================================================================
     const AnchorSequenceSolver = {
         REJECT_LINE_RX: [
-            /^\s*\([A-Da-d]\)\s*/,
+            /^\s*\([A-Da-d]\)(?:\s|$)/,
             /^\s*[A-D]\s*[\)\.]\s+/,
-            /^\s*\([P-Tp-t]\)\s*/,
-            /^\s*\((?:i|ii|iii|iv|v|vi)\)\s*/i,
+            /^\s*\([P-Tp-t]\)(?:\s|$)/,
+            /^\s*\((?:i|ii|iii|iv|v|vi|I|II|III|IV|V|VI)\)(?:\s|$)/,
             /^\s*(?:Statement|Assertion|Reason|Column|List)[\s\-]*(?:I|II|1|2|A|B)\b/i,
             /^\s*(?:Option|Ans|Answer|Sol|Solution|Hint|Key)[\s\.\:\-]/i,
-            /^\s*\d+\s*(?:cm|mm|m|km|kg|g|mg|s|ms|Hz|N|J|W|V|A|K|mol|atm|Pa|eV|MeV|rad|deg|°|%)\b/i,
+            /^\s*\d+\s*(?:cm|mm|m|km|kg|g|mg|gm|s|ms|Hz|N|J|W|V|A|K|mol|atm|Pa|eV|MeV|rad|deg|°|%)\b/i,
             /^\s*\d+\s*[\+\-\*\/\=\<\>×÷]/
         ],
+        QUESTION_PROSE_START_RX: /^(?:find|identify|calculate|determine|compute|evaluate|number\s+of|total\s+number|how\s+many|which\s+of|select|choose|consider|let\s+|two\s+|three\s+|four\s+|a\s+|an\s+|the\s+|in\s+|for\s+|if\s+|when\s+|match\s+|answer\s+|group\s+|radius\s+|from\s+|given\s+|suppose\s+|assume\s+|prove\s+|show\s+that|what\s+is|the\s+value|a\s+particle|a\s+block)/i,
 
-        evaluateLineAsAnchor(line, colLeftMargin, prevLine, medLineH, colLines, lineIdx, tableBoxes = []) {
+        /**
+         * Finds the TRUE question-number left margin in a column by clustering the xmin
+         * of anchor-shaped lines (immune to wide tables, equations, or indented options).
+         */
+        computeAnchorLeftMargin(colLines, zoneXMin) {
+            if (!colLines || colLines.length === 0) return zoneXMin + 10;
+            const anchorLikeXs = [];
+            for (const ln of colLines) {
+                const t = ln.text.trim();
+                if (/^(?:(?:Q(?:uestion|\.)?|Prob(?:lem|\.)?|Ex(?:ample|\.)?|Illus(?:tration|\.)?)\s*\.?\s*\d{1,3}|\d{1,3}\s*[\.\)]|\(\d{1,3}\)|\[\d{1,3}\])/i.test(t)) {
+                    anchorLikeXs.push(ln.xmin);
+                }
+            }
+            if (anchorLikeXs.length >= 2) {
+                anchorLikeXs.sort((a, b) => a - b);
+                // Cluster into buckets within 16 norm units and prefer the leftmost cluster with >= 2 hits
+                const clusters = [];
+                for (const x of anchorLikeXs) {
+                    const last = clusters[clusters.length - 1];
+                    if (last && x - last.min <= 16) {
+                        last.vals.push(x);
+                    } else {
+                        clusters.push({ min: x, vals: [x] });
+                    }
+                }
+                const multi = clusters.find(c => c.vals.length >= 2 && c.min <= zoneXMin + 170);
+                if (multi) return Utils.median(multi.vals);
+                return anchorLikeXs[0];
+            }
+            const sortedXmins = colLines.map(l => l.xmin).sort((a, b) => a - b);
+            return sortedXmins[Math.floor(sortedXmins.length * 0.12)] ?? (zoneXMin + 10);
+        },
+
+        evaluateLineAsAnchor(line, colLeftMargin, prevLine, medLineH, colLines, lineIdx, tableBoxes = [], ctx = {}) {
             const txt = line.text.trim();
             if (!txt || txt.length < 2) return null;
 
@@ -1443,6 +1641,7 @@
                 if (rx.test(txt)) return null;
             }
             if (LayoutPartitioner.isStemHeaderLine(txt)) return null;
+            if (LayoutPartitioner.INSTRUCTION_LINE_RX.test(txt)) return null;
 
             // Never treat a numbered entry inside a Matrix-Match table box as a new question anchor!
             const insideTable = (tableBoxes || []).some(tb =>
@@ -1456,140 +1655,186 @@
             const relIndent = line.xmin - colLeftMargin;
             const gapAbove = prevLine ? (line.topNorm - prevLine.botNorm) : 28;
 
-            // 1. Explicit "Q.1", "Q1.", "Question 1", "Prob. 1", "Ex. 1", "Illus. 1"
-            const explicitRx = /^(?:Q(?:uestion|\.)?|Prob(?:lem|\.)?|Ex(?:ample|\.)?|Illus(?:tration|\.)?)\s*\.?\s*(\d{1,3}[a-zA-Z]?)(?:\s*\[.*?\]|\s*[\.\)\:\-\]]|\s+|$)/i;
+            // 1. Explicit "Q.1", "Q1.", "Q 1", "Question 1", "Prob. 1", "Ex. 1", "Illus. 1"
+            const explicitRx = /^(?:Q(?:uestion|\.)?|Prob(?:lem|\.)?|Ex(?:ample|\.)?|Illus(?:tration|\.)?)\s*\.?\s*0*(\d{1,3}[a-zA-Z]?)(?:\s*\[.*?\]|\s*[\.\)\:\-\]]|\s+|$)/i;
             const mExp = txt.match(explicitRx);
             if (mExp && relIndent < 145) {
                 const qStr = mExp[1];
                 const qInt = Utils.parseNumericQ(qStr);
                 if (qInt >= 1 && qInt <= 300) {
-                    let score = 11.5;
-                    if (relIndent < 32) score += 3.0;
+                    let score = 12.0;
+                    if (relIndent < 28) score += 3.2;
                     if (line.startsBold) score += 2.0;
                     if (gapAbove > medLineH * 0.45) score += 1.5;
                     return { qNumStr: qStr, qNumInt: qInt, baseScore: score, style: 'EXPLICIT_Q', isExplicit: true };
                 }
             }
 
-            // 2. Numeric prefix "12." or "12)" (including standalone "1)", "2)", "3)" at column left margin)
-            const numDotRx = /^(\d{1,3})\s*([\.\)])(?:\s+(.*))?$/;
+            // 2. Numeric prefix "12.", "12)", "01.", "12:", "12 -" (including standalone "1)", "3)" at column left margin!)
+            const numDotRx = /^0*(\d{1,3})\s*([\.\)\:])(?:\s+(.*))?$/;
             const mNum = txt.match(numDotRx);
-            if (mNum && relIndent < 65) {
+            if (mNum && relIndent < 62) {
                 const qStr = mNum[1];
                 const punct = mNum[2];
                 const rest = (mNum[3] || '').trim();
                 const qInt = Utils.parseNumericQ(qStr);
 
                 if (qInt >= 1 && qInt <= 250) {
-                    if (punct === '.' && /^\d/.test(rest)) return null;
-                    if (qInt >= 1 && qInt <= 4 && this.looksLikeNumberedOptionRow(colLines, lineIdx, qInt, medLineH)) {
+                    if (punct === '.' && /^\d/.test(rest)) return null; // Reject decimals like "1.5"
+                    if (punct === ':' && rest.length < 6) return null;  // Reject ratios like "1:2"
+                    if (qInt >= 1 && qInt <= 4 && this.looksLikeNumberedOptionRow(colLines, lineIdx, qInt, medLineH, colLeftMargin, relIndent, rest)) {
                         return null;
                     }
-                    if (!rest) {
-                        if (relIndent > 24) return null;
-                        if (prevLine && gapAbove < medLineH * 0.35) return null;
-                    }
+                    // Standalone "3)" or "1)" at the anchor left margin is VERY common in JEE PDFs when equations/figures sit next to it!
+                    if (!rest && relIndent > 30) return null;
 
-                    let score = 6.5;
-                    if (relIndent < 18) score += 3.0;
-                    else if (relIndent < 40) score += 1.4;
+                    let score = 7.2;
+                    if (relIndent < 16) score += 3.2;
+                    else if (relIndent < 38) score += 1.6;
                     if (line.startsBold) score += 2.0;
-                    if (gapAbove > medLineH * 0.50) score += 2.0;
-                    if (!rest && relIndent < 18) score += 1.5;
-                    else if (rest.length >= 10) score += 1.4;
+                    if (gapAbove > medLineH * 0.48) score += 2.0;
+                    if (!rest && relIndent <= 24) score += 1.8;
+                    else if (rest.length >= 10) score += 1.5;
+                    if (this.QUESTION_PROSE_START_RX.test(rest)) score += 1.8;
                     return { qNumStr: qStr, qNumInt: qInt, baseScore: score, style: 'NUMERIC_DOT', isExplicit: false };
                 }
             }
 
-            // 3. Parenthesized "(12)" at strict column left margin
-            const parenRx = /^\((\d{1,3})\)\s+([A-Za-z\[].{5,})$/;
-            const mPar = txt.match(parenRx);
-            if (mPar && relIndent < 35) {
-                const qStr = mPar[1];
+            // 3. Parenthesized "(12)" or Bracketed "[12]" at strict column left margin
+            const parenOrBrackRx = /^([\(\[])0*(\d{1,3})[\)\]]\s+([A-Za-z\(\[\"].{4,})$/;
+            const mPar = txt.match(parenOrBrackRx);
+            if (mPar && relIndent < 34) {
+                const isBrack = mPar[1] === '[';
+                const qStr = mPar[2];
+                const rest = mPar[3].trim();
                 const qInt = Utils.parseNumericQ(qStr);
                 if (qInt >= 1 && qInt <= 200) {
-                    if (qInt >= 1 && qInt <= 4 && this.looksLikeNumberedOptionRow(colLines, lineIdx, qInt, medLineH)) {
+                    if (!isBrack && qInt >= 1 && qInt <= 4 && this.looksLikeNumberedOptionRow(colLines, lineIdx, qInt, medLineH, colLeftMargin, relIndent, rest)) {
                         return null;
                     }
-                    let score = 5.2;
-                    if (line.startsBold) score += 2.2;
-                    if (gapAbove > medLineH * 0.6) score += 1.8;
-                    return { qNumStr: qStr, qNumInt: qInt, baseScore: score, style: 'PAREN_NUM', isExplicit: false };
+                    let score = isBrack ? 6.8 : 5.6;
+                    if (relIndent < 16) score += 2.2;
+                    if (line.startsBold) score += 2.0;
+                    if (gapAbove > medLineH * 0.55) score += 1.8;
+                    return { qNumStr: qStr, qNumInt: qInt, baseScore: score, style: isBrack ? 'BRACKET_NUM' : 'PAREN_NUM', isExplicit: false };
+                }
+            }
+
+            // 4. Tabular Margin Bare Number: "1   A particle of mass..." (wide gutter gap >= 14 after token 0)
+            const bareRx = /^0*(\d{1,3})\s+([A-Z\(\[\"].{12,})$/;
+            const mBare = txt.match(bareRx);
+            if (mBare && relIndent <= 16 && (line.xGapAfterFirst || 0) >= 14) {
+                const qStr = mBare[1];
+                const qInt = Utils.parseNumericQ(qStr);
+                if (qInt >= 1 && qInt <= 200) {
+                    let score = 6.2;
+                    if (line.startsBold) score += 2.4;
+                    if (gapAbove > medLineH * 0.55) score += 1.8;
+                    if (this.QUESTION_PROSE_START_RX.test(mBare[2])) score += 1.6;
+                    return { qNumStr: qStr, qNumInt: qInt, baseScore: score, style: 'MARGIN_BARE', isExplicit: false };
                 }
             }
 
             return null;
         },
 
-        looksLikeNumberedOptionRow(colLines, lineIdx, numVal, medLineH) {
+        /**
+         * v5.0 Precision Option Guard:
+         * NEVER rejects real 1-line questions ("1) Find total...", "2) Identify...", "3) Number of...")!
+         * Only identifies genuine numbered options (1)..(4) / 1)..4) inside a question.
+         */
+        looksLikeNumberedOptionRow(colLines, lineIdx, numVal, medLineH, colLeftMargin, relIndent, restText = '') {
             const curLine = colLines[lineIdx];
+            // Case 1: Multiple numbered options printed on the SAME horizontal line -> definitely options!
             if (/\(1\).*\(2\)|\(3\).*\(4\)|1\).*2\)|3\).*4\)/.test(curLine.text)) return true;
 
+            // Case 2: If the text itself is clearly a full question sentence -> NEVER an option!
+            const rest = String(restText || '').trim();
+            if (rest.length >= 46 || /\?\s*$/.test(rest) || this.QUESTION_PROSE_START_RX.test(rest)) {
+                return false;
+            }
+
+            // Case 3: Count nearby vertical siblings (1)..(4) / 1)..4) at similar X-indent
             let siblingHits = 0;
+            let siblingQuestionProseHits = 0;
             for (let k = Math.max(0, lineIdx - 3); k <= Math.min(colLines.length - 1, lineIdx + 3); k++) {
                 if (k === lineIdx) continue;
-                const t = colLines[k].text;
-                const dy = Math.abs(colLines[k].topNorm - curLine.topNorm);
-                if (dy < medLineH * 5.2 && /^\s*(?:\([1-4]\)|[1-4]\))\s+/.test(t)) {
-                    siblingHits++;
+                const cand = colLines[k];
+                const dy = Math.abs(cand.topNorm - curLine.topNorm);
+                const dx = Math.abs(cand.xmin - curLine.xmin);
+                if (dy < medLineH * 4.5 && dx < 18) {
+                    const m = cand.text.match(/^\s*(?:\(([1-4])\)|([1-4])\))\s+(.*)$/);
+                    if (m) {
+                        siblingHits++;
+                        const sibRest = (m[3] || '').trim();
+                        if (sibRest.length >= 46 || /\?\s*$/.test(sibRest) || this.QUESTION_PROSE_START_RX.test(sibRest)) {
+                            siblingQuestionProseHits++;
+                        }
+                    }
                 }
             }
-            return siblingHits >= 2;
+
+            if (siblingHits < 2 || siblingQuestionProseHits >= 1) return false;
+            // Indented relative to the main question-number margin -> definitely options!
+            if (relIndent >= 12) return true;
+            // If tightly packed short option values (< 28 chars) AND preceded by a question prompt above -> options!
+            if (rest.length < 28 && lineIdx > 0) {
+                const prevTxt = colLines[lineIdx - 1]?.text || '';
+                if (!/^\s*(?:PART|SECTION)/i.test(prevTxt) && prevTxt.length >= 18) return true;
+            }
+            return false;
         },
 
         detectPassageHeadersInColumn(colLines) {
             const passages = [];
             for (let i = 0; i < colLines.length; i++) {
                 const meta = LayoutPartitioner.parseStemHeaderMetadata(colLines, i);
-                if (meta) {
-                    passages.push(meta);
-                }
+                if (meta) passages.push(meta);
             }
             return passages;
         },
 
-        solveGlobalAnchorSequence(allCandidateAnchors) {
-            const n = allCandidateAnchors.length;
+        /**
+         * Runs monotonic Viterbi DP + Missing-Sequence Recovery on a single section's candidates.
+         */
+        solveSingleSectionSequence(sectionCandidates, dominantStyle) {
+            const n = sectionCandidates.length;
             if (n === 0) return [];
 
-            const styleCounts = {};
-            for (const c of allCandidateAnchors) styleCounts[c.style] = (styleCounts[c.style] || 0) + 1;
-            const dominantStyle = Object.entries(styleCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'EXPLICIT_Q';
-
-            for (const c of allCandidateAnchors) {
-                c.adjScore = c.style === dominantStyle ? c.baseScore + 2.2 : c.baseScore;
+            for (const c of sectionCandidates) {
+                c.adjScore = c.style === dominantStyle ? c.baseScore + 2.4 : c.baseScore;
             }
 
             const dp = new Float64Array(n);
             const prevIdx = new Int32Array(n).fill(-1);
 
             for (let i = 0; i < n; i++) {
-                const cur = allCandidateAnchors[i];
-                let best = cur.adjScore + (cur.qNumInt === 1 ? 6.5 : (cur.isExplicit ? 2.0 : 0.0));
+                const cur = sectionCandidates[i];
+                let best = cur.adjScore + (cur.qNumInt === 1 ? 7.0 : (cur.isExplicit ? 2.5 : 0.0));
                 let bestP = -1;
 
-                const lookStart = Math.max(0, i - 18);
+                const lookStart = Math.max(0, i - 36);
                 for (let j = lookStart; j < i; j++) {
-                    const prev = allCandidateAnchors[j];
+                    const prev = sectionCandidates[j];
                     let trans = -Infinity;
                     const diff = cur.qNumInt - prev.qNumInt;
 
                     if (diff === 1 && cur.zoneSubject === prev.zoneSubject) {
-                        trans = 12.5;
-                    } else if (cur.qNumInt === 1 && (cur.afterSectionBanner || (cur.zoneSubject && prev.zoneSubject && cur.zoneSubject !== prev.zoneSubject))) {
-                        trans = 11.5;
+                        trans = 14.0;
                     } else if (diff === 1) {
-                        trans = 11.0;
-                    } else if (diff === 2) {
-                        trans = 5.5;
-                    } else if (diff >= 3 && diff <= 6) {
-                        trans = 1.0;
+                        trans = 12.5;
+                    } else if (cur.qNumInt === 1 && (cur.afterStemHeader || cur.afterSectionBanner || (cur.zoneSubject && prev.zoneSubject && cur.zoneSubject !== prev.zoneSubject))) {
+                        trans = 12.0;
                     } else if (diff === 0 && cur.qNumStr !== prev.qNumStr) {
+                        trans = 7.5;
+                    } else if (diff === 2) {
                         trans = 6.0;
-                    } else if (cur.isExplicit && diff > 0 && diff <= 15) {
-                        trans = 0.5;
-                    } else if (cur.qNumInt === 1 && prev.qNumInt >= 4 && cur.pageIdx > prev.pageIdx) {
-                        trans = 5.0;
+                    } else if (diff >= 3 && diff <= 8) {
+                        trans = 1.5;
+                    } else if (cur.isExplicit && diff > 0 && diff <= 20) {
+                        trans = 1.0;
+                    } else if (cur.qNumInt === 1 && prev.qNumInt >= 3 && (cur.pageIdx > prev.pageIdx || cur.zoneIdx !== prev.zoneIdx)) {
+                        trans = 6.5;
                     }
 
                     if (trans > -Infinity) {
@@ -1610,24 +1855,93 @@
             const chosen = [];
             let cur = endIdx;
             while (cur >= 0) {
-                chosen.push(allCandidateAnchors[cur]);
+                chosen.push(sectionCandidates[cur]);
                 cur = prevIdx[cur];
             }
             chosen.reverse();
 
             const chosenSet = new Set(chosen.map(c => c.uid));
-            for (const c of allCandidateAnchors) {
-                if (!chosenSet.has(c.uid) && c.isExplicit && c.baseScore >= 14.0) {
-                    chosen.push(c);
+
+            // Post-DP Missing-Sequence Recovery Pass:
+            // If DP picked Q.k and Q.(k+2..k+4), recover any valid skipped Q.(k+1..) sitting physically between them!
+            const recovered = [];
+            for (let k = 0; k < chosen.length - 1; k++) {
+                const a = chosen[k];
+                const b = chosen[k + 1];
+                const gap = b.qNumInt - a.qNumInt;
+                if (gap >= 2 && gap <= 5) {
+                    let expected = a.qNumInt + 1;
+                    for (const cand of sectionCandidates) {
+                        if (cand.globalOrder <= a.globalOrder || cand.globalOrder >= b.globalOrder) continue;
+                        if (chosenSet.has(cand.uid)) continue;
+                        if (cand.qNumInt === expected && (cand.style === dominantStyle || cand.isExplicit || cand.baseScore >= 6.5)) {
+                            recovered.push(cand);
+                            chosenSet.add(cand.uid);
+                            expected++;
+                            if (expected >= b.qNumInt) break;
+                        }
+                    }
                 }
             }
-            chosen.sort((a, b) => a.globalOrder - b.globalOrder);
-            return chosen;
+
+            // Recover a clean trailing Q.(last+1) or leading Q.1 if DP ended early due to a tiny score dip
+            if (chosen.length > 0) {
+                const first = chosen[0];
+                if (first.qNumInt === 2) {
+                    const lead1 = sectionCandidates.find(c => !chosenSet.has(c.uid) && c.globalOrder < first.globalOrder && c.qNumInt === 1 && (c.style === dominantStyle || c.baseScore >= 6.5));
+                    if (lead1) { recovered.push(lead1); chosenSet.add(lead1.uid); }
+                }
+                const last = chosen[chosen.length - 1];
+                let nextExp = last.qNumInt + 1;
+                for (const cand of sectionCandidates) {
+                    if (cand.globalOrder <= last.globalOrder || chosenSet.has(cand.uid)) continue;
+                    if (cand.qNumInt === nextExp && (cand.style === dominantStyle || cand.isExplicit || cand.baseScore >= 6.5)) {
+                        recovered.push(cand);
+                        chosenSet.add(cand.uid);
+                        nextExp++;
+                    }
+                }
+            }
+
+            // Always preserve ultra-high-confidence explicit Q.N anchors
+            for (const c of sectionCandidates) {
+                if (!chosenSet.has(c.uid) && c.isExplicit && c.baseScore >= 14.5) {
+                    recovered.push(c);
+                    chosenSet.add(c.uid);
+                }
+            }
+
+            const finalChosen = [...chosen, ...recovered].sort((a, b) => a.globalOrder - b.globalOrder);
+            return finalChosen;
+        },
+
+        solveGlobalAnchorSequence(allCandidateAnchors) {
+            if (!allCandidateAnchors || allCandidateAnchors.length === 0) return [];
+
+            const styleCounts = {};
+            for (const c of allCandidateAnchors) styleCounts[c.style] = (styleCounts[c.style] || 0) + 1;
+            const dominantStyle = Object.entries(styleCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'EXPLICIT_Q';
+
+            // Partition candidates by sectionRunId so section resets (1..8 -> 1..6 -> 1..4) NEVER collide!
+            const bySection = new Map();
+            for (const c of allCandidateAnchors) {
+                const sid = c.sectionRunId ?? 0;
+                if (!bySection.has(sid)) bySection.set(sid, []);
+                bySection.get(sid).push(c);
+            }
+
+            const allChosen = [];
+            for (const secCands of bySection.values()) {
+                const secChosen = this.solveSingleSectionSequence(secCands, dominantStyle);
+                for (const a of secChosen) allChosen.push(a);
+            }
+            allChosen.sort((a, b) => a.globalOrder - b.globalOrder);
+            return allChosen;
         }
     };
 
     // ========================================================================
-    // MODULE 5: BOUNDARY REFINER, TABLE-SAFE CUTS & DIAGRAM ENCAPSULATION (v4)
+    // MODULE 5: BOUNDARY REFINER, TABLE-SAFE CUTS & PROXIMITY DIAGRAMS (v5.0)
     // ========================================================================
     const BoundaryRefiner = {
         segmentZoneByPixels(zone, maskObj, rulingLines, cfg = DEFAULT_CONFIG) {
@@ -1719,14 +2033,6 @@
             return blocks;
         },
 
-        /**
-         * v4.0 Edge & Diagram Refiner:
-         *  - PASS A: Top-of-zone leading diagram capture (even above anchored Q.1 if close & unowned)
-         *  - PASS B: Inline tall organic rings / equations sticking above line 1 + attached labels
-         *  - PASS C: Proximity-aware diagram & table-box encapsulation (never slices a boxed table)
-         *  - PASS D: Midpoint whitespace-valley separation between neighbors + text-line protected snap
-         *  - PASS E: Tight horizontal ink-extent adjustment (keeps wide diagrams, avoids dead edges)
-         */
         refineColumnBlocksWithDiagrams(blocks, zone, maskObj, components, colLines, rulingLines = null, cfg = DEFAULT_CONFIG) {
             if (!blocks || blocks.length === 0) return [];
 
@@ -1741,7 +2047,7 @@
                 tb.ymax >= zone.ymin && tb.ymin <= zone.ymax
             );
 
-            // PASS A: Expand first block UPWARD to capture any diagram sitting between zone.ymin and block[0].ymin
+            // PASS A: Expand first block UPWARD to capture any leading diagram between zone.ymin and block[0].ymin
             const firstB = blocks[0];
             if (firstB.isOrphanLeadingSlice || !firstB.hasExplicitAnchor) {
                 const topComps = zoneComps.filter(c => c.ymin >= zone.ymin && c.ymax <= firstB.ymin + 14);
@@ -1751,7 +2057,6 @@
                     if (topComps.some(c => c.wNorm >= 55 && c.hNorm >= 35)) firstB.hasDiagram = true;
                 }
             } else {
-                // Even if Q.1 is anchored, capture a figure sitting directly above it (gap <= 28 norm units)
                 const closeTopDiag = zoneComps.filter(c =>
                     c.ymin >= zone.ymin && c.ymax <= firstB.ymin + 10 &&
                     c.ymax >= firstB.ymin - 28 && (c.wNorm >= 45 || c.hNorm >= 24)
@@ -1806,25 +2111,39 @@
             }
 
             // PASS C: Expand each block DOWNWARD to capture diagrams & full enclosed table boxes before next block
+            // Respects proximity ownership + hard ceiling above Stem blocks!
             for (let i = 0; i < blocks.length; i++) {
                 const b = blocks[i];
                 const nextB = i < blocks.length - 1 ? blocks[i + 1] : null;
-                const nextCeiling = nextB ? nextB.ymin - 2 : zone.ymax;
+                const nextHardCeiling = nextB
+                    ? Math.min(nextB.ymin - 2, (nextB.anchorTopNorm ?? nextB.ymin) - 3)
+                    : zone.ymax;
 
-                // Protect enclosed tables belonging to block b
                 for (const tb of tableBoxes) {
-                    if (tb.ymin >= b.ymin - 6 && tb.ymin <= nextCeiling && tb.ymax <= nextCeiling + 14) {
-                        b.ymax = Math.max(b.ymax, Math.min(nextCeiling, Math.ceil(tb.ymax + 6)));
+                    if (tb.ymin >= b.ymin - 6 && tb.ymin <= nextHardCeiling && tb.ymax <= nextHardCeiling + 12) {
+                        b.ymax = Math.max(b.ymax, Math.min(nextHardCeiling, Math.ceil(tb.ymax + 6)));
                         b.hasDiagram = true;
                     }
                 }
 
-                const belowComps = zoneComps.filter(c =>
-                    c.ymin >= b.ymin - 4 && c.ymax <= nextCeiling + 4
-                );
+                const bCompleteOptions = StitchResolver.hasCompleteABCD(b.ocrText || '');
+                const bMentionsFig = StitchResolver.FIGURE_REF_RX.test(b.ocrText || '');
+                const bTextBot = b.lastTextBotNorm ?? b.ymax;
+
+                const belowComps = zoneComps.filter(c => {
+                    if (c.ymin < b.ymin - 4 || c.ymax > nextHardCeiling + 3) return false;
+                    // If this component sits strictly in the gap after b's complete (A)-(D) options and hugs nextB, leave it for nextB!
+                    if (nextB && bCompleteOptions && !bMentionsFig && c.ymin > bTextBot + 14) {
+                        const gapToPrev = c.ymin - bTextBot;
+                        const gapToNext = (nextB.anchorTopNorm ?? nextB.ymin) - c.ymax;
+                        if (gapToNext >= 0 && gapToNext < gapToPrev * 0.45) return false;
+                    }
+                    return true;
+                });
+
                 if (belowComps.length > 0) {
                     const maxBotY = Math.max(...belowComps.map(c => c.ymax));
-                    b.ymax = Math.max(b.ymax, Math.min(nextCeiling, Math.ceil(maxBotY + 6)));
+                    b.ymax = Math.max(b.ymax, Math.min(nextHardCeiling, Math.ceil(maxBotY + 6)));
                     if (belowComps.some(c => c.wNorm >= 55 && c.hNorm >= 35)) {
                         b.hasDiagram = true;
                     }
@@ -1850,7 +2169,6 @@
                     b.xmin + 4, b.xmax - 4, 'DOWN', localLines
                 );
 
-                // If adjacent blocks leave a tiny residual gap (< 18 norm units), place both edges cleanly around the valley midpoint
                 if (i > 0 && b.ymin > blocks[i - 1].ymax) {
                     const gap = b.ymin - blocks[i - 1].ymax;
                     if (gap >= 4 && gap <= 20) {
@@ -1865,11 +2183,10 @@
                 }
             }
 
-            // PASS E: Horizontal Extent Safety Check (keeps full column width on 1-col, prevents right-edge clipping on 2-col)
+            // PASS E: Horizontal Extent Safety Check
             if (maskObj) {
                 for (const b of blocks) {
                     const ext = PixelVision.measureHorizontalInkExtent(maskObj, b.ymin, b.ymax, zone.xmin, zone.xmax);
-                    // Only expand outward if ink reaches near zone edge, never shrink narrower than 78% of zone width
                     const minSpan = (zone.xmax - zone.xmin) * 0.78;
                     if ((ext.xmax - ext.xmin) >= minSpan) {
                         b.xmin = Math.min(b.xmin, ext.xmin);
@@ -1883,7 +2200,7 @@
     };
 
     // ========================================================================
-    // MODULE 6: 9-SIGNAL CROSS-COLUMN & CROSS-PAGE LOOKAHEAD STITCHER
+    // MODULE 6: SECTION-SAFE CROSS-PAGE STITCHER & DETERMINISTIC STEM LINKER (v5.0)
     // ========================================================================
     const StitchResolver = {
         ORPHAN_OPTION_START_RX: /^\s*(?:\([B-Db-d2-4]\)|[B-D2-4]\)|\([Q-Tq-t]\)|[Q-T]\)|\([b-e]\)\s|Statement[\s\-]*(?:II|2)|Reason\s*\(R\)|Column[\s\-]*(?:II|2)|List[\s\-]*(?:II|2))/i,
@@ -1910,6 +2227,16 @@
             if (!isSamePage && !cfg.enableCrossPageStitch) return { shouldStitch: false, score: 0, reasons: [] };
             if (currBlock.pageNum - prevBlock.pageNum > 1) return { shouldStitch: false, score: 0, reasons: [] };
 
+            // HARD VETOES: never falsely merge across section banners, subjects, stems, or verified anchors!
+            if (prevBlock.followedBySectionBanner) {
+                return { shouldStitch: false, score: -150, reasons: ['separated-by-section-banner'] };
+            }
+            if (prevBlock.sectionRunId !== undefined && currBlock.sectionRunId !== undefined && prevBlock.sectionRunId !== currBlock.sectionRunId) {
+                return { shouldStitch: false, score: -150, reasons: ['different-section-run'] };
+            }
+            if (prevBlock.subjectOverride && currBlock.subjectOverride && prevBlock.subjectOverride !== currBlock.subjectOverride) {
+                return { shouldStitch: false, score: -150, reasons: ['different-subject-section'] };
+            }
             if (currBlock.isStemBlock) {
                 return { shouldStitch: false, score: -120, reasons: ['is-question-stem-block'] };
             }
@@ -1923,8 +2250,20 @@
             const currFirst = Utils.normalizeWhitespace(currBlock.firstLineSnippet || currText.slice(0, 90));
 
             if (LayoutPartitioner.isStemHeaderLine(currFirst) || LayoutPartitioner.SECTION_BANNER_RX.test(currFirst)) {
-                return { shouldStitch: false, score: -50, reasons: ['is-passage-or-section-header'] };
+                return { shouldStitch: false, score: -80, reasons: ['is-passage-or-section-header'] };
             }
+
+            // If prevBlock is a Question Stem: ONLY stitch an unanchored Stem prose/diagram overflow (NEVER options or a follow-up question!)
+            if (prevBlock.isStemBlock) {
+                if (this.OPTION_A_RX.test(currText) || /^(?:Q\.?\s*\d+|\d{1,3}\s*[\.\)])/i.test(currFirst)) {
+                    return { shouldStitch: false, score: -110, reasons: ['stem-cannot-eat-followup-question'] };
+                }
+                if (currBlock.isOrphanLeadingSlice) {
+                    return { shouldStitch: true, score: 9.5, reasons: ['multi-page-stem-overflow'] };
+                }
+                return { shouldStitch: false, score: -20, reasons: ['stem-end'] };
+            }
+
             if (this.hasCompleteABCD(prevText) && this.hasCompleteABCD(currText)) {
                 return { shouldStitch: false, score: -80, reasons: ['both-blocks-already-complete-ABCD'] };
             }
@@ -1936,13 +2275,13 @@
                 score += 5.0;
                 reasons.push('top-of-page-unanchored');
             }
-            if (prevText.length <= 6 && /^\d{1,3}[\.\)]?$/.test(prevText)) {
-                score += 10.0;
+            if (prevText.length <= 8 && /^(?:Q\.?\s*)?\d{1,3}[\.\)]?$/i.test(prevText)) {
+                score += 12.5;
                 reasons.push('prev-was-standalone-number-at-page-bottom');
             }
 
             const prevNum = Utils.parseNumericQ(prevBlock.questionNumber);
-            const nextNum = nextBlock ? Utils.parseNumericQ(nextBlock.questionNumber) : NaN;
+            const nextNum = nextBlock && !nextBlock.isStemBlock ? Utils.parseNumericQ(nextBlock.questionNumber) : NaN;
             if (!isNaN(prevNum) && !isNaN(nextNum) && nextNum === prevNum + 1) {
                 score += 6.5;
                 reasons.push(`sequence-lookahead-proof(Q.${prevNum}->Q.${nextNum})`);
@@ -1953,11 +2292,11 @@
                 reasons.push('orphan-above-new-section-banner');
             }
             if (this.ORPHAN_OPTION_START_RX.test(currFirst)) {
-                score += 8.0;
+                score += 8.5;
                 reasons.push('orphaned-options-or-subpart-continuation');
             }
-            if (this.OPTION_A_RX.test(prevText) && !this.OPTION_D_RX.test(prevText) && this.OPTION_D_RX.test(currText)) {
-                score += 7.0;
+            if (this.OPTION_A_RX.test(prevText) && !this.OPTION_D_RX.test(prevText) && (this.OPTION_B_RX.test(currText) || this.OPTION_C_RX.test(currText) || this.OPTION_D_RX.test(currText))) {
+                score += 7.5;
                 reasons.push('completes-ABCD-option-set');
             }
             if (this.INCOMPLETE_END_RX.test(prevLast)) {
@@ -1968,7 +2307,7 @@
                 score += 3.5;
                 reasons.push('curr-starts-lowercase');
             }
-            if (this.FIGURE_REF_RX.test(prevText) && (currBlock.hasDiagram || currText.length < 60)) {
+            if (this.FIGURE_REF_RX.test(prevText) && (currBlock.hasDiagram || currText.length < 75)) {
                 score += 4.5;
                 reasons.push('diagram-or-table-continuation');
             }
@@ -1981,7 +2320,7 @@
             }
 
             return {
-                shouldStitch: score >= 5.5,
+                shouldStitch: score >= 6.0,
                 score: Math.round(score * 10) / 10,
                 reasons
             };
@@ -1996,23 +2335,25 @@
                 const curr = orderedBlocks[i];
                 const next = orderedBlocks[i + 1] || null;
 
-                const crossedBoundary = curr.pageNum !== prev.pageNum || curr.colIdx !== prev.colIdx;
+                const crossedBoundary = curr.pageNum !== prev.pageNum || curr.colIdx !== prev.colIdx || curr.zoneIdx !== prev.zoneIdx;
                 if (!crossedBoundary && !curr.isOrphanLeadingSlice) continue;
 
                 const verdict = this.evaluateStitchPair(prev, curr, next, cfg);
                 if (verdict.shouldStitch) {
+                    const rootUid = prev.stitchRootUid || prev.uid;
                     const chainId = prev.stitchChainId || `chain_${chainCounter++}`;
                     prev.stitchChainId = chainId;
                     prev.continuesToNext = true;
 
                     curr.isContinuationFromPrev = true;
                     curr.stitchWithPrev = true;
-                    curr.stitchTargetUid = prev.stitchRootUid || prev.uid;
-                    curr.stitchRootUid = prev.stitchRootUid || prev.uid;
+                    curr.stitchTargetUid = rootUid;
+                    curr.stitchRootUid = rootUid;
                     curr.stitchChainId = chainId;
                     curr.stitchScore = verdict.score;
                     curr.stitchReasons = verdict.reasons;
                     curr.questionNumber = prev.questionNumber;
+                    if (prev.isStemBlock) curr.isStemContinuation = true;
 
                     if (!chainMap.has(chainId)) chainMap.set(chainId, [prev]);
                     chainMap.get(chainId).push(curr);
@@ -2026,6 +2367,65 @@
                 });
             }
             return orderedBlocks;
+        }
+    };
+
+    const StemGroupLinker = {
+        FOLLOWUP_REF_RX: /\b(?:above\s+(?:passage|paragraph|data|information|experiment|process|system|reaction|circuit|figure|table|stem)|previous\s+question|in\s+this\s+(?:process|case|experiment|system|reaction|arrangement)|for\s+the\s+above)\b/i,
+
+        /**
+         * Deterministic Full-Document Stem-to-Subquestion Linker (v5.0):
+         * Runs AFTER stitching across all pages/columns and binds every `isStemBlock`
+         * to its exact follow-up questions with a shared `stemGroupId`.
+         */
+        linkStemsToFollowUps(allOrderedBlocks) {
+            const roots = (allOrderedBlocks || []).filter(b => !b.isContinuationFromPrev);
+            let groupCounter = 1;
+
+            for (let i = 0; i < roots.length; i++) {
+                const stem = roots[i];
+                if (!stem.isStemBlock) continue;
+
+                const hasRange = Number.isFinite(stem.stemFromQ) && Number.isFinite(stem.stemToQ) && stem.stemToQ >= stem.stemFromQ;
+                const expectedCount = stem.stemExpectedCount || (hasRange ? (stem.stemToQ - stem.stemFromQ + 1) : 0);
+                const maxCap = expectedCount > 0 ? expectedCount : 3;
+
+                const children = [];
+                for (let j = i + 1; j < roots.length && children.length < maxCap; j++) {
+                    const cand = roots[j];
+                    if (cand.isStemBlock) break;
+                    if (cand.stemGroupId) break;
+
+                    const sameSection = (stem.sectionRunId === undefined || cand.sectionRunId === undefined || stem.sectionRunId === cand.sectionRunId);
+                    const sameSubject = (!stem.subjectOverride || !cand.subjectOverride || stem.subjectOverride === cand.subjectOverride);
+                    const candNum = Utils.parseNumericQ(cand.questionNumber);
+                    const matchesExactRange = hasRange && !isNaN(candNum) && candNum >= stem.stemFromQ && candNum <= stem.stemToQ;
+
+                    if (!matchesExactRange) {
+                        if (!sameSection || !sameSubject) break;
+                        if (hasRange && !isNaN(candNum) && candNum > stem.stemToQ && children.length >= 1) break;
+                        if (expectedCount === 0 && children.length >= 2) {
+                            const candTxt = `${cand.firstLineSnippet || ''} ${cand.ocrText || ''}`;
+                            if (!this.FOLLOWUP_REF_RX.test(candTxt)) break;
+                        }
+                    }
+
+                    children.push(cand);
+                }
+
+                if (children.length >= 1) {
+                    const gid = `stemgrp_${groupCounter++}`;
+                    stem.stemGroupId = gid;
+                    stem.stemRole = 'STEM';
+                    stem.stemChildUids = children.map(c => c.uid);
+                    for (const ch of children) {
+                        ch.stemGroupId = gid;
+                        ch.stemRole = 'SUB';
+                        ch.stemParentUid = stem.uid;
+                    }
+                }
+            }
+            return allOrderedBlocks;
         }
     };
 
@@ -2975,7 +3375,7 @@
     };
 
     // ========================================================================
-    // MASTER ORCHESTRATOR: FULL MULTI-PAGE DOCUMENT PIPELINE
+    // MASTER ORCHESTRATOR: FULL MULTI-PAGE DOCUMENT PIPELINE (v5.0)
     // ========================================================================
     const DocumentPipeline = {
         async analyzeDocument(pdfDoc, userOptions = {}) {
@@ -2991,6 +3391,7 @@
             const pageDataList = [];
             const parsedAnswerKeys = {};
             const parsedSolutionHints = {};
+            const answerKeyPagesText = [];
             let inPostQuestionSection = false;
 
             // PHASE 1: Token Inspection -> Skip Answer Keys/Solutions -> Render & Mask
@@ -3011,6 +3412,10 @@
 
                     if (akCheck.isAnswerKey) {
                         inPostQuestionSection = true;
+                        if (akCheck.isPureAnswerKeyTable) {
+                            const structuredTxt = PDFVectorExtractor.extractStructuredPageText(rawTokens);
+                            if (structuredTxt) answerKeyPagesText.push(structuredTxt);
+                        }
                         if (cfg.enableAnswerKeyParsing) {
                             Object.assign(parsedAnswerKeys, akCheck.parsedAnswers);
                             Object.assign(parsedSolutionHints, akCheck.parsedHints);
@@ -3020,7 +3425,7 @@
                                 phase: 'RENDER_AND_EXTRACT',
                                 pageNum: p,
                                 totalPages,
-                                percent: Math.round(((p - startPage) / totalPages) * 45),
+                                percent: Math.round(((p - startPage + 1) / totalPages) * 48),
                                 message: `Page ${p}/${endPage}: Skipped ${akCheck.isSolutionPage ? 'Solutions' : 'Answer Key'} page`
                             });
                         }
@@ -3034,7 +3439,9 @@
                             components: [],
                             onnxRegions: null,
                             skewAngle: 0,
-                            isAnswerKeyPage: true
+                            isAnswerKeyPage: true,
+                            isSolutionPage: Boolean(akCheck.isSolutionPage),
+                            isPureAnswerKeyTable: Boolean(akCheck.isPureAnswerKeyTable)
                         });
                         continue;
                     }
@@ -3045,8 +3452,8 @@
                         phase: 'RENDER_AND_EXTRACT',
                         pageNum: p,
                         totalPages,
-                        percent: Math.round(((p - startPage) / totalPages) * 45),
-                        message: `Analyzing edges & geometry of Page ${p}/${endPage}...`
+                        percent: Math.round(((p - startPage) / totalPages) * 48),
+                        message: `Scanning Page ${p}/${endPage} geometry & ruling lines...`
                     });
                 }
 
@@ -3056,6 +3463,17 @@
                 ctx.fillStyle = '#FFFFFF';
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
                 await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+                if (onProgress) {
+                    onProgress({
+                        phase: 'PAGE_RENDERED',
+                        pageNum: p,
+                        totalPages,
+                        canvas,
+                        percent: Math.round(((p - startPage + 0.6) / totalPages) * 48),
+                        message: `Rendered Page ${p}/${endPage} — analyzing ink bounds...`
+                    });
+                }
 
                 let maskObj = PixelVision.buildCleanForegroundMask(canvas, cfg);
                 let finalCanvas = canvas;
@@ -3090,7 +3508,7 @@
                 });
             }
 
-            // PHASE 2: Header/Footer Stripping + Column Consensus + Zone Partitioning
+            // PHASE 2: Document-Wide Header/Footer Stripping + Column Consensus + Zone Partitioning
             const questionPagesOnly = pageDataList.filter(d => !d.isAnswerKeyPage);
             const hfList = PDFVectorExtractor.detectDocumentHeaderFooterBands(
                 questionPagesOnly.map(d => d.rawTokens),
@@ -3110,7 +3528,10 @@
             let globalAnchorOrder = 0;
             const carryState = {
                 runningSubject: (defaultSubject && defaultSubject !== 'AUTO') ? defaultSubject : null,
-                pendingSectionBanner: false
+                pendingSectionBanner: false,
+                sectionRunId: 0,
+                sectionLabel: '',
+                sectionType: 'NORMAL'
             };
 
             for (const pd of pageDataList) {
@@ -3140,22 +3561,22 @@
                     });
                     const colLines = PDFVectorExtractor.groupTokensIntoLines(zTokens);
                     const medLineH = Utils.median(colLines.map(l => l.botNorm - l.topNorm)) || 13;
-
-                    const sortedXmins = colLines.map(l => l.xmin).sort((a, b) => a - b);
-                    const colLeftMargin = sortedXmins.length > 0
-                        ? sortedXmins[Math.floor(sortedXmins.length * 0.12)]
-                        : zone.xmin + 10;
+                    const colLeftMargin = AnchorSequenceSolver.computeAnchorLeftMargin(colLines, zone.xmin);
 
                     const passages = cfg.enablePassageLinking
                         ? AnchorSequenceSolver.detectPassageHeadersInColumn(colLines)
                         : [];
 
                     const zoneCandidates = [];
+                    let seenStemInZone = false;
+                    const stemLineIndices = new Set(passages.map(ps => ps.lineIdx));
+
                     for (let lIdx = 0; lIdx < colLines.length; lIdx++) {
+                        if (stemLineIndices.has(lIdx)) seenStemInZone = true;
                         const ln = colLines[lIdx];
                         const prevLn = lIdx > 0 ? colLines[lIdx - 1] : null;
                         const evalRes = AnchorSequenceSolver.evaluateLineAsAnchor(
-                            ln, colLeftMargin, prevLn, medLineH, colLines, lIdx, pd.rulingLines?.tableBoxes
+                            ln, colLeftMargin, prevLn, medLineH, colLines, lIdx, pd.rulingLines?.tableBoxes, { zone }
                         );
                         if (evalRes) {
                             const cand = {
@@ -3167,11 +3588,14 @@
                                 lineIdx: lIdx,
                                 line: ln,
                                 zoneSubject: zone.subjectOverride || null,
-                                afterSectionBanner: Boolean(zone.startsAfterSectionBanner && lIdx <= 3),
+                                sectionRunId: zone.sectionRunId ?? 0,
+                                afterSectionBanner: Boolean(zone.startsAfterSectionBanner && zoneCandidates.length === 0),
+                                afterStemHeader: Boolean(seenStemInZone),
                                 ...evalRes
                             };
                             zoneCandidates.push(cand);
                             allCandidateAnchors.push(cand);
+                            seenStemInZone = false;
                         }
                     }
 
@@ -3180,6 +3604,7 @@
                         zoneIdx: zIdx,
                         colLines,
                         medLineH,
+                        colLeftMargin,
                         passages,
                         candidates: zoneCandidates
                     });
@@ -3188,14 +3613,14 @@
                 pageZonesMap.set(pd.pageNum, enrichedZones);
             }
 
-            // PHASE 3: Global Monotonic Sequence Alignment
+            // PHASE 3: Section-Segmented Global Monotonic Sequence Alignment + Recovery
             if (onProgress) {
                 onProgress({
                     phase: 'GLOBAL_ALIGNMENT',
                     pageNum: endPage,
                     totalPages,
-                    percent: 65,
-                    message: 'Aligning question sequence & encapsulating diagrams...'
+                    percent: 66,
+                    message: 'Aligning section sequences, stems & diagrams across all pages...'
                 });
             }
 
@@ -3207,7 +3632,7 @@
                 chosenByZoneKey.get(k).push(a);
             }
 
-            // PHASE 4: Build Question Blocks + Table-Safe Diagram Encapsulation
+            // PHASE 4: Build Question & Stem Blocks + Instruction Stripping + Diagram Encapsulation
             const allOrderedBlocks = [];
             const detectedPassages = [];
             let blockUidCounter = 1;
@@ -3233,6 +3658,8 @@
                         const stemObj = {
                             uid: `blk_${blockUidCounter++}`,
                             pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                            sectionRunId: zone.sectionRunId ?? 0,
+                            sectionLabel: zone.sectionLabel || '',
                             xmin: zone.xmin, xmax: zone.xmax,
                             ymin: Math.round(sYMin),
                             ymax: Math.round(sYMax),
@@ -3277,38 +3704,48 @@
                                 : -1;
 
                             if (preStemIdx >= 0) {
-                                // Any orphan continuation lines sitting ABOVE the stem header still belong to previous page/col
+                                // Emit any non-instruction orphan continuation lines sitting ABOVE the stem header
                                 if (preStemIdx > 0) {
                                     const headOrphanLines = preLines.slice(0, preStemIdx);
-                                    const headText = headOrphanLines.map(l => l.text).join(' ');
-                                    const hYMin = Math.max(zone.ymin, Math.floor(headOrphanLines[0].topNorm - 6));
-                                    const hYMax = Math.min(preLines[preStemIdx].topNorm - 3, Math.ceil(headOrphanLines[headOrphanLines.length - 1].botNorm + 8));
-                                    if (hYMax - hYMin >= 10 && headText.length >= 2) {
-                                        zoneBlocks.push({
-                                            uid: `blk_${blockUidCounter++}`,
-                                            pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
-                                            xmin: zone.xmin, xmax: zone.xmax, ymin: hYMin, ymax: hYMax,
-                                            lastTextBotNorm: headOrphanLines[headOrphanLines.length - 1].botNorm,
-                                            questionNumber: 'CONT',
-                                            hasExplicitAnchor: false,
-                                            isOrphanLeadingSlice: true,
-                                            followedBySectionBanner: false,
-                                            ocrText: headText,
-                                            firstLineSnippet: headOrphanLines[0]?.text || '',
-                                            lastLineSnippet: headOrphanLines[headOrphanLines.length - 1]?.text || '',
-                                            pageHeader: pd.headerText,
-                                            subjectOverride: zone.subjectOverride,
-                                            source: 'vector-orphan-head',
-                                            confidence: 0.92
-                                        });
+                                    if (!LayoutPartitioner.isInstructionBoilerplateBlock(headOrphanLines)) {
+                                        const headText = headOrphanLines.map(l => l.text).join(' ');
+                                        const hYMin = Math.max(zone.ymin, Math.floor(headOrphanLines[0].topNorm - 6));
+                                        const hYMax = Math.min(preLines[preStemIdx].topNorm - 3, Math.ceil(headOrphanLines[headOrphanLines.length - 1].botNorm + 8));
+                                        if (hYMax - hYMin >= 10 && headText.length >= 2) {
+                                            zoneBlocks.push({
+                                                uid: `blk_${blockUidCounter++}`,
+                                                pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                                sectionRunId: zone.sectionRunId ?? 0,
+                                                sectionLabel: zone.sectionLabel || '',
+                                                xmin: zone.xmin, xmax: zone.xmax, ymin: hYMin, ymax: hYMax,
+                                                lastTextBotNorm: headOrphanLines[headOrphanLines.length - 1].botNorm,
+                                                questionNumber: 'CONT',
+                                                hasExplicitAnchor: false,
+                                                isOrphanLeadingSlice: true,
+                                                followedBySectionBanner: false,
+                                                ocrText: headText,
+                                                firstLineSnippet: headOrphanLines[0]?.text || '',
+                                                lastLineSnippet: headOrphanLines[headOrphanLines.length - 1]?.text || '',
+                                                pageHeader: pd.headerText,
+                                                subjectOverride: zone.subjectOverride,
+                                                source: 'vector-orphan-head',
+                                                confidence: 0.92
+                                            });
+                                        }
                                     }
                                 }
-                                // Emit the Question Stem itself as a first-class block right before anchors[0]!
                                 const stemLines = preLines.slice(preStemIdx);
                                 const stemMeta = LayoutPartitioner.parseStemHeaderMetadata(preLines, preStemIdx) || {};
                                 const sYMin = stemLines[0].topNorm - 6;
                                 const sYMax = Math.min(anchors[0].line.topNorm - 3, Math.max(stemLines[stemLines.length - 1].botNorm + 10, anchors[0].line.topNorm - 5));
                                 zoneBlocks.push(makeStemBlock(stemLines, stemMeta, sYMin, sYMax, false));
+                            } else if (LayoutPartitioner.isInstructionBoilerplateBlock(preLines)) {
+                                // Cleanly drop JEE Section Instruction boilerplate (never let it become a bogus question or stitch!)
+                            } else if (cfg.enablePassageLinking && zone.startsAfterSectionBanner && zone.sectionType === 'STEM_SECTION' && preLines.length >= 2) {
+                                // Unlabeled stem directly under a "SECTION (Paragraph / Comprehension)" banner!
+                                const sYMin = preLines[0].topNorm - 6;
+                                const sYMax = Math.min(anchors[0].line.topNorm - 3, Math.max(preLines[preLines.length - 1].botNorm + 10, anchors[0].line.topNorm - 5));
+                                zoneBlocks.push(makeStemBlock(preLines, { title: zone.sectionLabel || 'Paragraph Stem' }, sYMin, sYMax, false));
                             } else {
                                 const preText = preLines.map(l => l.text).join(' ');
                                 const preYMin = Math.max(zone.ymin, Math.floor(preLines[0].topNorm - 6));
@@ -3317,6 +3754,8 @@
                                     zoneBlocks.push({
                                         uid: `blk_${blockUidCounter++}`,
                                         pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                        sectionRunId: zone.sectionRunId ?? 0,
+                                        sectionLabel: zone.sectionLabel || '',
                                         xmin: zone.xmin, xmax: zone.xmax, ymin: preYMin, ymax: preYMax,
                                         lastTextBotNorm: preLines[preLines.length - 1].botNorm,
                                         questionNumber: 'CONT',
@@ -3341,29 +3780,58 @@
                             const startL = curA.lineIdx;
                             const rawEndL = nextA ? nextA.lineIdx - 1 : colLines.length - 1;
                             let endL = rawEndL;
-                            let trailingStemMeta = null;
+                            const trailingStems = [];
 
                             if (cfg.enablePassageLinking) {
                                 for (const pass of (zone.passages || [])) {
                                     if (pass.lineIdx > startL && pass.lineIdx <= rawEndL) {
-                                        endL = pass.lineIdx - 1;
-                                        trailingStemMeta = pass;
-                                        break;
+                                        trailingStems.push(pass);
                                     }
+                                }
+                                if (trailingStems.length > 0) {
+                                    endL = trailingStems[0].lineIdx - 1;
                                 }
                             }
 
-                            const sliceLines = colLines.slice(startL, Math.max(startL, endL) + 1);
-                            const rawYMin = Math.max(zone.ymin, Math.floor(curA.line.topNorm - 7));
+                            // Pull in any lone superscript/fraction-numerator fragment sitting tightly above curA (gap <= 14) and far below prev line (gap >= 24)
+                            let effectiveStartL = startL;
+                            if (effectiveStartL > 0) {
+                                const aboveLn = colLines[effectiveStartL - 1];
+                                const abovePrevLn = effectiveStartL > 1 ? colLines[effectiveStartL - 2] : null;
+                                const gapToCur = curA.line.topNorm - aboveLn.botNorm;
+                                const gapToAbovePrev = abovePrevLn ? (aboveLn.topNorm - abovePrevLn.botNorm) : 999;
+                                const isTinyMathFrag = aboveLn.text.length <= 16 && !/^(?:\([A-D]\)|[A-D]\)|Q\.?\s*\d|\d{1,3}[\.\)])/i.test(aboveLn.text) && !LayoutPartitioner.isStemHeaderLine(aboveLn.text);
+                                if (isTinyMathFrag && gapToCur >= -2 && gapToCur <= 15 && gapToAbovePrev >= 24) {
+                                    effectiveStartL = effectiveStartL - 1;
+                                }
+                            }
+                            // Trim any lone superscript/fraction-numerator fragment at the tail that actually belongs to nextA!
+                            let effectiveEndL = endL;
+                            if (nextA && trailingStems.length === 0 && effectiveEndL > effectiveStartL) {
+                                const tailLn = colLines[effectiveEndL];
+                                const tailPrevLn = colLines[effectiveEndL - 1];
+                                const gapToNext = nextA.line.topNorm - tailLn.botNorm;
+                                const gapToTailPrev = tailLn.topNorm - tailPrevLn.botNorm;
+                                const isTinyMathFrag = tailLn.text.length <= 16 && !/^(?:\([A-D]\)|[A-D]\)|Q\.?\s*\d|\d{1,3}[\.\)])/i.test(tailLn.text) && !LayoutPartitioner.isStemHeaderLine(tailLn.text);
+                                if (isTinyMathFrag && gapToNext >= -2 && gapToNext <= 15 && gapToTailPrev >= 24) {
+                                    effectiveEndL = effectiveEndL - 1;
+                                }
+                            }
+
+                            const sliceLines = colLines.slice(effectiveStartL, Math.max(effectiveStartL, effectiveEndL) + 1);
+                            const sliceTopNorm = Math.min(curA.line.topNorm, sliceLines[0]?.topNorm ?? curA.line.topNorm);
+                            const rawYMin = Math.max(zone.ymin, Math.floor(sliceTopNorm - 7));
                             const lastBot = Math.max(...sliceLines.map(l => l.botNorm));
 
-                            // CRITICAL FIX: Cap curA right ABOVE trailingStemMeta (not nextA!) so curA never swallows the Stem!
                             let rawYMax;
-                            if (trailingStemMeta) {
-                                const stemCeiling = colLines[trailingStemMeta.lineIdx].topNorm - 3;
+                            if (trailingStems.length > 0) {
+                                const stemCeiling = colLines[trailingStems[0].lineIdx].topNorm - 3;
                                 rawYMax = Math.min(stemCeiling, Math.max(lastBot + 8, stemCeiling - 2));
                             } else if (nextA) {
-                                rawYMax = Math.min(nextA.line.topNorm - 3, Math.max(lastBot + 10, nextA.line.topNorm - 6));
+                                const nextCeiling = (effectiveEndL < endL && colLines[effectiveEndL + 1])
+                                    ? colLines[effectiveEndL + 1].topNorm - 3
+                                    : nextA.line.topNorm - 3;
+                                rawYMax = Math.min(nextCeiling, Math.max(lastBot + 10, nextCeiling - 3));
                             } else {
                                 rawYMax = Math.min(zone.ymax, lastBot + 12);
                             }
@@ -3371,6 +3839,8 @@
                             zoneBlocks.push({
                                 uid: `blk_${blockUidCounter++}`,
                                 pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                sectionRunId: zone.sectionRunId ?? 0,
+                                sectionLabel: zone.sectionLabel || '',
                                 xmin: zone.xmin, xmax: zone.xmax,
                                 ymin: Math.round(rawYMin),
                                 ymax: Math.round(Math.max(rawYMin + cfg.minQuestionHeightNorm, rawYMax)),
@@ -3380,37 +3850,39 @@
                                 questionNumber: curA.qNumStr,
                                 hasExplicitAnchor: true,
                                 isOrphanLeadingSlice: false,
-                                followedBySectionBanner: Boolean(!nextA && !trailingStemMeta && zone.followedBySectionBanner),
+                                followedBySectionBanner: Boolean(!nextA && trailingStems.length === 0 && zone.followedBySectionBanner),
                                 ocrText: sliceLines.map(l => l.text).join(' '),
                                 firstLineSnippet: sliceLines[0]?.text || '',
                                 lastLineSnippet: sliceLines[sliceLines.length - 1]?.text || '',
                                 pageHeader: pd.headerText,
                                 subjectOverride: zone.subjectOverride,
                                 source: 'vector-dp-anchor',
-                                confidence: Utils.clamp(0.78 + (curA.baseScore / 35), 0.80, 0.99)
+                                confidence: Utils.clamp(0.80 + (curA.baseScore / 35), 0.82, 0.99)
                             });
 
-                            // Emit the trailing Question Stem / Passage as its own first-class block right after curA!
-                            if (trailingStemMeta) {
-                                const stemLines = colLines.slice(trailingStemMeta.lineIdx, rawEndL + 1);
+                            for (let sIdx = 0; sIdx < trailingStems.length; sIdx++) {
+                                const curStem = trailingStems[sIdx];
+                                const nextStem = trailingStems[sIdx + 1];
+                                const stemEndL = nextStem ? nextStem.lineIdx - 1 : rawEndL;
+                                const stemLines = colLines.slice(curStem.lineIdx, stemEndL + 1);
                                 if (stemLines.length > 0) {
                                     const sYMin = stemLines[0].topNorm - 5;
                                     const sLastBot = Math.max(...stemLines.map(l => l.botNorm));
-                                    const sYMax = nextA
-                                        ? Math.min(nextA.line.topNorm - 3, Math.max(sLastBot + 10, nextA.line.topNorm - 5))
-                                        : Math.min(zone.ymax, sLastBot + 12);
+                                    const nextTopLimit = nextStem
+                                        ? colLines[nextStem.lineIdx].topNorm - 3
+                                        : (nextA ? nextA.line.topNorm - 3 : zone.ymax);
+                                    const sYMax = Math.min(nextTopLimit, Math.max(sLastBot + 10, nextTopLimit - 4));
                                     zoneBlocks.push(makeStemBlock(
                                         stemLines,
-                                        trailingStemMeta,
+                                        curStem,
                                         sYMin,
                                         sYMax,
-                                        Boolean(!nextA && zone.followedBySectionBanner)
+                                        Boolean(!nextA && sIdx === trailingStems.length - 1 && zone.followedBySectionBanner)
                                     ));
                                 }
                             }
                         }
                     } else if (colLines.length > 0 && pd.cleanTokens.length >= cfg.minTextTokensForDigital) {
-                        // Check if this anchorless zone (e.g. full-width Stem above 2-col Qs, or bottom-of-page Stem) starts with a Stem!
                         const zoneStemIdx = cfg.enablePassageLinking
                             ? colLines.findIndex((_, li) => LayoutPartitioner.isStemHeaderLine(colLines[li].text))
                             : -1;
@@ -3418,27 +3890,31 @@
                         if (zoneStemIdx >= 0) {
                             if (zoneStemIdx > 0) {
                                 const headLines = colLines.slice(0, zoneStemIdx);
-                                const headText = headLines.map(l => l.text).join(' ');
-                                const hYMin = Math.max(zone.ymin, Math.floor(headLines[0].topNorm - 6));
-                                const hYMax = Math.min(colLines[zoneStemIdx].topNorm - 3, Math.ceil(headLines[headLines.length - 1].botNorm + 8));
-                                if (hYMax - hYMin >= 10 && headText.length >= 2) {
-                                    zoneBlocks.push({
-                                        uid: `blk_${blockUidCounter++}`,
-                                        pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
-                                        xmin: zone.xmin, xmax: zone.xmax, ymin: hYMin, ymax: hYMax,
-                                        lastTextBotNorm: headLines[headLines.length - 1].botNorm,
-                                        questionNumber: 'CONT',
-                                        hasExplicitAnchor: false,
-                                        isOrphanLeadingSlice: true,
-                                        followedBySectionBanner: false,
-                                        ocrText: headText,
-                                        firstLineSnippet: headLines[0]?.text || '',
-                                        lastLineSnippet: headLines[headLines.length - 1]?.text || '',
-                                        pageHeader: pd.headerText,
-                                        subjectOverride: zone.subjectOverride,
-                                        source: 'vector-orphan-head',
-                                        confidence: 0.92
-                                    });
+                                if (!LayoutPartitioner.isInstructionBoilerplateBlock(headLines)) {
+                                    const headText = headLines.map(l => l.text).join(' ');
+                                    const hYMin = Math.max(zone.ymin, Math.floor(headLines[0].topNorm - 6));
+                                    const hYMax = Math.min(colLines[zoneStemIdx].topNorm - 3, Math.ceil(headLines[headLines.length - 1].botNorm + 8));
+                                    if (hYMax - hYMin >= 10 && headText.length >= 2) {
+                                        zoneBlocks.push({
+                                            uid: `blk_${blockUidCounter++}`,
+                                            pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                            sectionRunId: zone.sectionRunId ?? 0,
+                                            sectionLabel: zone.sectionLabel || '',
+                                            xmin: zone.xmin, xmax: zone.xmax, ymin: hYMin, ymax: hYMax,
+                                            lastTextBotNorm: headLines[headLines.length - 1].botNorm,
+                                            questionNumber: 'CONT',
+                                            hasExplicitAnchor: false,
+                                            isOrphanLeadingSlice: true,
+                                            followedBySectionBanner: false,
+                                            ocrText: headText,
+                                            firstLineSnippet: headLines[0]?.text || '',
+                                            lastLineSnippet: headLines[headLines.length - 1]?.text || '',
+                                            pageHeader: pd.headerText,
+                                            subjectOverride: zone.subjectOverride,
+                                            source: 'vector-orphan-head',
+                                            confidence: 0.92
+                                        });
+                                    }
                                 }
                             }
                             const stemLines = colLines.slice(zoneStemIdx);
@@ -3446,11 +3922,13 @@
                             const sYMin = stemLines[0].topNorm - 6;
                             const sYMax = Math.min(zone.ymax, Math.max(...stemLines.map(l => l.botNorm)) + 12);
                             zoneBlocks.push(makeStemBlock(stemLines, stemMeta, sYMin, sYMax, Boolean(zone.followedBySectionBanner)));
-                        } else {
+                        } else if (!LayoutPartitioner.isInstructionBoilerplateBlock(colLines)) {
                             const zoneText = colLines.map(l => l.text).join(' ');
                             zoneBlocks.push({
                                 uid: `blk_${blockUidCounter++}`,
                                 pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                sectionRunId: zone.sectionRunId ?? 0,
+                                sectionLabel: zone.sectionLabel || '',
                                 xmin: zone.xmin, xmax: zone.xmax,
                                 ymin: Math.max(zone.ymin, Math.floor(colLines[0].topNorm - 6)),
                                 ymax: Math.min(zone.ymax, Math.ceil(colLines[colLines.length - 1].botNorm + 8)),
@@ -3480,6 +3958,8 @@
                                 ...pb,
                                 uid: `blk_${blockUidCounter++}`,
                                 pageNum: pd.pageNum, colIdx: zone.colIdx, zoneIdx: zone.zoneIdx,
+                                sectionRunId: zone.sectionRunId ?? 0,
+                                sectionLabel: zone.sectionLabel || '',
                                 isOrphanLeadingSlice: false,
                                 followedBySectionBanner: Boolean(pbIdx === pixelBlocks.length - 1 && zone.followedBySectionBanner),
                                 ocrText: pbText,
@@ -3490,6 +3970,7 @@
                             });
                         }
                     }
+
                     zoneBlocks = BoundaryRefiner.refineColumnBlocksWithDiagrams(
                         zoneBlocks,
                         zone,
@@ -3504,21 +3985,23 @@
                 }
             }
 
-            // PHASE 5: Cross-Column & Cross-Page Lookahead Stitching + Passages
+            // PHASE 5: Section-Safe Cross-Column & Cross-Page Stitching + Deterministic Stem Linking
             if (onProgress) {
                 onProgress({
                     phase: 'STITCH_AND_CLASSIFY',
                     pageNum: endPage,
                     totalPages,
-                    percent: 85,
-                    message: 'Resolving cross-page stitches & classifying JEE chapters...'
+                    percent: 84,
+                    message: 'Stitching page breaks, linking stems & classifying chapters...'
                 });
             }
 
             StitchResolver.resolveDocumentStitches(allOrderedBlocks, cfg);
+            StemGroupLinker.linkStemsToFollowUps(allOrderedBlocks);
 
             for (const pass of detectedPassages) {
                 for (const b of allOrderedBlocks) {
+                    if (b.isStemBlock) continue;
                     const qn = Utils.parseNumericQ(b.questionNumber);
                     if (!isNaN(qn) && pass.fromQ && pass.toQ && qn >= pass.fromQ && qn <= pass.toQ) {
                         b.sharedPassage = pass;
@@ -3550,8 +4033,11 @@
                 canvas: pd.canvas,
                 skewAngle: pd.skewAngle,
                 isAnswerKeyPage: Boolean(pd.isAnswerKeyPage),
+                isSolutionPage: Boolean(pd.isSolutionPage),
+                isPureAnswerKeyTable: Boolean(pd.isPureAnswerKeyTable),
                 headerCutY: pd.headerCutY,
                 footerCutY: pd.footerCutY,
+                headerText: pd.headerText || '',
                 blocks: allOrderedBlocks.filter(b => b.pageNum === pd.pageNum)
             }));
 
@@ -3561,7 +4047,7 @@
                     pageNum: endPage,
                     totalPages,
                     percent: 100,
-                    message: `Detected ${allOrderedBlocks.filter(b => !b.isContinuationFromPrev).length} questions locally.`
+                    message: `Detected ${allOrderedBlocks.filter(b => !b.isContinuationFromPrev && !b.isStemBlock).length} questions across ${questionPagesOnly.length} pages.`
                 });
             }
 
@@ -3573,6 +4059,7 @@
                 detectedWorksheetPrior,
                 subjectPriors,
                 parsedAnswerKeys,
+                answerKeyPagesText,
                 passages: detectedPassages,
                 allBlocks: allOrderedBlocks,
                 pages: pagesOutput
@@ -3663,6 +4150,7 @@
             AnchorSequenceSolver,
             BoundaryRefiner,
             StitchResolver,
+            StemGroupLinker,
             JEEChapterClassifier,
             OnnxDocLayoutAdapter
         }
