@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 8.3.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 8.7.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -4236,33 +4236,38 @@ html:not(.dark) .m3-skeleton-card {
 /* v8.0 POWER UPGRADES: ZOOM LIGHTBOX, SUBJECT TINTS, KEYCAPS & AK STUDIO     */
 /* ========================================================================== */
 
-/* (#7) Lightbox Image Zoom & Pan Stage */
-.popup-zoom-stage {
+/* (#7) Lightbox Preview Stage (Double-Tap Fit Width <-> Fit Height for Tall Questions) */
+.popup-preview-stage {
     position: relative;
-    overflow: auto;
+    overflow-y: auto;
     user-select: none;
 }
-.popup-zoom-stage.is-zoomed {
+.popup-preview-img {
+    display: block;
+    margin: 0 auto;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+}
+.popup-carousel-card.is-fit-height {
+    height: 90dvh;
+}
+.popup-preview-stage.is-fit-height {
     overflow: hidden !important;
-    cursor: grab;
-    touch-action: none !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
 }
-.popup-zoom-stage.is-zoomed:active {
-    cursor: grabbing;
+.popup-preview-stage.is-fit-height .popup-preview-img {
+    width: auto !important;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
 }
-.popup-zoom-img {
-    transform-origin: center center;
-    transition: transform 180ms var(--md-sys-motion-effects-fast);
-    will-change: transform;
-}
-.popup-zoom-stage.is-panning .popup-zoom-img {
-    transition: none;
-}
-.popup-zoom-hud {
-    position: absolute;
-    right: 14px;
-    bottom: 14px;
-    z-index: 12;
+.m3-spoiler-glass-pill.is-note.is-revealed {
+    flex: 1 1 240px;
+    align-items: flex-start;
 }
 
 /* (#11) CBT Marking Scheme Active Card */
@@ -4362,54 +4367,82 @@ html:not(.dark) .m3-subj-maths {
     animation: m3ScrollChipIn 260ms var(--md-sys-motion-spatial-fast) forwards;
 }
 
+/* v8.7 Redesigned Airy Frosted Rich Dropdown (Papers Menu — Zero Brick Clutter) */
 .m3-custom-menu.has-rich-rows {
-    gap: 3px;
-    padding: 6px;
+    padding: 0;
+    gap: 0;
+    max-height: min(72dvh, 430px) !important;
+    overflow: hidden !important;
+    border-radius: 22px;
+}
+
+.m3-menu-pinned-top {
+    padding: 7px 7px 6px;
+    border-bottom: 1px solid var(--m3-dialog-divider);
+    flex-shrink: 0;
+}
+
+.m3-menu-scroll-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overscroll-behavior: contain;
+}
+
+.m3-menu-pinned-footer {
+    padding: 6px 7px 7px;
+    border-top: 1px solid var(--m3-dialog-divider);
+    background-color: color-mix(in srgb, var(--m3-dialog-base) 26%, transparent);
+    flex-shrink: 0;
 }
 
 .m3-custom-menu-item.m3-custom-menu-rich {
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    gap: 0;
+    gap: 5px;
     min-height: 0;
-    padding: 7px 11px;
-    font-size: 12px;
-    border-radius: 12px;
-    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-high) 44%, transparent);
+    padding: 8px 11px;
+    font-size: 12.5px;
+    border-radius: 14px;
+    background-color: transparent;
 }
 
 .m3-custom-menu-item.m3-custom-menu-rich.selected {
-    border-radius: 14px;
+    border-radius: 15px;
     background-color: var(--md-sys-color-secondary-container);
     color: var(--md-sys-color-on-secondary-container);
 }
 
 .m3-menu-count-pill {
-    padding: 1.5px 7px;
-    border-radius: var(--md-sys-shape-corner-full);
     font-family: var(--md-sys-typescale-font-mono);
-    font-size: 10px;
+    font-size: 10.5px;
     font-weight: 700;
-    line-height: 1.3;
-    background-color: color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 62%, transparent);
+    line-height: 1.2;
     color: var(--md-sys-color-on-surface-variant);
+    padding: 0 2px;
 }
 
 .m3-custom-menu-item.selected .m3-menu-count-pill {
-    background-color: var(--md-sys-color-primary-container);
-    color: var(--md-sys-color-on-primary-container);
+    color: var(--md-sys-color-on-secondary-container);
     font-weight: 800;
 }
 
 .m3-menu-progress-track {
     width: 100%;
-    height: 2.5px;
+    height: 3px;
     border-radius: var(--md-sys-shape-corner-full);
-    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+    background-color: color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent);
     overflow: hidden;
-    margin-top: 5px;
     display: block;
+}
+
+.m3-custom-menu-item.selected .m3-menu-progress-track {
+    background-color: color-mix(in srgb, var(--md-sys-color-on-secondary-container) 18%, transparent);
 }
 
 .m3-menu-progress-fill {
@@ -4419,22 +4452,19 @@ html:not(.dark) .m3-subj-maths {
     display: block;
     transition: width var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast);
 }
+.m3-menu-progress-fill.is-complete {
+    background-color: var(--md-sys-color-success);
+}
 
 .m3-menu-divider {
     height: 1px;
-    margin: 3px 6px;
+    margin: 4px 8px;
     background-color: var(--m3-dialog-divider);
     flex-shrink: 0;
 }
 
-html:not(.dark) .m3-custom-menu-item.m3-custom-menu-rich:not(.selected) {
-    background-color: rgba(255, 255, 255, 0.72);
-    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.05);
-}
-
-html:not(.dark) .m3-custom-menu-item:not(.selected) .m3-menu-count-pill {
-    background-color: color-mix(in srgb, var(--md-sys-color-primary-container) 34%, #ffffff);
-    color: var(--md-sys-color-on-surface-variant);
+html:not(.dark) .m3-menu-progress-track {
+    background-color: rgba(15, 23, 42, 0.08);
 }
 /* ========================================================================== */
 /* v8.3 POLISH SUITE: MENU DANGER, DARK PAPER PARITY, INK POPOVER, SNIPPETS   */
