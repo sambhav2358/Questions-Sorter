@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 8.5.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 8.6.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -3832,7 +3832,8 @@ async function importBackupJson(event) {
         }
         const records = Array.isArray(parsed) ? parsed : (parsed.questions || []);
         if (!records.length) return toast('Invalid or empty backup JSON file', 'warn');
-        state.questions.push(...records.map(r => ({
+
+        const preparedBatch = records.map(r => ({
             ...r,
             id: generateUniqueId(),
             uid: r.uid || generateQuestionUid(),
@@ -3842,10 +3843,129 @@ async function importBackupJson(event) {
             timeSpent: Number(r.timeSpent) || 0,
             reattemptTime: Number(r.reattemptTime) || 0,
             noteTag: r.noteTag || '',
+            mistakeNote: r.mistakeNote || '',
             eliminatedOptions: Array.isArray(r.eliminatedOptions) ? r.eliminatedOptions : []
-        })));
+        }));
+
+        // v8.6: Auto-classify any "Cumulative" (or unmapped) chapters using the Local JEE Chapter Engine
+        const chapEngine = window.JEELocalVisionEngine || window.JEELocalChapterEngine;
+        const CUMULATIVE_RX = /^(?:cumulative|general|mixed|misc|other|)$/i;
+        let autoClassifiedCount = 0;
+        const lowConfCumulative = [];
+
+        for (const q of preparedBatch) {
+            const rawChap = String(q.chapter || '').trim();
+            if (!CUMULATIVE_RX.test(rawChap)) continue;
+
+            let textForClass = cleanQuestionTextOnly(`${q.ocrText || ''} ${q.firstLineSnippet || ''} ${q.lastLineSnippet || ''}`);
+            if (textForClass.length < 24 && q.imageDataUrl) {
+                const tess = await recognizeImageTextWithTesseract(q.imageDataUrl);
+                if (tess) {
+                    textForClass = cleanQuestionTextOnly(`${textForClass} ${tess}`);
+                    q.ocrText = textForClass;
+                }
+            }
+
+            const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(q.subject) ? q.subject : null;
+            let predicted = null;
+            if (chapEngine && typeof chapEngine.classifyQuestion === 'function') {
+                predicted = chapEngine.classifyQuestion(textForClass, {
+                    paperName: q.paperName || '',
+                    subjectOverride: validSubj,
+                    hardLockSubject: Boolean(validSubj),
+                    defaultSubject: validSubj || 'AUTO'
+                });
+            }
+            if (!predicted || !predicted.chapter) {
+                const fb = inferSubjectAndChapterFromText(`${q.paperName || ''} ${textForClass}`, validSubj || 'AUTO');
+                predicted = { subject: fb.subject, chapter: fb.chapter, confidence: 0.45, reasoning: 'Keyword fallback match' };
+            }
+
+            const conf = typeof predicted.confidence === 'number' ? predicted.confidence : 0.55;
+            q.subject = validSubj || predicted.subject;
+            q.chapter = predicted.chapter;
+            autoClassifiedCount++;
+
+            if (conf < 0.78) {
+                q._reviewMeta = {
+                    confidence: conf,
+                    needsReview: true,
+                    aiBorderVerified: false,
+                    borderNote: 'Imported from BASE Portal (originally marked "Cumulative")',
+                    chapterReasoning: predicted.reasoning || `Local best match (${Math.round(conf * 100)}% confidence) — confirm or pick the right chapter`
+                };
+                lowConfCumulative.push(q);
+            }
+        }
+
+        // If any Cumulative questions have low confidence (< 78%), open Review Studio for confirmation
+        const skippedIds = new Set();
+        if (lowConfCumulative.length > 0) {
+            window.app.closeSettingsModal();
+            const reviewRes = await openBatchReviewModal(lowConfCumulative, new Map(), {
+                customBannerText: `Confirm chapter for ${lowConfCumulative.length} "Cumulative" question${lowConfCumulative.length === 1 ? '' : 's'} with low local confidence (edits train local memory).`
+            });
+            if (reviewRes.action === 'CANCEL') {
+                toast('Import cancelled.', 'info');
+                return;
+            }
+            const keptMap = new Map(reviewRes.questions.map(rq => [rq.id, rq]));
+            for (const lc of lowConfCumulative) {
+                const updated = keptMap.get(lc.id);
+                if (!updated) {
+                    skippedIds.add(lc.id);
+                } else {
+                    lc.subject = updated.subject;
+                    lc.chapter = updated.chapter;
+                    lc.questionNumber = updated.questionNumber;
+                    lc.imageDataUrl = updated.imageDataUrl;
+                    lc.aspectRatio = updated.aspectRatio;
+                }
+            }
+        }
+
+        const finalBatch = preparedBatch
+            .filter(q => !skippedIds.has(q.id))
+            .map(q => {
+                const { _sourceSlices, _origSourceSlices, _subjectOverride, _reviewMeta, _skipInReview, _origChapter, _origSubject, rawBaseChapter, ...cleanQ } = q;
+                return cleanQ;
+            });
+
+        // Smart in-place update for re-imported BASE Portal questions (avoids duplicates & repairs blank cards!)
+        let addedCount = 0;
+        let updatedCount = 0;
+        for (const incoming of finalBatch) {
+            const existingIdx = String(incoming.uid || '').startsWith('base_')
+                ? state.questions.findIndex(ex => ex.uid === incoming.uid)
+                : -1;
+            if (existingIdx !== -1) {
+                const prev = state.questions[existingIdx];
+                state.questions[existingIdx] = {
+                    ...prev,
+                    ...incoming,
+                    id: prev.id,
+                    solved: prev.solved || incoming.solved,
+                    starred: prev.starred || incoming.starred,
+                    hint: prev.hint || incoming.hint,
+                    whiteboardData: prev.whiteboardData || incoming.whiteboardData,
+                    timeSpent: Math.max(Number(prev.timeSpent) || 0, Number(incoming.timeSpent) || 0)
+                };
+                updatedCount++;
+            } else {
+                state.questions.push(incoming);
+                addedCount++;
+            }
+        }
+
         scheduleCloudAutoSync();
-        toast(`Imported ${records.length} questions & syncing to Cloud!`, 'success');
+        const cumNote = autoClassifiedCount > 0 ? ` • Auto-mapped ${autoClassifiedCount} Cumulative` : '';
+        if (updatedCount > 0 && addedCount === 0) {
+            toast(`Updated ${updatedCount} existing questions${cumNote} & syncing to Cloud!`, 'success');
+        } else if (updatedCount > 0) {
+            toast(`Added ${addedCount} & updated ${updatedCount} questions${cumNote}!`, 'success');
+        } else {
+            toast(`Imported ${addedCount} questions${cumNote} & syncing to Cloud!`, 'success');
+        }
         runBackgroundLocalOcrForExistingQuestions(false);
     } catch (err) {
         toast('Failed to import JSON: ' + err.message, 'warn');
@@ -8513,7 +8633,10 @@ function openBatchReviewModal(batchQuestions, pageCanvasMap, aiSummary = null) {
 
         const subBanner = document.getElementById('brSubBanner');
         if (subBanner && aiSummary) {
-            if (aiSummary.connected && aiSummary.pagesChecked > 0) {
+            if (aiSummary.customBannerText) {
+                subBanner.className = 'text-[11px] font-bold truncate'; subBanner.style.color = 'var(--md-sys-color-warning)';
+                subBanner.textContent = aiSummary.customBannerText;
+            } else if (aiSummary.connected && aiSummary.pagesChecked > 0) {
                 subBanner.className = 'text-[11px] font-bold truncate'; subBanner.style.color = 'var(--md-sys-color-success)';
                 subBanner.textContent = `Local AI (${aiSummary.backend}: ${aiSummary.modelName}): verified ${aiSummary.pagesChecked} pages (${aiSummary.pagesRefined} refined • ${(aiSummary.totalMs / 1000).toFixed(1)}s)`;
             } else if (aiSummary.requested && aiSummary.offlineReason) {
