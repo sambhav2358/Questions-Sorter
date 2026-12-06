@@ -1,6 +1,6 @@
 /* ========================================================================== */
 /* JEE Questions Vault — Android 17 Material 3 Expressive (M3E) Stylesheet    */
-/* Version: 8.7.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
+/* Version: 8.9.0 — Pure Tonal Surface Hierarchy, Spring Physics & M3E Specs  */
 /* ========================================================================== */
 
 :root {
@@ -4604,4 +4604,154 @@ html:not(.dark) .m3-search-context-bar {
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-sys-color-primary-container) 75%, transparent);
     flex-shrink: 0;
     animation: m3SyncPulse 1.8s ease-in-out infinite;
+}
+
+/* ========================================================================== */
+/* v8.9 QUESTION STEMS & PACKED SUBQUESTIONS (LIGHTBOX + WHITEBOARD)          */
+/* ========================================================================== */
+.m3-subq-trigger {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 28%, transparent);
+    transition:
+        background-color var(--md-sys-motion-dur-effects-fast) var(--md-sys-motion-effects-fast),
+        transform var(--md-sys-motion-dur-spatial-fast) var(--md-sys-motion-spatial-fast),
+        border-radius var(--md-sys-motion-dur-effects-default) var(--md-sys-motion-effects-default);
+}
+.m3-subq-trigger:active {
+    transform: scale(0.95);
+}
+.m3-subq-trigger.is-dropdown-open {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+    border-radius: 12px;
+}
+
+.m3-card-stem-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background-color: var(--md-sys-color-tertiary-container);
+    color: var(--md-sys-color-on-tertiary-container);
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+}
+
+.popup-stem-stack {
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0 auto;
+}
+.popup-stem-section {
+    border-radius: 16px;
+    border: 1.5px solid rgba(15, 23, 42, 0.09);
+    background-color: #ffffff;
+    overflow: hidden;
+}
+.popup-stem-section-hdr {
+    padding: 6px 12px;
+    background-color: #f8fafc;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #334155;
+}
+.popup-stem-toggle-btn {
+    border: none;
+    background: rgba(79, 70, 229, 0.12);
+    color: #3730a3;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 10px;
+    font-weight: 800;
+    cursor: pointer;
+    text-transform: none;
+    letter-spacing: 0;
+}
+.popup-subq-section {
+    border-radius: 16px;
+    border: 1.5px solid rgba(79, 70, 229, 0.28);
+    background-color: #ffffff;
+    overflow: hidden;
+}
+.popup-subq-section-hdr {
+    padding: 6px 12px;
+    background-color: rgba(79, 70, 229, 0.08);
+    border-bottom: 1px solid rgba(79, 70, 229, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #3730a3;
+}
+.popup-preview-stage.is-fit-height .popup-stem-stack {
+    height: 100%;
+    max-height: 100%;
+    gap: 8px;
+}
+.popup-preview-stage.is-fit-height .popup-stem-section,
+.popup-preview-stage.is-fit-height .popup-subq-section {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.popup-preview-stage.is-fit-height .popup-stem-section.is-collapsed {
+    flex: 0 0 auto;
+}
+.popup-preview-stage.is-fit-height .popup-stem-img-body {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.popup-preview-stage.is-fit-height .popup-stem-img-body img {
+    width: auto !important;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+html.dark.m3-dark-paper .popup-stem-section,
+html.dark.m3-dark-paper .popup-subq-section {
+    background-color: var(--md-sys-color-surface-container-lowest) !important;
+    border-color: rgba(255, 255, 255, 0.12);
+}
+html.dark.m3-dark-paper .popup-stem-section-hdr,
+html.dark.m3-dark-paper .popup-subq-section-hdr {
+    background-color: var(--md-sys-color-surface-container-high) !important;
+    color: var(--md-sys-color-on-surface) !important;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+html.dark.m3-dark-paper .popup-stem-toggle-btn {
+    background: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
 }
