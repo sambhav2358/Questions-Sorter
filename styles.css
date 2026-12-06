@@ -4056,41 +4056,6 @@ html:not(.dark) .m3-spoiler-reveal-box {
     color: var(--md-sys-color-on-primary-container);
 }
 
-.m3-card-swipe-wrap {
-    position: relative;
-    border-radius: 30px;
-    overflow: hidden;
-}
-.m3-card-swipe-bg {
-    position: absolute;
-    inset: 2px;
-    border-radius: 28px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 22px;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 120ms ease;
-    font-size: 12px;
-    font-weight: 800;
-}
-.m3-card-swipe-wrap.swiping-right .m3-card-swipe-bg {
-    opacity: 1;
-    background-color: var(--md-sys-color-success-container);
-    color: var(--md-sys-color-on-success-container);
-}
-.m3-card-swipe-wrap.swiping-left .m3-card-swipe-bg {
-    opacity: 1;
-    background-color: var(--md-sys-color-primary-container);
-    color: var(--md-sys-color-on-primary-container);
-}
-.m3-card-swipe-wrap > .m3-card {
-    position: relative;
-    z-index: 1;
-    will-change: transform;
-}
-
 /* (#6) Shimmer Loading Skeleton Cards */
 @keyframes m3ShimmerSweep {
     0%   { background-position: -220% 0; }
