@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 9.0.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 9.1.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -1453,18 +1453,185 @@ function buildQuestionSubLinkHash(q) {
     return `#/${paperSlug}/${subjSlug}/${chapSlug}/${q.uid}`;
 }
 
+
+// ===========================================================================
+// v9.1 GLOBAL SWIPE-BACK / BROWSER BACK MANAGER (BackNav)
+// Handles Android edge swipe-back & browser Back across ALL modals, dialogs,
+// question lightbox, whiteboard, formula drawer, chapters drawer, settings
+// subpages, FAB menu, custom dropdowns, CBT exam & bulk multi-select mode!
+// ===========================================================================
+const BackNav = (() => {
+    const stack = [];
+    let seqCounter = 0;
+    let isPoppingFromHistory = false;
+    let ignoreNextPopCount = 0;
+    let pendingBackCount = 0;
+    let pendingBackTimer = null;
+
+    const getBaseCleanUrl = () => window.location.pathname + window.location.search;
+
+    const flushPendingBacks = () => {
+        pendingBackTimer = null;
+        if (pendingBackCount <= 0) return;
+        const steps = pendingBackCount;
+        pendingBackCount = 0;
+        ignoreNextPopCount += 1;
+        try {
+            history.go(-steps);
+        } catch (_) {
+            ignoreNextPopCount = Math.max(0, ignoreNextPopCount - 1);
+        }
+    };
+
+    const scheduleFlushBacks = () => {
+        if (pendingBackTimer) clearTimeout(pendingBackTimer);
+        // 240ms allows modal-to-modal swaps (e.g. Popup -> Whiteboard 110ms, Settings -> Paper Manager 0ms)
+        // to reuse the existing history entry via replaceState with ZERO async race!
+        pendingBackTimer = setTimeout(flushPendingBacks, 240);
+    };
+
+    const push = (id, closeFn, urlOverride = null) => {
+        if (!id || typeof closeFn !== 'function') return;
+        const existingIdx = stack.findIndex(item => item.id === id);
+        if (existingIdx !== -1) {
+            stack[existingIdx].closeFn = closeFn;
+            if (urlOverride) {
+                try {
+                    const curSt = history.state && typeof history.state === 'object' ? history.state : { m3BackSeq: stack[existingIdx].seq, m3BackId: id };
+                    history.replaceState(curSt, '', urlOverride);
+                } catch (_) {}
+            }
+            return;
+        }
+
+        const seq = ++seqCounter;
+        stack.push({ id, seq, closeFn });
+        const targetUrl = urlOverride || window.location.href;
+
+        if (pendingBackCount > 0) {
+            pendingBackCount -= 1;
+            if (pendingBackCount === 0 && pendingBackTimer) {
+                clearTimeout(pendingBackTimer);
+                pendingBackTimer = null;
+            }
+            try {
+                history.replaceState({ m3BackSeq: seq, m3BackId: id }, '', targetUrl);
+            } catch (_) {}
+            return;
+        }
+
+        try {
+            history.pushState({ m3BackSeq: seq, m3BackId: id }, '', targetUrl);
+        } catch (_) {}
+    };
+
+    const pop = (id) => {
+        if (!id) return;
+        const idx = stack.findIndex(item => item.id === id);
+        if (idx === -1) return;
+        stack.splice(idx, 1);
+
+        if (isPoppingFromHistory) return;
+        pendingBackCount += 1;
+        scheduleFlushBacks();
+    };
+
+    const has = (id) => stack.some(item => item.id === id);
+
+    const handlePopState = (ev) => {
+        if (ignoreNextPopCount > 0) {
+            ignoreNextPopCount -= 1;
+            return;
+        }
+        // Cancel any pending programmatic flush since the user just navigated history themselves
+        if (pendingBackTimer) {
+            clearTimeout(pendingBackTimer);
+            pendingBackTimer = null;
+            pendingBackCount = 0;
+        }
+
+        if (stack.length === 0) {
+            checkAndOpenQuestionFromUrlHash();
+            return;
+        }
+
+        const targetSeq = Number(ev?.state?.m3BackSeq) || 0;
+        const toClose = [];
+        while (stack.length > 0 && stack[stack.length - 1].seq > targetSeq) {
+            toClose.push(stack.pop());
+        }
+        if (toClose.length === 0 && stack.length > 0) {
+            toClose.push(stack.pop());
+        }
+
+        isPoppingFromHistory = true;
+        try {
+            for (const layer of toClose) {
+                try {
+                    layer.closeFn();
+                } catch (err) {
+                    console.warn('BackNav close handler warning:', layer.id, err);
+                }
+            }
+        } finally {
+            isPoppingFromHistory = false;
+        }
+    };
+
+    const syncHashPreservingState = (targetHash) => {
+        try {
+            const curState = history.state && typeof history.state === 'object' ? history.state : null;
+            if (window.location.hash !== targetHash) {
+                history.replaceState(curState, '', targetHash || getBaseCleanUrl());
+            }
+        } catch (_) {}
+    };
+
+    return {
+        push,
+        pop,
+        has,
+        handlePopState,
+        syncHashPreservingState,
+        isPopping: () => isPoppingFromHistory
+    };
+})();
+
+function getModalBackCloseHandler(modalId) {
+    const map = {
+        imagePopupModal: () => window.app.closeImagePopup(),
+        settingsModal: () => window.app.closeSettingsModal(),
+        uploadModal: () => (state.isExtracting ? window.app.minimizeUploadModal() : window.app.closeUploadModal()),
+        solverModal: () => (state.isRunningBackgroundSolver ? window.app.minimizeSolverModal() : window.app.closeSolverModal()),
+        splitModal: () => window.app.closeSplitModal(),
+        clearConfirmModal: () => window.app.closeClearConfirmModal(),
+        customColorPickerModal: () => window.app.closeCustomColorPicker(false),
+        batchReviewModal: () => window.app.brResolve('CANCEL'),
+        manualCropModal: () => window.app.mcResolve('CANCEL'),
+        analyticsModal: () => window.app.closeAnalyticsModal(),
+        commandPaletteModal: () => window.app.closeCommandPalette(),
+        pdfExportModal: () => window.app.closePdfExportModal(),
+        cbtSetupModal: () => window.app.closeCbtSetupModal(),
+        cloudConflictModal: () => window.app.resolveCloudConflict('CANCEL'),
+        paperManagerModal: () => window.app.closePaperManagerModal(),
+        quickEditQuestionModal: () => window.app.closeQuickEditQuestionModal(),
+        bulkAnswerKeyModal: () => window.app.closeBulkAnswerKeyModal(),
+        shortcutsModal: () => window.app.closeShortcutsModal(),
+        m3SystemDialogModal: () => window.app.resolveM3SystemDialog(false)
+    };
+    return map[modalId] || (() => animateModalClose(modalId));
+}
+
 function syncUrlHashWithActiveQuestion(q) {
     if (state.isHandlingHash || !q) return;
     const targetHash = buildQuestionSubLinkHash(q);
-    if (window.location.hash !== targetHash) {
-        history.replaceState(null, '', targetHash);
-    }
+    BackNav.syncHashPreservingState(targetHash);
 }
 
 function clearQuestionUrlHash() {
     if (state.isHandlingHash) return;
     if (window.location.hash) {
-        history.replaceState(null, '', window.location.pathname + window.location.search);
+        BackNav.syncHashPreservingState('');
     }
 }
 
@@ -2558,6 +2725,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
 
     menu.style.left = `${Math.round(left)}px`;
     menu.style.top = `${Math.round(top)}px`;
+    BackNav.push('customDropdown', () => closeCustomDropdown());
     const selItem = menu.querySelector('.m3-custom-menu-item.selected');
     if (selItem) {
         requestAnimationFrame(() => selItem.scrollIntoView({ block: 'nearest' }));
@@ -2565,6 +2733,7 @@ function openCustomDropdown(anchorEl, options, currentVal, onSelectCallback) {
 }
 
 function closeCustomDropdown() {
+    BackNav.pop('customDropdown');
     if (activeDropdownAnchorEl) {
         activeDropdownAnchorEl.classList.remove('is-dropdown-open');
         activeDropdownAnchorEl = null;
@@ -3844,6 +4013,8 @@ function sortAndRefreshQuestions(skipRender = false) {
         if (Array.isArray(q.subQuestions) && q.subQuestions.length > 0) {
             q.subQuestions = normalizeSubQuestions(q.subQuestions);
             syncStemAggregateStatus(q);
+        } else {
+            q.subQuestions = [];
         }
         ensureQuestionAspectRatio(q);
 
@@ -5510,6 +5681,7 @@ async function startPdfExtraction() {
                     solved: false,
                     starred: false,
                     isStitched: false,
+                    subQuestions: [],
                     continuesToNextPage: Boolean(b.continuesToNextPage || b.continuesToNext),
                     createdAt: Date.now() + extractedCount,
                     _subjectOverride: softSubjHint,
@@ -6097,31 +6269,31 @@ function buildCardHtml(q) {
         ? `event.stopPropagation(); window.app.toggleSelectQuestion(${q.id});`
         : `event.stopPropagation(); window.app.openImagePopup(${q.id});`;
 
+    const qNumText = `Q.${q.questionNumber}`;
+    const isWideQBadge = isStem || String(q.questionNumber || '').length > 2;
+    const qBadgeCls = isWideQBadge
+        ? 'h-7 px-2.5 rounded-full whitespace-nowrap font-mono font-extrabold text-[10.5px] inline-flex items-center justify-center shrink-0'
+        : `w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0`;
+
     return `
-    <div class="m3-card-swipe-wrap" data-swipe-card-id="${q.id}">
-        <div class="m3-card-swipe-bg" aria-hidden="true">
-            <span class="inline-flex items-center gap-1.5"><i class="ph-bold ph-check-circle text-base"></i><span>${q.solved ? 'Unsolve' : 'Solved'}</span></span>
-            <span class="inline-flex items-center gap-1.5"><span>${q.starred ? 'Unstar' : 'Star'}</span><i class="ph-bold ph-star text-base"></i></span>
-        </div>
-        <article data-card-id="${q.id}" ${cardClickAttr} class="m3-card min-w-0 ${stateCls}">
+    <article data-card-id="${q.id}" ${cardClickAttr} class="m3-card min-w-0 ${stateCls}">
             <div class="px-2.5 py-2 m3-card-top-segment flex items-center justify-between gap-1.5 flex-nowrap overflow-hidden">
                 <div class="flex items-center gap-1.5 min-w-0 flex-1 flex-nowrap overflow-hidden">
                     ${isSelMode ? `<button type="button" onclick="event.stopPropagation(); window.app.toggleSelectQuestion(${q.id})" class="m3-select-check-pill" title="Select Question"><i class="ph-bold ph-check text-xs"></i></button>` : ''}
-                    <span class="w-7 h-7 ${subjShape} font-mono font-extrabold text-[10px] flex items-center justify-center shrink-0" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">Q.${q.questionNumber}</span>
+                    <span class="${qBadgeCls}" style="background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);">${escapeHtml(qNumText)}</span>
 
                     <div class="m3-card-dropdown-group min-w-0" onclick="if(${isSelMode}) event.stopPropagation();">
                         <button type="button" onclick="window.app.openCardSubjMenu(${q.id}, this)" class="m3-card-dropdown-btn ${getSubjectBadgeClass(q.subject)} shrink-0">
                             <span class="card-subj-label">${escapeHtml(shortSubj)}</span>
                             <i class="ph-bold ph-caret-down text-[9px] opacity-75"></i>
                         </button>
-                        <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[115px] sm:max-w-[175px]">
+                        <button type="button" onclick="window.app.openCardChapMenu(${q.id}, this)" class="m3-card-dropdown-btn min-w-0 max-w-[140px] sm:max-w-[215px]">
                             <span class="card-chap-label truncate">${escapeHtml(q.chapter)}</span>
                             <i class="ph-bold ph-caret-down text-[9px] opacity-75 shrink-0"></i>
                         </button>
                     </div>
 
                     ${isStem ? `<span class="m3-card-stem-pill shrink-0" title="Packed Question Stem — open preview or whiteboard to select subquestions"><i class="ph-bold ph-stack text-[10px]"></i><span>Stem • ${stemSolvedCount}/${stemSubCount}</span></span>` : ''}
-                    ${q.section ? `<span class="hidden sm:inline-flex px-2 py-0.5 rounded-full m3-surface-low text-[9px] font-mono font-bold m3-text-muted shrink-0">${escapeHtml(q.section)}</span>` : ''}
                     ${q.noteTag ? `<button type="button" onclick="event.stopPropagation(); window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${escapeHtml(q.noteTag)}</button>` : ''}
                     ${hasTime ? `<span class="px-2 py-0.5 rounded-full m3-surface-low text-[9.5px] font-mono font-bold m3-text-muted shrink-0">${formatTimeSeconds(q.timeSpent)}</span>` : ''}
                     ${hasRough ? `<span class="px-1.5 py-0.5 rounded-full m3-secondary-pill text-[9.5px] font-bold shrink-0" title="Saved whiteboard rough work"><i class="ph-fill ph-pencil-line"></i></span>` : ''}
@@ -6176,8 +6348,7 @@ function buildCardHtml(q) {
                 </div>
                 <div id="cardPeekSlot_${q.id}" class="hidden"></div>
             </div>` : ''}
-        </article>
-    </div>
+    </article>
     `;
 }
 
@@ -6438,9 +6609,10 @@ function buildPopupCardHtml(q, idx, total, isCurrSlide = false) {
     const elimList = state.blindModeActive ? [] : (target.eliminatedOptions || []);
     const spoilerKey = getPopupSpoilerKey(q, activeSubIdx);
 
+    const subQCount = isStem ? q.subQuestions.length : 0;
     const subQButtonLabel = activeSub
-        ? `Q.${activeSub.questionNumber} (${activeSubIdx + 1}/${q.subQuestions.length})`
-        : `Stem Only (${q.subQuestions.length} Qs)`;
+        ? `Q.${activeSub.questionNumber} (${activeSubIdx + 1}/${subQCount})`
+        : (isStem ? `Stem Only (${subQCount} Qs)` : '');
 
     const stageContentHtml = !isStem || !activeSub
         ? `<img src="${q.imageDataUrl}" draggable="false" alt="Q.${escapeHtml(q.questionNumber)}" class="popup-preview-img rounded-xl select-none">`
@@ -8736,9 +8908,10 @@ function initStylusCanvas() {
 // ===================================================================
 // UI ANIMATION HELPERS: DIALOGS, SLIDING PILLS & 3-FINGER WB SWIPE
 // ===================================================================
-function animateModalOpen(modalId) {
+function animateModalOpen(modalId, urlOverride = null) {
     const el = document.getElementById(modalId);
     if (!el) return;
+    BackNav.push(`modal:${modalId}`, getModalBackCloseHandler(modalId), urlOverride);
     if (el._closeTimer) {
         clearTimeout(el._closeTimer);
         el._closeTimer = null;
@@ -8758,6 +8931,8 @@ function animateModalOpen(modalId) {
 
 
 function animateModalClose(modalId, onAfterClose = null) {
+    if (modalId === 'settingsModal') BackNav.pop('settingsSubpage');
+    BackNav.pop(`modal:${modalId}`);
     const el = document.getElementById(modalId);
     if (!el || el.classList.contains('hidden')) {
         if (onAfterClose) onAfterClose();
@@ -10267,9 +10442,9 @@ window.app = {
         state.popupStemCollapsed = false;
         state.isPopupAnimating = false;
         initQuestionTimerIdle();
-        syncUrlHashWithActiveQuestion(q);
         renderPopupCarouselSlots();
-        animateModalOpen('imagePopupModal');
+        animateModalOpen('imagePopupModal', buildQuestionSubLinkHash(q));
+        syncUrlHashWithActiveQuestion(q);
     },
     openScratchpadFromPopup(id) {
         if (isVerticalScreen()) {
@@ -10494,8 +10669,8 @@ window.app = {
 
         document.getElementById('apiKeyMissingAlert').classList.toggle('hidden', !showMissingAlert);
         updateCloudStatusUI(state.isSyncingCloud ? 'syncing' : 'idle');
-        this.openSettingsPage(showMissingAlert ? 'KEYS' : initialPage, true);
         animateModalOpen('settingsModal');
+        this.openSettingsPage(showMissingAlert ? 'KEYS' : initialPage, true);
     },
     closeSettingsModal() {
         closeCustomDropdown();
@@ -10539,6 +10714,11 @@ window.app = {
         closeCustomDropdown();
         const prevKey = state.activeSettingsPage || 'HOME';
         state.activeSettingsPage = pageKey;
+        if (pageKey !== 'HOME') {
+            BackNav.push('settingsSubpage', () => window.app.openSettingsPage('HOME'));
+        } else {
+            BackNav.pop('settingsSubpage');
+        }
         const allKeys = ['HOME', 'KEYS', 'THEME', 'BACKUP', 'SCANNER'];
 
         const modalEl = document.getElementById('settingsModal');
@@ -10674,6 +10854,7 @@ window.app = {
         state.wbPanY = 0;
 
         initQuestionTimerIdle();
+        BackNav.push('scratchpadModal', () => window.app.closeScratchpad(), buildQuestionSubLinkHash(q));
         syncUrlHashWithActiveQuestion(q);
         refreshScratchpadTopBarAndHints();
 
@@ -10713,6 +10894,8 @@ window.app = {
     },
     closeScratchpad() {
         closeCustomDropdown();
+        this.toggleFormulaDrawer(false);
+        BackNav.pop('scratchpadModal');
         stopQuestionTimer();
         if (state.activePadId && !state.wbIsLoading && !state.blindModeActive) {
             syncActiveBoardToQuestionGist(true);
@@ -11093,6 +11276,8 @@ window.app = {
         document.getElementById('m3FabHost')?.classList.toggle('is-menu-open', next);
         document.getElementById('mobileDockFabBtn')?.classList.toggle('is-open', next);
         document.getElementById('fabMenuBackdrop')?.classList.toggle('hidden', !next);
+        if (next) BackNav.push('fabMenu', () => window.app.toggleFabMenu(false));
+        else BackNav.pop('fabMenu');
     },
     toggleDarkPaperQuick() {
         const next = !document.documentElement.classList.contains('m3-dark-paper');
@@ -11154,6 +11339,8 @@ window.app = {
         d.classList.remove('-translate-x-full');
         d.classList.toggle('-translate-x-[112%]', !open);
         b.classList.toggle('hidden', !open);
+        if (open) BackNav.push('chaptersDrawer', () => window.app.toggleDrawer(false));
+        else BackNav.pop('chaptersDrawer');
     },
     selectSubjectChapter(subj, chap) {
         const changed = state.subject !== subj || state.chapter !== chap;
@@ -11794,6 +11981,8 @@ window.app = {
         drawer.classList.toggle('is-sheet-open', open);
         backdrop?.classList.toggle('hidden', !open);
         btn?.classList.toggle('active-state', open);
+        if (open) BackNav.push('wbFormulaDrawer', () => window.app.toggleFormulaDrawer(false));
+        else BackNav.pop('wbFormulaDrawer');
 
         // Bind swipe-down-to-dismiss on the pill handle once
         const handleZone = document.getElementById('wbFormulaHandleZone');
@@ -12251,6 +12440,8 @@ window.app = {
         const next = typeof force === 'boolean' ? force : !state.multiSelectMode;
         state.multiSelectMode = next;
         if (!next) state.selectedIds.clear();
+        if (next) BackNav.push('multiSelect', () => window.app.exitMultiSelectMode());
+        else BackNav.pop('multiSelect');
         this.syncBulkBarUI();
         renderFeed();
     },
@@ -12264,6 +12455,7 @@ window.app = {
             state.multiSelectMode = true;
             state.selectedIds.clear();
             state.selectedIds.add(numId);
+            BackNav.push('multiSelect', () => window.app.exitMultiSelectMode());
             this.syncBulkBarUI();
             renderFeed();
             return;
@@ -13896,6 +14088,7 @@ window.app = {
             modal.classList.remove('hidden', 'wb-exit-anim');
             modal.classList.add('flex', 'wb-enter-anim');
             setTimeout(() => modal.classList.remove('wb-enter-anim'), 400);
+            BackNav.push('cbtExamModal', () => window.app.exitCbtExam());
         }
 
         this.cbtRenderCurrent();
@@ -14211,6 +14404,7 @@ window.app = {
         toast(`Tagged & starred ${ids.length} wrong questions as "Redo" ✓`, 'success');
     },
     exitCbtExam() {
+        BackNav.pop('cbtExamModal');
         if (state.cbtSession?.timerId) clearInterval(state.cbtSession.timerId);
         state.cbtSession = null;
         const modal = document.getElementById('cbtExamModal');
@@ -15283,8 +15477,12 @@ window.addEventListener('paste', (e) => {
 });
 
 
+window.addEventListener('popstate', (ev) => {
+    BackNav.handlePopState(ev);
+});
+
 window.addEventListener('hashchange', () => {
-    checkAndOpenQuestionFromUrlHash();
+    if (!BackNav.isPopping()) checkAndOpenQuestionFromUrlHash();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -15548,111 +15746,40 @@ function initFeedCardSwipeAndLongPress() {
     feed._v7GesturesBound = true;
 
     let longPressTimer = null;
-    let activeWrap = null;
-    let activeCard = null;
-    let cardId = null;
-    let startX = 0, startY = 0, curDX = 0;
-    let swipeLocked = null;
+    let startX = 0, startY = 0;
 
-    const resetSwipe = () => {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-        if (activeCard) {
-            activeCard.style.transition = 'transform 260ms var(--md-sys-motion-spatial-fast)';
-            activeCard.style.transform = '';
-            const cRef = activeCard;
-            setTimeout(() => { cRef.style.transition = ''; }, 270);
+    const cancelLongPress = () => {
+        if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
         }
-        if (activeWrap) {
-            activeWrap.classList.remove('swiping-right', 'swiping-left');
-        }
-        activeWrap = null;
-        activeCard = null;
-        cardId = null;
-        curDX = 0;
-        swipeLocked = null;
     };
 
     feed.addEventListener('pointerdown', (e) => {
         if (e.target.closest('button, input, a')) return;
-        const wrap = e.target.closest('.m3-card-swipe-wrap');
-        if (!wrap) return;
-        const id = Number(wrap.getAttribute('data-swipe-card-id'));
-        if (!id) return;
+        const card = e.target.closest('article[data-card-id]');
+        if (!card) return;
+        const id = Number(card.getAttribute('data-card-id'));
+        if (!id || state.multiSelectMode) return;
 
-        // Long-press (480ms) enters Multi-Select Mode on that card
-        if (!state.multiSelectMode) {
-            clearTimeout(longPressTimer);
-            longPressTimer = setTimeout(() => {
-                longPressTimer = null;
-                if (Math.abs(curDX) < 10) {
-                    if (navigator.vibrate) try { navigator.vibrate(18); } catch (_) {}
-                    window.app.toggleSelectQuestion(id);
-                }
-            }, 480);
-        }
-
-        if (e.pointerType !== 'touch' || state.multiSelectMode) return;
-        activeWrap = wrap;
-        activeCard = wrap.querySelector('.m3-card');
-        cardId = id;
         startX = e.clientX;
         startY = e.clientY;
-        curDX = 0;
-        swipeLocked = null;
+        cancelLongPress();
+        longPressTimer = setTimeout(() => {
+            longPressTimer = null;
+            if (navigator.vibrate) try { navigator.vibrate(18); } catch (_) {}
+            window.app.toggleSelectQuestion(id);
+        }, 520);
     }, { passive: true });
 
     feed.addEventListener('pointermove', (e) => {
-        if (!activeCard) {
-            if (longPressTimer && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) {
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-            return;
-        }
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        if (Math.hypot(dx, dy) > 10) {
-            clearTimeout(longPressTimer);
-            longPressTimer = null;
-        }
-        if (!swipeLocked) {
-            if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
-                swipeLocked = 'Y';
-                resetSwipe();
-                return;
-            }
-            if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-                swipeLocked = 'X';
-                activeCard.style.transition = 'none';
-            }
-        }
-        if (swipeLocked === 'X') {
-            curDX = Math.max(-110, Math.min(110, dx * 0.72));
-            activeCard.style.transform = `translate3d(${curDX.toFixed(1)}px, 0, 0)`;
-            activeWrap.classList.toggle('swiping-right', curDX > 22);
-            activeWrap.classList.toggle('swiping-left', curDX < -22);
+        if (longPressTimer && Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+            cancelLongPress();
         }
     }, { passive: true });
 
-    const onUp = () => {
-        clearTimeout(longPressTimer);
-        longPressTimer = null;
-        if (!activeCard) return;
-        const triggeredId = cardId;
-        const finalDX = curDX;
-        resetSwipe();
-        if (finalDX >= 64 && triggeredId) {
-            window.app.toggleQBool(triggeredId, 'solved');
-            toast('Toggled Solved ✓', 'success');
-        } else if (finalDX <= -64 && triggeredId) {
-            window.app.toggleQBool(triggeredId, 'starred');
-            toast('Toggled Star ★', 'info');
-        }
-    };
-
-    feed.addEventListener('pointerup', onUp, { passive: true });
-    feed.addEventListener('pointercancel', resetSwipe, { passive: true });
+    feed.addEventListener('pointerup', cancelLongPress, { passive: true });
+    feed.addEventListener('pointercancel', cancelLongPress, { passive: true });
 }
 
 // v8.3 #10: Live Online / Offline Status & Automatic Cloud Retry on Reconnect
