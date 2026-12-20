@@ -16,7 +16,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
     <link rel="stylesheet" href="./styles.css?v=9.1">
-    <script src="./local-vision-engine.js?v=5.0"></script>
+    <script src="./local-vision-engine.js?v=5.1"></script>
     <script src="./local-chapter-engine.js?v=5.3"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
 </head>
@@ -740,7 +740,7 @@
                                     <span>Re-Solve All</span>
                                 </button>
                             </div>
-                            <p id="settingsSolverStatusInfo" class="text-[11px] m3-text-muted font-mono">Protected: Max 19 req/day (IST) &amp; Max 4 req/min synced in Gist.</p>
+                            <p id="settingsSolverStatusInfo" class="text-[11px] m3-text-muted font-mono">Protected: Max 95 req/day (IST) &amp; Max 4 req/min synced in Gist.</p>
                         </div>
 
                         <div class="p-4 m3-group-item space-y-2">
@@ -1075,7 +1075,7 @@
                     </div>
                     <div class="min-w-0">
                         <h3 class="m3-title-medium-emp truncate">Live AI Answer Key &amp; 1-Line Hint Solver</h3>
-                        <p id="solverModalSubHeader" class="text-[11px] m3-text-muted truncate">Model: gemini-3.8-flash • Max 19/day (IST), Max 4/min</p>
+                        <p id="solverModalSubHeader" class="text-[11px] m3-text-muted truncate">Model: gemini-3.8-flash • Max 95/day (IST), Max 4/min</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -1104,7 +1104,7 @@
 
                     <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
                         <p id="solverModalSubText" class="truncate font-semibold" style="color: var(--md-sys-color-primary)">Click "Solve Missing" below to generate Answer Keys &amp; Hints.</p>
-                        <span id="solverQuotaBadge" class="px-2.5 py-0.5 rounded-full m3-surface-high font-extrabold shrink-0">Quota: 0/19 IST</span>
+                        <span id="solverQuotaBadge" class="px-2.5 py-0.5 rounded-full m3-surface-high font-extrabold shrink-0">Quota: 0/95 IST</span>
                     </div>
                 </div>
 
@@ -2084,6 +2084,13 @@
 
                 <div class="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 m3-surface-lowest">
                     <div class="max-w-3xl mx-auto space-y-4">
+                        <div id="cbtStemWrap" class="hidden bg-white rounded-[24px] p-3 sm:p-4 m3-paper-stage shadow-md space-y-2">
+                            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-teal-100 text-teal-900">
+                                <i class="ph-bold ph-article text-xs"></i>
+                                <span>Question Stem / Common Content</span>
+                            </div>
+                            <img id="cbtStemImg" src="" alt="Question Stem" class="w-full h-auto block mx-auto rounded-xl select-none" draggable="false">
+                        </div>
                         <div class="bg-white rounded-[24px] p-3 sm:p-4 m3-paper-stage shadow-md">
                             <img id="cbtQuestionImg" src="" alt="Exam Question" class="w-full h-auto block mx-auto rounded-xl select-none" draggable="false">
                         </div>
@@ -2445,6 +2452,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=9.1"></script>
+    <script src="./app.js?v=9.2"></script>
 </body>
 </html>
