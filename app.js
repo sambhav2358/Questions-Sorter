@@ -1,13 +1,13 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 9.1.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 9.2.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
  * - Chapter Classification: 100% Local Engine (78 JEE chapters + per-subject
  *   coherence + Naive Bayes self-learning from manual corrections)
- * - Answer Keys & 1-Line Hints: Gemini 3.8 Flash / 3.8 Flash Lite (user API)
+ * - Answer Keys & 1-Line Hints: Gemini 3.8 Flash / 3.5 Flash-Lite (user API)
  * ============================================================================
  */
 if (typeof pdfjsLib !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
@@ -24,6 +24,10 @@ function escapeHtml(raw) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+}
+
+function escapeJsAttr(raw) {
+    return escapeHtml(String(raw ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 }
 
 function sanitizeRenderedHtml(dirtyHtml) {
@@ -826,16 +830,18 @@ function parseAnswerKeyTextStructured(rawText) {
 
 const DEFAULT_GIST_ID = '9259f71c65f635b809f348a7216b6e53';
 
-//Strictly GEMINI 3.8 FLASH (Default) & GEMINI 3.8 FLASH LITE
+// Valid Gemini Flash Free-Tier Models: Gemini 3.8 Flash (Default) & Gemini 3.5 Flash-Lite
 const GEMINI_MODELS = [
     { value: 'gemini-3.8-flash', label: 'gemini-3.8-flash (Default • High Precision)' },
-    { value: 'gemini-3.8-flash-lite', label: 'gemini-3.8-flash-lite (Fast & Lightweight)' }
+    { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (Fast & Lightweight)' }
 ];
 
-// Force-migrate any old cached model (like hydrogen or 3.5-flash-lite) to gemini-3.8-flash
+// Migrate any retired/invalid cached model ID cleanly
 (function sanitizeStoredModelSelection() {
     const saved = localStorage.getItem('jee_gemini_model');
-    if (saved !== 'gemini-3.8-flash' && saved !== 'gemini-3.8-flash-lite') {
+    if (saved === 'gemini-3.8-flash-lite') {
+        localStorage.setItem('jee_gemini_model', 'gemini-3.5-flash-lite');
+    } else if (saved !== 'gemini-3.8-flash' && saved !== 'gemini-3.5-flash-lite') {
         localStorage.setItem('jee_gemini_model', 'gemini-3.8-flash');
     }
 })();
@@ -1543,11 +1549,20 @@ const BackNav = (() => {
             ignoreNextPopCount -= 1;
             return;
         }
-        // Cancel any pending programmatic flush since the user just navigated history themselves
-        if (pendingBackTimer) {
-            clearTimeout(pendingBackTimer);
-            pendingBackTimer = null;
-            pendingBackCount = 0;
+        const targetSeq = Number(ev?.state?.m3BackSeq) || 0;
+
+        // If the user swiped back during our 240ms debounce window after closing a modal via X,
+        // consume one pending programmatic back step so history stays 100% in sync!
+        if (pendingBackCount > 0) {
+            pendingBackCount -= 1;
+            if (pendingBackCount === 0 && pendingBackTimer) {
+                clearTimeout(pendingBackTimer);
+                pendingBackTimer = null;
+            }
+            const topSeq = stack.length > 0 ? stack[stack.length - 1].seq : 0;
+            if (targetSeq >= topSeq) {
+                return;
+            }
         }
 
         if (stack.length === 0) {
@@ -1555,7 +1570,6 @@ const BackNav = (() => {
             return;
         }
 
-        const targetSeq = Number(ev?.state?.m3BackSeq) || 0;
         const toClose = [];
         while (stack.length > 0 && stack[stack.length - 1].seq > targetSeq) {
             toClose.push(stack.pop());
@@ -1667,7 +1681,8 @@ function checkAndOpenQuestionFromUrlHash() {
 const getApiKey = () => (localStorage.getItem('jee_gemini_api_key') || '').trim();
 const getSelectedModel = () => {
     const m = state.selectedModel || localStorage.getItem('jee_gemini_model');
-    return (m === 'gemini-3.8-flash' || m === 'gemini-3.8-flash-lite') ? m : 'gemini-3.8-flash';
+    if (m === 'gemini-3.8-flash-lite') return 'gemini-3.5-flash-lite';
+    return (m === 'gemini-3.8-flash' || m === 'gemini-3.5-flash-lite') ? m : 'gemini-3.8-flash';
 };
 const getVerticalPads = () => ({
     padTop: Number(localStorage.getItem('jee_pad_top') ?? 10),
@@ -1688,10 +1703,10 @@ const isAutoSolveHintsEnabled = () => localStorage.getItem('jee_auto_solve_hints
 const getThemeMode = () => localStorage.getItem('jee_m3_theme_mode') || 'dark';
 
 // ===================================================================
-// STRICT IST RATE LIMITER (MAX 19/DAY IST & MAX 4/MIN, GIST-SYNCED)
-// + TRANSPARENT ENDPOINT ROUTER SO GEMINI 3.8 FLASH ALWAYS EXECUTES
+// STRICT IST RATE LIMITER (MAX 95/DAY IST & MAX 4/MIN, GIST-SYNCED)
+// + SMART STABLE-FIRST ENDPOINT RESOLVER FOR GEMINI FLASH MODELS
 // ===================================================================
-const MAX_DAILY_REQ_IST = 19;
+const MAX_DAILY_REQ_IST = 95;
 const MAX_RPM_REQ = 4;
 
 function getCurrentISTDateString() {
@@ -1846,16 +1861,18 @@ async function resolveActiveBackendEndpointForModel(preferredModelName, apiKey) 
                 return preferredModelName;
             }
 
-            const flashCandidates = available.filter(name => /flash/i.test(name) && !/8b|tts|audio|image/i.test(name));
-            if (isLite) {
-                const liteMatch = flashCandidates.find(name => /lite/i.test(name));
-                if (liteMatch) {
-                    state.resolvedBackendModelCache[preferredModelName] = liteMatch;
-                    return liteMatch;
-                }
-            }
-            // Pick highest version flash model available on this API key
-            flashCandidates.sort((a, b) => b.localeCompare(a));
+            const flashCandidates = available.filter(name =>
+                /flash/i.test(name) && !/8b|tts|audio|image|live|omni|native/i.test(name)
+            );
+            const scoreModel = (name) => {
+                const isPre = /preview|exp|beta|latest/i.test(name);
+                const vm = name.match(/gemini-(\d+(?:\.\d+)?)/i);
+                const ver = vm ? parseFloat(vm[1]) : 0;
+                const liteMatchBonus = (isLite === /lite/i.test(name)) ? 100 : 0;
+                const stableBonus = isPre ? 0 : 25;
+                return liteMatchBonus + stableBonus + ver * 5;
+            };
+            flashCandidates.sort((a, b) => scoreModel(b) - scoreModel(a));
             if (flashCandidates.length > 0) {
                 state.resolvedBackendModelCache[preferredModelName] = flashCandidates[0];
                 return flashCandidates[0];
@@ -1899,7 +1916,7 @@ async function resolveActiveBackendEndpointForModel(preferredModelName, apiKey) 
             }
         });
 
-        // 2. Enforce 19 requests/day (IST)
+        // 2. Enforce 95 requests/day (IST)
         if (state.rateLimit.dailyCount >= MAX_DAILY_REQ_IST) {
             const msg = `Daily limit reached (${state.rateLimit.dailyCount}/${MAX_DAILY_REQ_IST} requests for ${state.rateLimit.dateIST} IST). Paused until midnight IST.`;
             if (onLog) onLog(`⛔ ${msg}`, 'error');
@@ -2431,9 +2448,22 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
         return;
     }
 
-    const targets = forceAll
-        ? [...state.questions]
-        : state.questions.filter(q => !q.hint || !q.answerKey || q.answerKey === 'Not solved yet' || String(q.hint).trim().length < 5);
+    const needsSolve = (rec) =>
+        !rec.hint || !rec.answerKey || rec.answerKey === 'Not solved yet' || String(rec.hint).trim().length < 5;
+
+    // Expand packed Stems into individual subquestion jobs (stitched with their shared Stem image)
+    const targets = [];
+    for (const q of state.questions) {
+        if (isStemQuestion(q)) {
+            q.subQuestions.forEach((sq, subIdx) => {
+                if (forceAll || needsSolve(sq)) {
+                    targets.push({ parentId: q.id, subId: sq.id, subIdx, isSub: true });
+                }
+            });
+        } else if (forceAll || needsSolve(q)) {
+            targets.push({ parentId: q.id, subId: null, subIdx: -1, isSub: false });
+        }
+    }
 
     if (openModal) window.app.openSolverModal();
 
@@ -2472,12 +2502,18 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
     try {
         for (let idx = 0; idx < targets.length; idx++) {
             if (state.stopSolverRequested) break;
-            const q = targets[idx];
-            const liveQ = state.questions.find(item => item.id === q.id);
+            const job = targets[idx];
+            const liveQ = state.questions.find(item => item.id === job.parentId);
             if (!liveQ) continue;
+            const liveSub = job.isSub && isStemQuestion(liveQ)
+                ? (liveQ.subQuestions.find(s => s.id === job.subId) || liveQ.subQuestions[job.subIdx])
+                : null;
+            if (job.isSub && !liveSub) continue;
+            const targetRec = liveSub || liveQ;
+            const dispQNum = liveSub ? `${liveSub.questionNumber} (Stem)` : liveQ.questionNumber;
 
             if (prevImg && prevPh) {
-                prevImg.src = liveQ.imageDataUrl;
+                prevImg.src = liveSub?.imageDataUrl || liveQ.imageDataUrl;
                 prevImg.classList.remove('hidden');
                 prevPh.classList.add('hidden');
             }
@@ -2486,30 +2522,35 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
             updateSolverProgressEverywhere(
                 pct,
                 `Solved ${solvedSuccessCount}/${targets.length}`,
-                `Solving Q.${liveQ.questionNumber} (${liveQ.subject} • ${liveQ.chapter})...`
+                `Solving Q.${dispQNum} (${liveQ.subject} • ${liveQ.chapter})...`
             );
 
             try {
+                let payloadQ = liveQ;
+                if (liveSub) {
+                    const combined = await stitchCanvasesVertically(liveQ.imageDataUrl, liveSub.imageDataUrl);
+                    payloadQ = { ...liveQ, questionNumber: liveSub.questionNumber, imageDataUrl: combined.dataUrl };
+                }
                 const res = await fetchSingleQuestionAnswerAndHint(
-                    liveQ,
+                    payloadQ,
                     state.solverAbortController.signal,
                     (logMsg, tone) => appendSolverLog(logMsg, tone)
                 );
                 if (res && res.answerKey) {
-                    liveQ.answerKey = res.answerKey;
-                    liveQ.hint = res.hint || 'Apply fundamental chapter conservation/equilibrium equations.';
+                    targetRec.answerKey = res.answerKey;
+                    targetRec.hint = res.hint || 'Apply fundamental chapter conservation/equilibrium equations.';
                     solvedSuccessCount++;
-                    appendSolverLog(`✓ Q.${liveQ.questionNumber} (${liveQ.subject}): Ans = ${liveQ.answerKey} | Hint = ${liveQ.hint.slice(0, 68)}...`, 'success');
+                    appendSolverLog(`✓ Q.${dispQNum} (${liveQ.subject}): Ans = ${targetRec.answerKey} | Hint = ${targetRec.hint.slice(0, 68)}...`, 'success');
                     updateSolverProgressEverywhere(
                         pct,
                         `Solved ${solvedSuccessCount}/${targets.length}`,
-                        `✓ Solved Q.${liveQ.questionNumber} → Ans: ${liveQ.answerKey}`
+                        `✓ Solved Q.${dispQNum} → Ans: ${targetRec.answerKey}`
                     );
                     if (state.activePadId === liveQ.id) refreshScratchpadTopBarAndHints();
                 }
             } catch (err) {
                 if (err.name === 'AbortError' || state.stopSolverRequested) break;
-                appendSolverLog(`⚠ Q.${liveQ.questionNumber} failed: ${err.message}`, 'error');
+                appendSolverLog(`⚠ Q.${dispQNum} failed: ${err.message}`, 'error');
                 if (String(err.message).includes('Daily limit reached')) {
                     break;
                 }
@@ -4813,6 +4854,7 @@ function cancelPdfExtraction() {
     syncMinimizedBarsAndRailUI();
     setUploadButtonsLock(false);
     setUploadStudioExpanded(false);
+    BackNav.pop('modal:uploadModal');
     document.getElementById('uploadModal').classList.add('hidden');
     toast('Upload cancelled & all questions from that PDF were rolled back.', 'warn');
 }
@@ -5743,16 +5785,33 @@ async function startPdfExtraction() {
                     const orderedNonStems = batchQuestions
                         .filter(q => !q.isStemBlock)
                         .sort((a, b) => (a.paperOrder || 0) - (b.paperOrder || 0));
-                    orderedNonStems.forEach((qItem, qIdx) => {
-                        const entry = parsedAk[qIdx];
-                        if (entry && entry.answer) {
-                            qItem.answerKey = entry.answer;
-                            if (entry.answerType && ['NUMERICAL', 'SINGLE', 'MULTI'].includes(entry.answerType)) {
-                                qItem.questionType = entry.answerType;
-                            }
-                            appliedAkCount++;
+                    const hasSubjHints = parsedAk.some(e => Boolean(e.subjectHint));
+                    const applyEntry = (qItem, entry) => {
+                        if (!entry || !entry.answer) return;
+                        qItem.answerKey = entry.answer;
+                        if (entry.answerType && ['NUMERICAL', 'SINGLE', 'MULTI'].includes(entry.answerType)) {
+                            qItem.questionType = entry.answerType;
                         }
-                    });
+                        appliedAkCount++;
+                    };
+                    if (hasSubjHints) {
+                        const keyBySubj = new Map();
+                        parsedAk.forEach(e => {
+                            const sk = e.subjectHint || 'UNKNOWN';
+                            if (!keyBySubj.has(sk)) keyBySubj.set(sk, []);
+                            keyBySubj.get(sk).push(e);
+                        });
+                        const cursors = {};
+                        orderedNonStems.forEach(qItem => {
+                            const sk = qItem.subject || 'UNKNOWN';
+                            const bucket = keyBySubj.get(sk) || [];
+                            const idx = cursors[sk] || 0;
+                            cursors[sk] = idx + 1;
+                            applyEntry(qItem, bucket[idx]);
+                        });
+                    } else {
+                        orderedNonStems.forEach((qItem, qIdx) => applyEntry(qItem, parsedAk[qIdx]));
+                    }
                     if (appliedAkCount > 0) {
                         appendExtractLog(`🔑 Auto-mapped ${appliedAkCount}/${orderedNonStems.length} Answer Keys offline from PDF!`, 'success');
                     }
@@ -5985,12 +6044,12 @@ function renderDrawerChapters() {
         } else {
             rows.forEach(([cName, st]) => {
                 const active = state.subject === sMeta.name && state.chapter === cName;
-                const safeName = cName.replace(/'/g, "\\'");
+                const safeName = escapeJsAttr(cName);
                 const pct = st.total > 0 ? Math.round((st.solved / st.total) * 100) : 0;
                 html += `
                     <button type="button" onclick="window.app.selectSubjectChapter('${sMeta.name}', '${safeName}')" class="w-full px-4 py-2.5 m3-group-item flex flex-col text-left text-xs cursor-pointer ${active ? 'm3-secondary-pill !rounded-[20px] font-extrabold' : 'font-semibold'}">
                         <div class="w-full flex items-center justify-between gap-2">
-                            <span class="truncate pr-1">${cName}</span>
+                            <span class="truncate pr-1">${escapeHtml(cName)}</span>
                             <div class="flex items-center gap-1.5 shrink-0 font-mono text-[10.5px]">
                                 ${st.starred > 0 ? `<span class="font-extrabold" style="color: var(${active ? '--md-sys-color-on-secondary-container' : '--md-sys-color-primary'});">★${st.starred}</span>` : ''}
                                 <span class="px-2 py-0.5 rounded-full font-bold ${active ? 'm3-primary-pill' : 'm3-surface-container m3-text-muted'}">${st.solved}/${st.total}</span>
@@ -6259,9 +6318,12 @@ function buildCardHtml(q) {
     const stemSubCount = isStem ? q.subQuestions.length : 0;
     const stemSolvedCount = isStem ? q.subQuestions.filter(sq => sq.solved).length : 0;
     const hasRough = questionHasSavedWork(q) || (isStem && q.subQuestions.some(sq => questionHasSavedWork(sq)));
-    const hasHint = Boolean(q.hint && String(q.hint).trim().length > 2);
-    const hasAiKey = Boolean(q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0);
-    const hasNote = Boolean(q.mistakeNote && String(q.mistakeNote).trim().length > 0);
+    const hasHint = Boolean(q.hint && String(q.hint).trim().length > 2) ||
+        (isStem && q.subQuestions.some(sq => sq.hint && String(sq.hint).trim().length > 2));
+    const hasAiKey = Boolean(q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0) ||
+        (isStem && q.subQuestions.some(sq => sq.answerKey && sq.answerKey !== 'Not solved yet' && String(sq.answerKey).trim().length > 0));
+    const hasNote = Boolean(sanitizeMistakeNoteNoKey(q.mistakeNote)) ||
+        (isStem && q.subQuestions.some(sq => Boolean(sanitizeMistakeNoteNoKey(sq.mistakeNote))));
     const hasPeek = hasHint || hasAiKey || hasNote;
 
     const cardClickAttr = isSelMode ? `onclick="window.app.toggleSelectQuestion(${q.id})"` : '';
@@ -8935,7 +8997,6 @@ function animateModalClose(modalId, onAfterClose = null) {
     BackNav.pop(`modal:${modalId}`);
     const el = document.getElementById(modalId);
     if (!el || el.classList.contains('hidden')) {
-        if (onAfterClose) onAfterClose();
         return;
     }
     el.classList.remove('modal-anim-in');
@@ -10291,7 +10352,7 @@ window.app = {
         syncMinimizedBarsAndRailUI();
         const subHdr = document.getElementById('solverModalSubHeader');
         if (subHdr) {
-            subHdr.textContent = `Model: ${getSelectedModel()} • Rate Limit Guard: Max 19/day (IST), Max 4/min`;
+            subHdr.textContent = `Model: ${getSelectedModel()} • Rate Limit Guard: Max ${MAX_DAILY_REQ_IST}/day (IST), Max ${MAX_RPM_REQ}/min`;
         }
         const solvedCount = state.questions.filter(q => q.hint && q.answerKey && q.answerKey !== 'Not solved yet').length;
         if (!state.isRunningBackgroundSolver) {
@@ -10452,8 +10513,8 @@ window.app = {
             return;
         }
         const carrySubIdx = state.popupSubIdx;
-        // Smoothly animate the preview card out while morphing the Whiteboard in
-        this.closeImagePopup(true);
+        // Smoothly animate the preview card out while morphing the Whiteboard in (skip redundant feed rebuild)
+        this.closeImagePopup(true, true);
         setTimeout(() => {
             this.openScratchpad(id, true, 0, carrySubIdx);
         }, 110);
@@ -10635,15 +10696,18 @@ window.app = {
             }
         });
     },
-    closeImagePopup(keepHash = false) {
+    closeImagePopup(keepHash = false, skipFeedRefresh = false) {
         closeCustomDropdown();
         stopQuestionTimer();
         state.isPopupAnimating = false;
+        const wasOpen = Boolean(state.activePopupId) || !document.getElementById('imagePopupModal')?.classList.contains('hidden');
         animateModalClose('imagePopupModal', () => {
             state.activePopupId = null;
             if (!keepHash) clearQuestionUrlHash();
-            renderAll();
-            scheduleCloudAutoSync(true);
+            if (wasOpen && !skipFeedRefresh) {
+                renderAll();
+                if (state.hasUnsyncedLocalChanges) scheduleCloudAutoSync(true);
+            }
         });
     },
     openSettingsModal(showMissingAlert = false, initialPage = 'HOME') {
@@ -11021,15 +11085,23 @@ window.app = {
     openQuestionTagMenu(id, anchorEl) {
         const q = state.questions.find(i => i.id === Number(id));
         if (!q) return;
-        openCustomDropdown(anchorEl, QUESTION_TAGS, q.noteTag || '', (val) => {
-            q.noteTag = val || '';
-            if (!document.getElementById('scratchpadModal')?.classList.contains('hidden')) {
-                refreshScratchpadTopBarAndHints();
+        const isPadOpen = !document.getElementById('scratchpadModal')?.classList.contains('hidden');
+        const isPopupOpen = !document.getElementById('imagePopupModal')?.classList.contains('hidden');
+        const activeSub = isPadOpen
+            ? getActiveSubQuestion(q, state.padSubIdx)
+            : (isPopupOpen ? getActiveSubQuestion(q, state.popupSubIdx) : null);
+        const target = activeSub || q;
+
+        openCustomDropdown(anchorEl, QUESTION_TAGS, target.noteTag || '', (val) => {
+            const cleanTag = val || '';
+            target.noteTag = cleanTag;
+            // Keep parent noteTag synced with first tagged subquestion so feed tag filters also surface tagged stems
+            if (activeSub) {
+                q.noteTag = q.subQuestions.find(sq => sq.noteTag)?.noteTag || '';
             }
-            if (!document.getElementById('imagePopupModal')?.classList.contains('hidden')) {
-                renderPopupCarouselSlots();
-            }
-            // Update the feed card badge in-place if it still matches the filter
+            if (isPadOpen) refreshScratchpadTopBarAndHints();
+            if (isPopupOpen) renderPopupCarouselSlots();
+
             if (state.tagFilter === 'ALL' || state.tagFilter === q.noteTag) {
                 const cardEl = document.querySelector(`article[data-card-id="${q.id}"]`);
                 if (cardEl) {
@@ -11042,7 +11114,7 @@ window.app = {
                             if (dropGroup) {
                                 dropGroup.insertAdjacentHTML(
                                     'afterend',
-                                    `<button type="button" onclick="window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9px] font-extrabold shrink-0">${q.noteTag}</button>`
+                                    `<button type="button" onclick="event.stopPropagation(); window.app.openQuestionTagMenu(${q.id}, this)" class="card-tag-badge px-2 py-0.5 rounded-full m3-primary-pill text-[9.5px] font-extrabold shrink-0">${escapeHtml(q.noteTag)}</button>`
                                 );
                             }
                         }
@@ -11063,7 +11135,7 @@ window.app = {
             const labelEl = document.getElementById('geminiModelDropdownLabel');
             if (labelEl) labelEl.textContent = lbl;
             const subHdr = document.getElementById('solverModalSubHeader');
-            if (subHdr) subHdr.textContent = `Model: ${val} • Rate Limit Guard: Max 19/day (IST), Max 4/min`;
+            if (subHdr) subHdr.textContent = `Model: ${val} • Rate Limit Guard: Max ${MAX_DAILY_REQ_IST}/day (IST), Max ${MAX_RPM_REQ}/min`;
             toast(`Switched active model to ${val}`, 'success');
         });
     },
@@ -11744,16 +11816,50 @@ window.app = {
     },
 
     runDeduplication(notify = false) {
-        const seen = new Set();
-        const unique = [];
-        let removed = 0;
+        const byKey = new Map();
+        const removedList = [];
+        const richness = (q) =>
+            (q.solved ? 4 : 0) +
+            (q.starred ? 2 : 0) +
+            (q.whiteboardData ? 5 : 0) +
+            (q.answerKey && q.answerKey !== 'Not solved yet' ? 3 : 0) +
+            (q.hint ? 2 : 0) +
+            (isStemQuestion(q) ? q.subQuestions.length * 3 : 0);
+
         for (const q of state.questions) {
-            const key = `${(q.paperName || '').toLowerCase()}::${q.subject}::${String(q.questionNumber).trim()}`;
-            if (seen.has(key)) removed++;
-            else { seen.add(key); unique.push(q); }
+            // Section + OCR/Image-aware key so multi-section JEE papers (repeating Q.1..Q.8) are NEVER falsely deleted!
+            const normOcr = normalizeForSearch(q.ocrText || q.firstLineSnippet || '').slice(0, 72);
+            const imgSig = String(q.imageDataUrl || '').slice(-48);
+            const subSig = isStemQuestion(q) ? `stem:${q.subQuestions.map(s => s.questionNumber).join(',')}` : 'single';
+            const contentFingerprint = normOcr.length >= 18 ? `ocr:${normOcr}` : `img:${imgSig}`;
+            const secPart = String(q.section || '').trim().toUpperCase();
+            const key = `${(q.paperName || '').trim().toLowerCase()}::${q.subject}::${secPart}::${String(q.questionNumber).trim()}::${subSig}::${contentFingerprint}`;
+
+            if (byKey.has(key)) {
+                const existing = byKey.get(key);
+                if (richness(q) > richness(existing)) {
+                    removedList.push(existing);
+                    byKey.set(key, q);
+                } else {
+                    removedList.push(q);
+                }
+            } else {
+                byKey.set(key, q);
+            }
         }
-        if (removed > 0) { state.questions = unique; scheduleCloudAutoSync(); }
-        if (notify) toast(removed > 0 ? `Removed ${removed} duplicate questions!` : 'No duplicate questions found ✓', 'success');
+
+        if (removedList.length > 0) {
+            const removedIdSet = new Set(removedList.map(r => r.id));
+            state.questions = state.questions.filter(q => !removedIdSet.has(q.id));
+            scheduleCloudAutoSync();
+            showUndoSnackbar(`Removed ${removedList.length} exact duplicate${removedList.length === 1 ? '' : 's'}`, 'Undo', () => {
+                state.questions.push(...removedList);
+                scheduleCloudAutoSync();
+                toast(`Restored ${removedList.length} questions ✓`, 'success');
+            }, 6500);
+        } else if (notify) {
+            toast('No duplicate questions found ✓', 'success');
+        }
     },
 
     exportBackupJson,
@@ -11790,7 +11896,8 @@ window.app = {
         const q = state.questions.find(i => i.id === state.activeSplitId);
         if (!q) return;
         const img = new Image();
-        await new Promise(r => { img.onload = r; img.src = q.imageDataUrl; });
+        const loadedOk = await new Promise(r => { img.onload = () => r(true); img.onerror = () => r(false); img.src = q.imageDataUrl; });
+        if (!loadedOk || !img.width || !img.height) return toast('Could not load question image to split.', 'warn');
 
         if (state.splitMode === 'SPLIT') {
             const cutY = Math.floor(img.height * (Number(document.getElementById('splitCutSlider').value) / 100));
@@ -11830,6 +11937,7 @@ window.app = {
                 reattemptTime: 0,
                 noteTag: '',
                 eliminatedOptions: [],
+                subQuestions: [],
                 solved: false,
                 createdAt: (q.createdAt || Date.now()) + 1
             });
@@ -12603,18 +12711,43 @@ window.app = {
         }
 
         let iconHtml = '', label = '', contentHtml = '';
+        const isStem = isStemQuestion(q);
         if (kind === 'hint') {
             iconHtml = '<i class="ph-fill ph-lightbulb text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-warning);"></i>';
-            label = 'Hint';
-            contentHtml = renderMarkdownAndLatex(q.hint || '');
+            label = isStem ? 'Hints' : 'Hint';
+            if (isStem) {
+                const parts = q.subQuestions
+                    .filter(sq => sq.hint && String(sq.hint).trim().length > 2)
+                    .map(sq => `<div><strong class="font-mono">Q.${escapeHtml(sq.questionNumber)}:</strong> ${renderMarkdownAndLatex(sq.hint)}</div>`);
+                contentHtml = parts.length ? `<div class="space-y-1 mt-0.5">${parts.join('')}</div>` : renderMarkdownAndLatex(q.hint || '');
+            } else {
+                contentHtml = renderMarkdownAndLatex(q.hint || '');
+            }
         } else if (kind === 'ans') {
             iconHtml = '<i class="ph-fill ph-key text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-success);"></i>';
-            label = 'Answer';
-            contentHtml = `<span class="font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey || '')}</span>`;
+            label = isStem ? 'Answers' : 'Answer';
+            if (isStem) {
+                const parts = q.subQuestions
+                    .filter(sq => sq.answerKey && sq.answerKey !== 'Not solved yet' && String(sq.answerKey).trim())
+                    .map(sq => `<span class="inline-flex items-center gap-1 mr-2.5"><span class="opacity-70">Q.${escapeHtml(sq.questionNumber)}:</span> <strong>${renderMarkdownAndLatex(sq.answerKey)}</strong></span>`);
+                contentHtml = `<span class="font-mono font-extrabold">${parts.length ? parts.join('') : renderMarkdownAndLatex(q.answerKey || '')}</span>`;
+            } else {
+                contentHtml = `<span class="font-mono font-extrabold">${renderMarkdownAndLatex(q.answerKey || '')}</span>`;
+            }
         } else {
             iconHtml = '<i class="ph-fill ph-note-pencil text-sm shrink-0 mt-0.5" style="color: var(--md-sys-color-primary);"></i>';
-            label = 'Personal Note';
-            contentHtml = renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(q.mistakeNote || ''));
+            label = isStem ? 'Notes' : 'Personal Note';
+            if (isStem) {
+                const parts = [];
+                if (sanitizeMistakeNoteNoKey(q.mistakeNote)) parts.push(`<div><strong>Stem:</strong> ${renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(q.mistakeNote))}</div>`);
+                q.subQuestions.forEach(sq => {
+                    const sn = sanitizeMistakeNoteNoKey(sq.mistakeNote);
+                    if (sn) parts.push(`<div><strong class="font-mono">Q.${escapeHtml(sq.questionNumber)}:</strong> ${renderMarkdownAndLatex(sn)}</div>`);
+                });
+                contentHtml = `<div class="space-y-1 mt-0.5">${parts.join('')}</div>`;
+            } else {
+                contentHtml = renderMarkdownAndLatex(sanitizeMistakeNoteNoKey(q.mistakeNote || ''));
+            }
         }
 
         slot.innerHTML = `<div class="m3-spoiler-reveal-box">${iconHtml}<div class="min-w-0"><strong class="font-extrabold mr-1.5">${label}:</strong>${contentHtml}</div></div>`;
@@ -13548,8 +13681,18 @@ window.app = {
         state.pdfExportScope = scope;
         state.pdfExportIds = list.map(q => q.id);
 
-        const mappedCount = list.filter(q => q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0).length;
-        const notesCount = list.filter(q => q.mistakeNote && String(q.mistakeNote).trim().length > 0).length;
+        const mappedCount = list.reduce((acc, q) => {
+            if (isStemQuestion(q)) {
+                return acc + q.subQuestions.filter(sq => sq.answerKey && sq.answerKey !== 'Not solved yet' && String(sq.answerKey).trim().length > 0).length;
+            }
+            return acc + (q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim().length > 0 ? 1 : 0);
+        }, 0);
+        const notesCount = list.reduce((acc, q) => {
+            if (isStemQuestion(q)) {
+                return acc + (q.mistakeNote ? 1 : 0) + q.subQuestions.filter(sq => sq.mistakeNote && String(sq.mistakeNote).trim().length > 0).length;
+            }
+            return acc + (q.mistakeNote && String(q.mistakeNote).trim().length > 0 ? 1 : 0);
+        }, 0);
 
         const defaultTitle = scope === 'SELECTED'
             ? `JEE Selected Revision Sheet (${list.length} Qs)`
@@ -13606,13 +13749,71 @@ window.app = {
             .replace(/\s+/g, ' ')
             .trim();
 
+        // Flatten packed Stems into ordered export items (Stem passage header + each Subquestion)
+        const exportUnits = [];
+        let displayQSeq = 0;
+        for (const q of questions) {
+            if (isStemQuestion(q)) {
+                exportUnits.push({
+                    isStemHeader: true,
+                    seqLabel: `Stem`,
+                    qNumLabel: q.questionNumber,
+                    subject: q.subject,
+                    chapter: q.chapter,
+                    paperName: q.paperName,
+                    noteTag: q.noteTag || '',
+                    imageDataUrl: q.imageDataUrl,
+                    mistakeNote: sanitizeMistakeNoteNoKey(q.mistakeNote || ''),
+                    answerKey: '',
+                    hint: ''
+                });
+                for (const sq of q.subQuestions) {
+                    displayQSeq++;
+                    exportUnits.push({
+                        isStemHeader: false,
+                        isSubQ: true,
+                        seq: displayQSeq,
+                        seqLabel: `Q.${displayQSeq}`,
+                        qNumLabel: sq.questionNumber,
+                        subject: q.subject,
+                        chapter: q.chapter,
+                        paperName: q.paperName,
+                        noteTag: sq.noteTag || '',
+                        imageDataUrl: sq.imageDataUrl,
+                        mistakeNote: sanitizeMistakeNoteNoKey(sq.mistakeNote || ''),
+                        answerKey: sq.answerKey || '',
+                        hint: sq.hint || ''
+                    });
+                }
+            } else {
+                displayQSeq++;
+                exportUnits.push({
+                    isStemHeader: false,
+                    isSubQ: false,
+                    seq: displayQSeq,
+                    seqLabel: `Q.${displayQSeq}`,
+                    qNumLabel: q.questionNumber,
+                    subject: q.subject,
+                    chapter: q.chapter,
+                    paperName: q.paperName,
+                    noteTag: q.noteTag || '',
+                    imageDataUrl: q.imageDataUrl,
+                    mistakeNote: sanitizeMistakeNoteNoKey(q.mistakeNote || ''),
+                    answerKey: q.answerKey || '',
+                    hint: q.hint || ''
+                });
+            }
+        }
+        const totalExportQuestions = displayQSeq;
+
         const mappedEntries = [];
-        questions.forEach((q, idx) => {
-            const ans = String(q.answerKey || '').trim();
+        exportUnits.forEach((u) => {
+            if (u.isStemHeader) return;
+            const ans = String(u.answerKey || '').trim();
             if (ans && ans !== 'Not solved yet') {
                 mappedEntries.push({
-                    seq: idx + 1,
-                    origNum: q.questionNumber,
+                    seq: u.seq,
+                    origNum: u.qNumLabel,
                     ans: cleanPdfText(ans),
                     rawAns: ans
                 });
@@ -13626,22 +13827,22 @@ window.app = {
                 return toast('Popup blocked! Use "Download PDF" button instead.', 'warn');
             }
             const dateStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-            const qBlocksHtml = questions.map((q, idx) => `
+            const qBlocksHtml = exportUnits.map((u, idx) => `
                 <div class="q-item">
                     <div class="q-head">
-                        <span class="q-num">Q.${idx + 1}</span>
-                        <span class="q-meta">${q.subject} • ${q.chapter}${q.paperName ? ` • ${q.paperName} (#${q.questionNumber})` : ''}</span>
-                        ${q.noteTag ? `<span class="q-tag">${q.noteTag}</span>` : ''}
+                        <span class="q-num" style="${u.isStemHeader ? 'background:#0f766e;' : ''}">${escapeHtml(u.seqLabel)}</span>
+                        <span class="q-meta">${escapeHtml(u.subject)} • ${escapeHtml(u.chapter)}${u.paperName ? ` • ${escapeHtml(u.paperName)} (#${escapeHtml(u.qNumLabel)})` : ''}</span>
+                        ${u.noteTag ? `<span class="q-tag">${escapeHtml(u.noteTag)}</span>` : ''}
                     </div>
-                    <img src="${q.imageDataUrl}" class="q-img" alt="Q.${idx + 1}">
-                    ${includeNotes && q.mistakeNote ? `<div class="q-note"><strong>Note:</strong> ${q.mistakeNote.replace(/</g, '&lt;')}</div>` : ''}
+                    <img src="${u.imageDataUrl}" class="q-img" alt="${escapeHtml(u.seqLabel)}">
+                    ${includeNotes && u.mistakeNote ? `<div class="q-note"><strong>Note:</strong> ${escapeHtml(u.mistakeNote)}</div>` : ''}
                 </div>
-                ${idx < questions.length - 1 ? '<hr class="q-sep">' : ''}
+                ${idx < exportUnits.length - 1 ? '<hr class="q-sep">' : ''}
             `).join('');
 
             const ansTableHtml = includeAnsKey && mappedEntries.length > 0 ? `
                 <div class="ans-section">
-                    <h2>Answer Key <span class="ans-sub">(${mappedEntries.length} mapped of ${questions.length})</span></h2>
+                    <h2>Answer Key <span class="ans-sub">(${mappedEntries.length} mapped of ${totalExportQuestions})</span></h2>
                     <table class="ans-table">
                         <thead><tr>${'<th>Q.#</th><th>Answer</th>'.repeat(Math.min(4, mappedEntries.length))}</tr></thead>
                         <tbody>
@@ -13666,7 +13867,7 @@ window.app = {
                 </div>
             ` : '';
 
-            const hintsList = includeHints ? questions.map((q, idx) => q.hint ? { seq: idx + 1, hint: cleanPdfText(q.hint) } : null).filter(Boolean) : [];
+            const hintsList = includeHints ? exportUnits.filter(u => !u.isStemHeader && u.hint).map(u => ({ seq: u.seq, hint: cleanPdfText(u.hint) })) : [];
             const hintsHtml = hintsList.length > 0 ? `
                 <div class="hints-section">
                     <h3>1-Line Hints</h3>
@@ -13703,7 +13904,7 @@ window.app = {
                 .hint-row { font-size: 11px; margin-bottom: 5px; line-height: 1.45; }
             </style></head><body>
                 <div class="doc-hdr">
-                    <div><h1>${docTitle.replace(/</g, '&lt;')}</h1><div class="sub">${questions.length} Questions • Exported from JEE Questions Vault</div></div>
+                    <div><h1>${escapeHtml(docTitle)}</h1><div class="sub">${totalExportQuestions} Questions • Exported from JEE Questions Vault</div></div>
                     <div class="sub">${dateStr}</div>
                 </div>
                 ${qBlocksHtml}
@@ -13753,14 +13954,14 @@ window.app = {
             pdf.setFont('helvetica', 'normal');
             pdf.setFontSize(8.5);
             pdf.setTextColor(71, 85, 105);
-            pdf.text(`${questions.length} Questions  |  ${mappedEntries.length} Mapped Answers  |  ${dateStr}`, marginX + 4, marginTop + 13.5);
+            pdf.text(`${totalExportQuestions} Questions  |  ${mappedEntries.length} Mapped Answers  |  ${dateStr}`, marginX + 4, marginTop + 13.5);
 
             let cursorY = marginTop + 23;
 
-            for (let i = 0; i < questions.length; i++) {
-                const q = questions[i];
-                const pct = Math.max(8, Math.round(((i + 1) / questions.length) * 90));
-                if (progTxt) progTxt.textContent = `Rendering Question ${i + 1} / ${questions.length}...`;
+            for (let i = 0; i < exportUnits.length; i++) {
+                const q = exportUnits[i];
+                const pct = Math.max(8, Math.round(((i + 1) / exportUnits.length) * 90));
+                if (progTxt) progTxt.textContent = `Rendering ${q.seqLabel} (${i + 1} / ${exportUnits.length})...`;
                 if (progPct) progPct.textContent = `${pct}%`;
                 renderM3WavyProgress('pdfExportWavyBar', pct);
 
@@ -13793,17 +13994,18 @@ window.app = {
                 }
 
                 // Question Metadata Header Pill
-                pdf.setFillColor(79, 70, 229);
+                if (q.isStemHeader) pdf.setFillColor(15, 118, 110);
+                else pdf.setFillColor(79, 70, 229);
                 pdf.roundedRect(marginX, cursorY, 13.5, 5.4, 2, 2, 'F');
                 pdf.setFont('helvetica', 'bold');
                 pdf.setFontSize(8.2);
                 pdf.setTextColor(255, 255, 255);
-                pdf.text(`Q.${i + 1}`, marginX + 6.75, cursorY + 3.8, { align: 'center' });
+                pdf.text(q.seqLabel, marginX + 6.75, cursorY + 3.8, { align: 'center' });
 
                 pdf.setTextColor(30, 41, 59);
                 pdf.setFont('helvetica', 'bold');
                 pdf.setFontSize(8.5);
-                const metaLine = `${q.subject}  •  ${q.chapter}${q.paperName ? `  (${q.paperName} #${q.questionNumber})` : ''}`;
+                const metaLine = `${q.subject}  •  ${q.chapter}${q.paperName ? `  (${q.paperName} #${q.qNumLabel})` : ''}`;
                 pdf.text(metaLine.slice(0, 88), marginX + 16, cursorY + 3.9);
 
                 if (q.noteTag) {
@@ -13837,7 +14039,7 @@ window.app = {
                 }
 
                 // Clean Horizontal Separating Line between consecutive questions
-                if (i < questions.length - 1) {
+                if (i < exportUnits.length - 1) {
                     const sepY = cursorY + 2;
                     if (sepY < pageH - marginBot - 4) {
                         pdf.setDrawColor(203, 213, 225);
@@ -14002,11 +14204,50 @@ window.app = {
     // =========================================================================
     getCbtPoolList() {
         const src = state.cbtConfig?.source || 'CURRENT';
-        if (src === 'CURRENT') return getFiltered();
-        if (src === 'UNSOLVED') return state.questions.filter(q => !q.solved);
-        if (src === 'STARRED') return state.questions.filter(q => q.starred);
-        if (src === 'MISTAKES') return state.questions.filter(q => q.noteTag === 'Trap' || q.noteTag === 'Redo');
-        return [...state.questions];
+        let base;
+        if (src === 'CURRENT') base = getFiltered();
+        else if (src === 'UNSOLVED') base = state.questions.filter(q => !q.solved);
+        else if (src === 'STARRED') base = state.questions.filter(q => q.starred);
+        else if (src === 'MISTAKES') base = state.questions.filter(q => q.noteTag === 'Trap' || q.noteTag === 'Redo' || (isStemQuestion(q) && q.subQuestions.some(sq => sq.noteTag === 'Trap' || sq.noteTag === 'Redo')));
+        else base = [...state.questions];
+
+        // Expand packed Stems into individual testable CBT subquestion items (carrying stemImageDataUrl!)
+        const expanded = [];
+        for (const q of base) {
+            if (isStemQuestion(q)) {
+                q.subQuestions.forEach((sq, subIdx) => {
+                    if (src === 'UNSOLVED' && sq.solved) return;
+                    if (src === 'STARRED' && !sq.starred) return;
+                    if (src === 'MISTAKES' && sq.noteTag !== 'Trap' && sq.noteTag !== 'Redo') return;
+                    expanded.push({
+                        id: q.id,
+                        subId: sq.id,
+                        subIdx,
+                        isSubQuestion: true,
+                        questionNumber: sq.questionNumber,
+                        subject: q.subject,
+                        chapter: q.chapter,
+                        stemImageDataUrl: q.imageDataUrl,
+                        imageDataUrl: sq.imageDataUrl,
+                        answerKey: sq.answerKey || ''
+                    });
+                });
+            } else {
+                expanded.push({
+                    id: q.id,
+                    subId: null,
+                    subIdx: -1,
+                    isSubQuestion: false,
+                    questionNumber: q.questionNumber,
+                    subject: q.subject,
+                    chapter: q.chapter,
+                    stemImageDataUrl: '',
+                    imageDataUrl: q.imageDataUrl,
+                    answerKey: q.answerKey || ''
+                });
+            }
+        }
+        return expanded;
     },
     openCbtSetupModal() {
         closeCustomDropdown();
@@ -14132,6 +14373,16 @@ window.app = {
         document.getElementById('cbtCurrSubjChap').textContent = `${q.subject} • ${q.chapter}`;
         document.getElementById('cbtQTimerText').textContent = formatTimeSeconds(resp.elapsedSec);
         document.getElementById('cbtCountdownText').textContent = formatTimeSeconds(s.remainingSec);
+        const cbtStemWrap = document.getElementById('cbtStemWrap');
+        const cbtStemImg = document.getElementById('cbtStemImg');
+        if (cbtStemWrap && cbtStemImg) {
+            if (q.isSubQuestion && q.stemImageDataUrl) {
+                cbtStemImg.src = q.stemImageDataUrl;
+                cbtStemWrap.classList.remove('hidden');
+            } else {
+                cbtStemWrap.classList.add('hidden');
+            }
+        }
         document.getElementById('cbtQuestionImg').src = q.imageDataUrl;
 
         document.querySelectorAll('.cbt-opt-btn').forEach(btn => {
@@ -14231,7 +14482,7 @@ window.app = {
         if (!s) return;
         const q = s.questions[s.currentIdx];
         if (!q) return;
-        this.openScratchpad(q.id, false);
+        this.openScratchpad(q.id, false, 0, q.isSubQuestion ? q.subIdx : null);
     },
     normalizeAnswerForCompare(raw) {
         const s = String(raw || '').trim().toUpperCase();
@@ -14306,8 +14557,13 @@ window.app = {
         const rows = s.questions.map((q, idx) => {
             const resp = s.responses[idx];
             const liveQ = state.questions.find(item => item.id === q.id);
-            if (liveQ && resp.elapsedSec > 0) {
-                liveQ.timeSpent = (Number(liveQ.timeSpent) || 0) + resp.elapsedSec;
+            const liveSub = liveQ && q.isSubQuestion && isStemQuestion(liveQ)
+                ? (liveQ.subQuestions.find(sq => sq.id === q.subId) || liveQ.subQuestions[q.subIdx])
+                : null;
+            const liveRec = liveSub || liveQ;
+            if (liveRec && resp.elapsedSec > 0) {
+                liveRec.timeSpent = (Number(liveRec.timeSpent) || 0) + resp.elapsedSec;
+                if (liveSub && liveQ) syncStemAggregateStatus(liveQ);
             }
             const userAns = this.cbtGetResponseStr(resp);
             const g = this.gradeCbtResponse(q, userAns, scheme);
@@ -14317,9 +14573,9 @@ window.app = {
                 maxScore += (scheme === 'JEE_ADV' && keyType === 'SINGLE') ? 3 : 4;
             }
             score += g.marks;
-            if (g.verdict === 'CORRECT') { correct++; correctIds.push(q.id); }
+            if (g.verdict === 'CORRECT') { correct++; correctIds.push({ id: q.id, subId: q.subId || null }); }
             else if (g.verdict === 'PARTIAL') { partial++; }
-            else if (g.verdict === 'WRONG') { wrong++; wrongIds.push(q.id); }
+            else if (g.verdict === 'WRONG') { wrong++; wrongIds.push({ id: q.id, subId: q.subId || null }); }
             else if (g.verdict === 'UNMAPPED') { unmapped++; }
             else { unattempted++; }
 
@@ -14388,20 +14644,36 @@ window.app = {
         scheduleCloudAutoSync(true);
     },
     cbtApplyCorrectAsSolved() {
-        const ids = state.cbtSession?.correctIds || [];
-        if (ids.length === 0) return;
-        const set = new Set(ids);
-        state.questions.forEach(q => { if (set.has(q.id)) q.solved = true; });
+        const refs = state.cbtSession?.correctIds || [];
+        if (refs.length === 0) return;
+        refs.forEach(ref => {
+            const q = state.questions.find(x => x.id === ref.id);
+            if (!q) return;
+            if (ref.subId && isStemQuestion(q)) {
+                const sq = q.subQuestions.find(s => s.id === ref.subId);
+                if (sq) { sq.solved = true; syncStemAggregateStatus(q); }
+            } else {
+                q.solved = true;
+            }
+        });
         scheduleCloudAutoSync();
-        toast(`Marked ${ids.length} correct questions as Solved ✓`, 'success');
+        toast(`Marked ${refs.length} correct questions as Solved ✓`, 'success');
     },
     cbtTagWrongQuestions() {
-        const ids = state.cbtSession?.wrongIds || [];
-        if (ids.length === 0) return;
-        const set = new Set(ids);
-        state.questions.forEach(q => { if (set.has(q.id)) { q.noteTag = 'Redo'; q.starred = true; } });
+        const refs = state.cbtSession?.wrongIds || [];
+        if (refs.length === 0) return;
+        refs.forEach(ref => {
+            const q = state.questions.find(x => x.id === ref.id);
+            if (!q) return;
+            if (ref.subId && isStemQuestion(q)) {
+                const sq = q.subQuestions.find(s => s.id === ref.subId);
+                if (sq) { sq.noteTag = 'Redo'; sq.starred = true; q.noteTag = q.noteTag || 'Redo'; syncStemAggregateStatus(q); }
+            } else {
+                q.noteTag = 'Redo'; q.starred = true;
+            }
+        });
         scheduleCloudAutoSync();
-        toast(`Tagged & starred ${ids.length} wrong questions as "Redo" ✓`, 'success');
+        toast(`Tagged & starred ${refs.length} wrong questions as "Redo" ✓`, 'success');
     },
     exitCbtExam() {
         BackNav.pop('cbtExamModal');
@@ -14555,7 +14827,7 @@ window.app = {
 
         listEl.innerHTML = `<div class="m3-group-list">${entries.map(([pName, st]) => {
             const pct = st.total ? Math.round((st.solved / st.total) * 100) : 0;
-            const safeJs = pName.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const safeJs = escapeJsAttr(pName);
             const batches = detectImportBatchesForPaper(pName);
             const hasMultiBatches = batches.length >= 2;
 
@@ -14742,7 +15014,12 @@ window.app = {
         state.pdfExportScope = 'PAPER';
         state.pdfExportIds = ids;
         const questions = state.questions.filter(q => ids.includes(q.id));
-        const mappedCount = questions.filter(q => q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim()).length;
+        const mappedCount = questions.reduce((acc, q) => {
+            if (isStemQuestion(q)) {
+                return acc + q.subQuestions.filter(sq => sq.answerKey && sq.answerKey !== 'Not solved yet' && String(sq.answerKey).trim()).length;
+            }
+            return acc + (q.answerKey && q.answerKey !== 'Not solved yet' && String(q.answerKey).trim() ? 1 : 0);
+        }, 0);
         const titleInp = document.getElementById('pdfExportTitleInput');
         if (titleInp) titleInp.value = paperName;
         const scopeSub = document.getElementById('pdfExportScopeSubtitle');
@@ -15529,25 +15806,44 @@ window.addEventListener('keydown', (e) => {
     }
 
     if (e.key === 'Escape') {
-        window.app.closeCustomDropdown();
-        window.app.closeCustomColorPicker(false);
-        window.app.closeClearConfirmModal();
-        window.app.closeAnalyticsModal();
-        window.app.closePdfExportModal();
-        window.app.closeCbtSetupModal();
-        window.app.closePaperManagerModal();
-        window.app.closeQuickEditQuestionModal();
-        window.app.closeBulkAnswerKeyModal();
-        window.app.closeShortcutsModal();
-        if (activeM3SysDialogResolver) window.app.resolveM3SystemDialog(false);
-        window.app.toggleFabMenu(false);
-        window.app.closeSolverModal();
-        window.app.toggleFormulaDrawer(false);
-        window.app.closeImagePopup();
-        window.app.closeSettingsModal();
-        if (!state.isExtracting) window.app.closeUploadModal();
-        window.app.closeSplitModal();
-        if (state.multiSelectMode) window.app.exitMultiSelectMode();
+        const isOpen = (id) => {
+            const el = document.getElementById(id);
+            return Boolean(el && !el.classList.contains('hidden'));
+        };
+        // Close strictly the single top-most active overlay (zero phantom re-renders or cloud pushes!)
+        if (isOpen('customDropdownMenu')) { window.app.closeCustomDropdown(); return; }
+        if (activeM3SysDialogResolver || isOpen('m3SystemDialogModal')) { window.app.resolveM3SystemDialog(false); return; }
+        if (isOpen('cloudConflictModal')) { window.app.resolveCloudConflict('CANCEL'); return; }
+        if (isOpen('customColorPickerModal')) { window.app.closeCustomColorPicker(false); return; }
+        if (isOpen('shortcutsModal')) { window.app.closeShortcutsModal(); return; }
+        if (isOpen('quickEditQuestionModal')) { window.app.closeQuickEditQuestionModal(); return; }
+        if (isOpen('bulkAnswerKeyModal')) { window.app.closeBulkAnswerKeyModal(); return; }
+        if (isOpen('paperManagerModal')) { window.app.closePaperManagerModal(); return; }
+        if (isOpen('pdfExportModal')) { window.app.closePdfExportModal(); return; }
+        if (isOpen('cbtSetupModal')) { window.app.closeCbtSetupModal(); return; }
+        if (isOpen('batchReviewModal')) { window.app.brResolve('CANCEL'); return; }
+        if (isOpen('manualCropModal')) { window.app.mcResolve('CANCEL'); return; }
+        if (isOpen('splitModal')) { window.app.closeSplitModal(); return; }
+        if (isOpen('solverModal')) { state.isRunningBackgroundSolver ? window.app.minimizeSolverModal() : window.app.closeSolverModal(); return; }
+        if (isOpen('uploadModal')) { state.isExtracting ? window.app.minimizeUploadModal() : window.app.closeUploadModal(); return; }
+        if (isOpen('analyticsModal')) { window.app.closeAnalyticsModal(); return; }
+        if (isOpen('clearConfirmModal')) { window.app.closeClearConfirmModal(); return; }
+        if (isOpen('settingsModal')) {
+            if (state.activeSettingsPage && state.activeSettingsPage !== 'HOME') window.app.openSettingsPage('HOME');
+            else window.app.closeSettingsModal();
+            return;
+        }
+        if (isOpen('wbFormulaDrawer')) { window.app.toggleFormulaDrawer(false); return; }
+        if (isOpen('scratchpadModal')) { window.app.closeScratchpad(); return; }
+        if (isOpen('cbtExamModal')) { window.app.exitCbtExam(); return; }
+        if (isOpen('imagePopupModal')) { window.app.closeImagePopup(); return; }
+        if (state.fabMenuOpen) { window.app.toggleFabMenu(false); return; }
+        const drawer = document.getElementById('chaptersDrawer');
+        if (drawer && !drawer.classList.contains('-translate-x-[112%]') && !drawer.classList.contains('-translate-x-full')) {
+            window.app.toggleDrawer(false);
+            return;
+        }
+        if (state.multiSelectMode) { window.app.exitMultiSelectMode(); return; }
         return;
     }
 
