@@ -1706,8 +1706,8 @@ const getThemeMode = () => localStorage.getItem('jee_m3_theme_mode') || 'dark';
 // STRICT IST RATE LIMITER (MAX 95/DAY IST & MAX 4/MIN, GIST-SYNCED)
 // + SMART STABLE-FIRST ENDPOINT RESOLVER FOR GEMINI FLASH MODELS
 // ===================================================================
-const MAX_DAILY_REQ_IST = 95;
-const MAX_RPM_REQ = 4;
+const MAX_DAILY_REQ_IST = 395;
+const MAX_RPM_REQ = 14;
 
 function getCurrentISTDateString() {
     const now = new Date();
