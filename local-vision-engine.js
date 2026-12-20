@@ -2,7 +2,7 @@
  * ============================================================================
  * JEE LOCAL VISION, BORDER, CROSS-PAGE STITCH & CHAPTER CLASSIFICATION ENGINE
  * File Name for GitHub: local-vision-engine.js
- * Version: 5.0.0 (Foolproof Section-Segmented DP, Multi-Stem Slicer & Deterministic Stem Linker)
+ * Version: 5.1.0 (Foolproof Section-Segmented DP, Multi-Stem Slicer & Deterministic Stem Linker)
  * ============================================================================
  * 100% Offline, Zero-API Document Intelligence Engine for Indian JEE Papers
  * (Resonance, Allen, FIITJEE, BASE, Narayana, Sri Chaitanya, PW, JEE Main/Adv)
@@ -32,7 +32,7 @@
 (function (globalScope) {
     'use strict';
 
-    const ENGINE_VERSION = '5.0.0';
+    const ENGINE_VERSION = '5.1.0';
     const STORAGE_FEEDBACK_KEY = 'jee_local_vision_nb_feedback_v1';
 
     const DEFAULT_CONFIG = {
@@ -989,7 +989,7 @@
 
         detectSectionType(txt) {
             const s = String(txt || '');
-            if (/\b(?:paragraph|comprehension|passage|question\s*stem|common\s*data)\b/i.test(s)) return 'STEM_SECTION';
+            if (/\b(?:paragraph|comprehension|passage|question\s*stem|common\s*(?:data|content|information|paragraph|passage))\b/i.test(s)) return 'STEM_SECTION';
             if (/\b(?:matrix|matching\s*list)\b/i.test(s)) return 'MATRIX_SECTION';
             return 'NORMAL';
         },
@@ -2984,12 +2984,13 @@
         },
 
         /**
-         * Upgraded Self-Learning Correction Memory (v4.0):
-         * Learns discriminative unigrams + bigrams for the corrected chapter,
-         * and optionally downweights them on the previously misclassified chapter.
+         * Upgraded Self-Learning Correction Memory (v5.1):
+         * Accepts BOTH 4-arg `(text, subject, chapter, wrongChapter)` and
+         * 5-arg `(text, subject, chapter, wrongSubject, wrongChapter)` calls,
+         * downweights the previous misclassified chapter, and returns true on save.
          */
-        learnCorrection(text, subject, chapter, wrongChapter = null) {
-            if (!text || !subject || !chapter) return;
+        learnCorrection(text, subject, chapter, wrongSubjOrChap = null, wrongChapOpt = null) {
+            if (!text || !subject || !chapter) return false;
             const mem = this.loadFeedbackMemory();
             const key = `${subject}::${chapter}`;
             if (!mem.chapters[key]) mem.chapters[key] = { count: 0, tokens: {}, bigrams: {} };
@@ -2997,6 +2998,7 @@
 
             mem.chapters[key].count++;
             mem.total = (mem.total || 0) + 1;
+            mem.updatedAt = new Date().toISOString();
 
             const { unigrams, bigrams } = this.extractLearningFeatures(text);
             for (const w of unigrams) {
@@ -3006,9 +3008,18 @@
                 mem.chapters[key].bigrams[bg] = Math.min(25, (mem.chapters[key].bigrams[bg] || 0) + 1);
             }
 
-            // Optional negative downweighting if user moved question away from a wrong chapter
-            if (wrongChapter && wrongChapter !== chapter) {
-                const wrongKey = `${subject}::${wrongChapter}`;
+            // Resolve 4-arg vs 5-arg wrong-chapter downweighting
+            let wrongSubj = subject;
+            let wrongChap = null;
+            if (wrongChapOpt) {
+                wrongSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(wrongSubjOrChap) ? wrongSubjOrChap : subject;
+                wrongChap = wrongChapOpt;
+            } else if (wrongSubjOrChap && !['Physics', 'Chemistry', 'Mathematics'].includes(wrongSubjOrChap)) {
+                wrongChap = wrongSubjOrChap;
+            }
+
+            if (wrongChap && (wrongSubj !== subject || wrongChap !== chapter)) {
+                const wrongKey = `${wrongSubj}::${wrongChap}`;
                 const wrongEntry = mem.chapters[wrongKey];
                 if (wrongEntry) {
                     for (const w of unigrams) {
@@ -3021,6 +3032,77 @@
             }
 
             this.saveFeedbackMemory(mem);
+            return true;
+        },
+
+        exportLearningMemory() {
+            const mem = this.loadFeedbackMemory();
+            return {
+                version: ENGINE_VERSION,
+                totalDocs: mem.total || 0,
+                updatedAt: mem.updatedAt || new Date().toISOString(),
+                chapters: mem.chapters || {}
+            };
+        },
+
+        mergeLearningMemory(remoteMem) {
+            const localMem = this.loadFeedbackMemory();
+            let remoteHadNewer = false;
+            let localHadNewer = false;
+            if (remoteMem && typeof remoteMem === 'object' && remoteMem.chapters) {
+                for (const [k, rEntry] of Object.entries(remoteMem.chapters)) {
+                    if (!rEntry || typeof rEntry !== 'object') continue;
+                    if (!localMem.chapters[k]) {
+                        localMem.chapters[k] = {
+                            count: Number(rEntry.count) || 0,
+                            tokens: { ...(rEntry.tokens || {}) },
+                            bigrams: { ...(rEntry.bigrams || {}) }
+                        };
+                        remoteHadNewer = true;
+                    } else {
+                        const lEntry = localMem.chapters[k];
+                        if ((Number(rEntry.count) || 0) > (Number(lEntry.count) || 0)) {
+                            lEntry.count = Number(rEntry.count) || lEntry.count;
+                            remoteHadNewer = true;
+                        } else if ((Number(lEntry.count) || 0) > (Number(rEntry.count) || 0)) {
+                            localHadNewer = true;
+                        }
+                        if (!lEntry.tokens) lEntry.tokens = {};
+                        if (!lEntry.bigrams) lEntry.bigrams = {};
+                        for (const [w, c] of Object.entries(rEntry.tokens || {})) {
+                            if (c > (lEntry.tokens[w] || 0)) { lEntry.tokens[w] = c; remoteHadNewer = true; }
+                        }
+                        for (const [bg, c] of Object.entries(rEntry.bigrams || {})) {
+                            if (c > (lEntry.bigrams[bg] || 0)) { lEntry.bigrams[bg] = c; remoteHadNewer = true; }
+                        }
+                    }
+                }
+                localMem.total = Object.values(localMem.chapters).reduce((acc, e) => acc + (Number(e.count) || 0), 0);
+                if (remoteHadNewer) this.saveFeedbackMemory(localMem);
+            }
+            const chaptersTrained = Object.keys(localMem.chapters || {}).length;
+            return {
+                totalCorrections: localMem.total || 0,
+                chaptersTrained,
+                remoteHadNewer,
+                localHadNewer
+            };
+        },
+
+        getLearningStats() {
+            const mem = this.loadFeedbackMemory();
+            return {
+                totalCorrections: mem.total || 0,
+                chaptersTrained: Object.keys(mem.chapters || {}).length
+            };
+        },
+
+        detectExplicitSectionSubject(text) {
+            const s = String(text || '');
+            if (/\b(?:part\s*[\dIVXA-Z]*\s*[:\-]?\s*)?physics\b/i.test(s)) return 'Physics';
+            if (/\b(?:part\s*[\dIVXA-Z]*\s*[:\-]?\s*)?chemistry\b/i.test(s)) return 'Chemistry';
+            if (/\b(?:part\s*[\dIVXA-Z]*\s*[:\-]?\s*)?math(?:ematics|s)?\b/i.test(s)) return 'Mathematics';
+            return null;
         },
 
         matchDirectChapterTitle(headerOrPaperText, subjectLock = null) {
@@ -3127,25 +3209,54 @@
                 paperName = '',
                 pageHeader = '',
                 subjectOverride = null,
+                hardLockSubject = false,
                 defaultSubject = 'AUTO',
-                documentPrior = null
+                runningSectionSubject = null,
+                documentPrior = null,
+                sessionChapterCounts = null,
+                allowedChapters = null
             } = options;
 
             const qNorm = Utils.normalizeForMatch(questionText);
             const rawQ = String(questionText || '');
             const lockedSubject = (subjectOverride && ['Physics', 'Chemistry', 'Mathematics'].includes(subjectOverride))
                 ? subjectOverride
-                : (defaultSubject && defaultSubject !== 'AUTO' ? defaultSubject : null);
+                : (defaultSubject && defaultSubject !== 'AUTO'
+                    ? defaultSubject
+                    : (!hardLockSubject && runningSectionSubject && ['Physics', 'Chemistry', 'Mathematics'].includes(runningSectionSubject) ? null : null));
+
+            // Normalize optional Test Syllabus Scope (`allowedChapters` per subject)
+            const scopeSets = {};
+            let hasScope = false;
+            if (allowedChapters && typeof allowedChapters === 'object') {
+                for (const s of ['Physics', 'Chemistry', 'Mathematics']) {
+                    if (Array.isArray(allowedChapters[s]) && allowedChapters[s].length > 0) {
+                        scopeSets[s] = new Set(allowedChapters[s]);
+                        hasScope = true;
+                    }
+                }
+            }
+            const isChapterAllowed = (subj, chap) => {
+                if (!hasScope) return true;
+                if (scopeSets[subj]) return scopeSets[subj].has(chap);
+                // If user restricted ONLY Physics chapters, non-Physics subjects remain open unless locked
+                return true;
+            };
 
             const scores = new Map();
             const subjectTotals = { Physics: 0, Chemistry: 0, Mathematics: 0 };
 
             const addScore = (subj, chap, pts) => {
                 if (!pts || pts <= 0) return;
+                if (!isChapterAllowed(subj, chap)) return;
                 const k = `${subj}::${chap}`;
                 scores.set(k, (scores.get(k) || 0) + pts);
                 subjectTotals[subj] = (subjectTotals[subj] || 0) + pts;
             };
+
+            if (!lockedSubject && runningSectionSubject && ['Physics', 'Chemistry', 'Mathematics'].includes(runningSectionSubject)) {
+                subjectTotals[runningSectionSubject] += 4.5;
+            }
 
             // 1. Word-Boundary-Safe Term-Frequency Weighted Syllabus Matching
             for (const rule of this.SYLLABUS_RULES) {
@@ -3230,6 +3341,19 @@
                 }
             }
 
+            // 7. Gentle Session Chapter Coherence Prior (for single-topic sheets)
+            if (sessionChapterCounts && typeof sessionChapterCounts === 'object') {
+                for (const [k, cnt] of Object.entries(sessionChapterCounts)) {
+                    if (cnt < 2) continue;
+                    const [subj, chap] = k.split('::');
+                    if (lockedSubject && subj !== lockedSubject) continue;
+                    if (!isChapterAllowed(subj, chap)) continue;
+                    if ((scores.get(k) || 0) > 0) {
+                        addScore(subj, chap, Math.min(4.5, cnt * 0.9));
+                    }
+                }
+            }
+
             // Rank candidates
             let bestKey = null, bestScore = -1, secondKey = null, secondScore = 0;
             for (const [k, sc] of scores.entries()) {
@@ -3258,12 +3382,14 @@
                     0.28,
                     0.99
                 );
+                const confVal = Math.round(confidence * 100) / 100;
                 return {
                     subject,
                     chapter,
                     runnerUp,
-                    confidence: Math.round(confidence * 100) / 100,
+                    confidence: confVal,
                     score: Math.round(bestScore * 10) / 10,
+                    reasoning: `Local v${ENGINE_VERSION} matched ${chapter} (${Math.round(confVal * 100)}%${hasScope ? ', syllabus-scoped' : ''}${runnerUp ? `, runner-up: ${runnerUp}` : ''})`,
                     confidenceBreakdown: {
                         strength: Math.round(strengthRatio * 100) / 100,
                         margin: Math.round(marginRatio * 100) / 100,
@@ -3274,18 +3400,22 @@
                 };
             }
 
-            const fallbackSubj = lockedSubject || 'Physics';
+            const fallbackSubj = lockedSubject || runningSectionSubject || (hasScope ? Object.keys(scopeSets)[0] : null) || 'Physics';
+            const fallbackChap = (scopeSets[fallbackSubj] && scopeSets[fallbackSubj].size > 0)
+                ? Array.from(scopeSets[fallbackSubj])[0]
+                : (JEE_CHAPTERS[fallbackSubj]?.[0] || 'General');
             return {
                 subject: fallbackSubj,
-                chapter: JEE_CHAPTERS[fallbackSubj]?.[0] || 'General',
+                chapter: fallbackChap,
                 runnerUp: '',
-                confidence: lockedSubject ? 0.52 : 0.28,
+                confidence: (scopeSets[fallbackSubj]?.size === 1) ? 0.82 : (lockedSubject ? 0.52 : 0.28),
                 score: 0,
+                reasoning: scopeSets[fallbackSubj]?.size === 1 ? `Only chapter in selected ${fallbackSubj} syllabus scope` : 'Sparse text fallback',
                 confidenceBreakdown: { strength: 0, margin: 0, sparsePenalty: 0.08, topScore: 0, secondScore: 0 }
             };
         },
 
-        classifyDocumentBlocks(blocks, paperName, defaultSubject = 'AUTO') {
+        classifyDocumentBlocks(blocks, paperName, defaultSubject = 'AUTO', allowedChapters = null) {
             const rootTextMap = new Map();
             for (const b of blocks) {
                 const rootId = b.isContinuationFromPrev && b.stitchRootUid ? b.stitchRootUid : b.uid;
@@ -3302,7 +3432,8 @@
                     paperName,
                     pageHeader: b.pageHeader || '',
                     subjectOverride: b.subjectOverride || null,
-                    defaultSubject
+                    defaultSubject,
+                    allowedChapters
                 });
                 return { block: b, fullText, res };
             });
@@ -3336,7 +3467,8 @@
                         pageHeader: item.block.pageHeader || '',
                         subjectOverride: item.block.subjectOverride || item.res.subject,
                         defaultSubject,
-                        documentPrior: sPrior
+                        documentPrior: sPrior,
+                        allowedChapters
                     });
                     item.block.subject = refined.subject;
                     item.block.chapter = refined.chapter;
@@ -4013,7 +4145,8 @@
             const { detectedWorksheetPrior, subjectPriors } = JEEChapterClassifier.classifyDocumentBlocks(
                 allOrderedBlocks,
                 paperName,
-                defaultSubject
+                defaultSubject,
+                userOptions.allowedChapters || null
             );
 
             const byUid = new Map(allOrderedBlocks.map(b => [b.uid, b]));
@@ -4140,7 +4273,11 @@
         cropBlockFromCanvas: (canvas, block, padTop, padBot) => DocumentPipeline.cropBlockFromCanvas(canvas, block, padTop, padBot),
         stitchImagesVertically: (dataUrls, gapPx) => DocumentPipeline.stitchImagesVertically(dataUrls, gapPx),
         classifyQuestion: (text, options) => JEEChapterClassifier.classify(text, options),
-        learnCorrection: (text, subject, chapter, wrongChapter) => JEEChapterClassifier.learnCorrection(text, subject, chapter, wrongChapter),
+        learnCorrection: (text, subject, chapter, wrongSubjOrChap, wrongChapOpt) => JEEChapterClassifier.learnCorrection(text, subject, chapter, wrongSubjOrChap, wrongChapOpt),
+        exportLearningMemory: () => JEEChapterClassifier.exportLearningMemory(),
+        mergeLearningMemory: (remoteMem) => JEEChapterClassifier.mergeLearningMemory(remoteMem),
+        getLearningStats: () => JEEChapterClassifier.getLearningStats(),
+        detectExplicitSectionSubject: (txt) => JEEChapterClassifier.detectExplicitSectionSubject(txt),
         registerOnnxModel: (modelUrl, ortGlobal) => OnnxDocLayoutAdapter.registerModel(modelUrl, ortGlobal),
         modules: {
             Utils,
