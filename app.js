@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 9.2.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 9.3.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -235,10 +235,11 @@ function autoPackQuestionStemsInBatch(batchQuestions, opts = {}) {
         );
         if (chapEng && typeof chapEng.classifyQuestion === 'function' && combinedFullText.length >= 20) {
             const validSubj = ['Physics', 'Chemistry', 'Mathematics'].includes(cur.subject) ? cur.subject : null;
+            const stemSubjLock = cur._subjectOverride || (opts.defaultSubject && opts.defaultSubject !== 'AUTO' ? opts.defaultSubject : validSubj);
             const reClass = chapEng.classifyQuestion(combinedFullText, {
                 paperName: cur.paperName || opts.paperName || '',
-                subjectOverride: cur._subjectOverride || validSubj,
-                hardLockSubject: Boolean(opts.defaultSubject && opts.defaultSubject !== 'AUTO'),
+                subjectOverride: stemSubjLock,
+                hardLockSubject: Boolean(stemSubjLock),
                 defaultSubject: opts.defaultSubject || 'AUTO',
                 documentPrior: cur._reviewMeta?.subjectPrior || null,
                 allowedChapters: cur._reviewMeta?.allowedChapters || opts.allowedChapters || null
@@ -1706,8 +1707,8 @@ const getThemeMode = () => localStorage.getItem('jee_m3_theme_mode') || 'dark';
 // STRICT IST RATE LIMITER (MAX 95/DAY IST & MAX 4/MIN, GIST-SYNCED)
 // + SMART STABLE-FIRST ENDPOINT RESOLVER FOR GEMINI FLASH MODELS
 // ===================================================================
-const MAX_DAILY_REQ_IST = 395;
-const MAX_RPM_REQ = 14;
+const MAX_DAILY_REQ_IST = 95;
+const MAX_RPM_REQ = 4;
 
 function getCurrentISTDateString() {
     const now = new Date();
@@ -5330,6 +5331,7 @@ async function startPdfExtraction() {
             appendExtractLog(`🔑 Captured ${detectedAnswerKeyPagesText.length} Answer Key page${detectedAnswerKeyPagesText.length === 1 ? '' : 's'} offline!`, 'success');
         }
 
+        const allDocBlocksByUid = new Map((docAnalysis.allBlocks || []).map(blk => [blk.uid, blk]));
         const questionPages = (docAnalysis.pages || []).filter(p => !p.isAnswerKeyPage && p.canvas);
         const skippedKeyPages = (docAnalysis.pages || []).filter(p => p.isAnswerKeyPage).length;
         if (skippedKeyPages > 0) {
@@ -5568,7 +5570,10 @@ async function startPdfExtraction() {
                 }
                 if (state.cancelExtractionRequested) return;
 
-                const passagePrefix = b.sharedPassage?.text ? `${b.sharedPassage.text} ` : '';
+                const parentStemBlk = b.stemParentUid ? allDocBlocksByUid.get(b.stemParentUid) : null;
+                const parentStemQ = b.stemParentUid ? blockUidToQObj.get(b.stemParentUid) : null;
+                const stemContextText = parentStemQ?.ocrText || parentStemBlk?.ocrText || b.sharedPassage?.text || '';
+                const passagePrefix = stemContextText ? `${stemContextText} ` : '';
                 const combinedOcrText = cleanQuestionTextOnly(`${passagePrefix}${fullQuestionText} ${b.firstLineSnippet || ''} ${b.lastLineSnippet || ''}`);
 
                 const blockHeaderStr = `${pageInfo.headerText || ''} ${b.pageHeader || ''}`.trim();
@@ -5584,15 +5589,22 @@ async function startPdfExtraction() {
                 let finalChapter = b.chapter || null;
                 let chapterConfidence = typeof b.chapterConfidence === 'number' ? b.chapterConfidence : 0.78;
                 let chapterReasoning = b.chapterReasoning || '';
-                const softSubjHint = (defaultSubj !== 'AUTO') ? defaultSubj : (b.subjectOverride || null);
-                const subjectPrior = (docAnalysis.subjectPriors && softSubjHint ? docAnalysis.subjectPriors[softSubjHint] : null) || liveWorksheetPrior || null;
+                let directMatchScore = 0;
 
-                if (!usedManualThisPage && typeof engine.classifyQuestion === 'function') {
-                    const reClass = engine.classifyQuestion(combinedOcrText, {
+                // Explicit PART banner (`b.subjectOverride`) or explicit user Default Subject MUST HARD-LOCK the subject!
+                const lockedSubjFromBanner = (defaultSubj !== 'AUTO')
+                    ? defaultSubj
+                    : (b.subjectOverride || detectedSecSubj || null);
+                const isSubjectHardLocked = Boolean(lockedSubjFromBanner);
+                const subjectPrior = (docAnalysis.subjectPriors && lockedSubjFromBanner ? docAnalysis.subjectPriors[lockedSubjFromBanner] : null) || liveWorksheetPrior || null;
+
+                const activeChapClassifier = window.JEELocalChapterEngine || engine;
+                if (!usedManualThisPage && typeof activeChapClassifier.classifyQuestion === 'function') {
+                    const reClass = activeChapClassifier.classifyQuestion(combinedOcrText, {
                         paperName,
                         pageHeader: blockHeaderStr,
-                        subjectOverride: softSubjHint,
-                        hardLockSubject: defaultSubj !== 'AUTO',
+                        subjectOverride: lockedSubjFromBanner,
+                        hardLockSubject: isSubjectHardLocked,
                         defaultSubject: defaultSubj,
                         runningSectionSubject,
                         documentPrior: subjectPrior,
@@ -5603,16 +5615,19 @@ async function startPdfExtraction() {
                     finalChapter = reClass.chapter;
                     chapterConfidence = reClass.confidence;
                     chapterReasoning = reClass.reasoning || chapterReasoning;
-                    if (defaultSubj === 'AUTO' && finalSubject && chapterConfidence >= 0.70) {
+                    directMatchScore = Number(reClass.directScore) || 0;
+                    // Only drift runningSectionSubject when NO explicit PART banner locked it & direct evidence is strong
+                    if (!isSubjectHardLocked && defaultSubj === 'AUTO' && finalSubject && directMatchScore >= 12 && chapterConfidence >= 0.80) {
                         runningSectionSubject = finalSubject;
                     }
                 }
                 if (!finalSubject || !finalChapter) {
-                    const inferred = inferSubjectAndChapterFromText(`${paperName} ${combinedOcrText}`, defaultSubj);
+                    const inferred = inferSubjectAndChapterFromText(`${paperName} ${combinedOcrText}`, lockedSubjFromBanner || defaultSubj);
                     finalSubject = finalSubject || inferred.subject;
                     finalChapter = finalChapter || inferred.chapter;
                 }
-                if (chapterConfidence >= 0.78 && finalSubject && finalChapter) {
+                // Only record high-confidence DIRECT domain matches in sessionChapterCounts (prevents snowball poisoning!)
+                if (directMatchScore >= 12 && chapterConfidence >= 0.84 && finalSubject && finalChapter) {
                     const ck = `${finalSubject}::${finalChapter}`;
                     sessionChapterCounts[ck] = (sessionChapterCounts[ck] || 0) + 1;
                 }
@@ -5655,10 +5670,12 @@ async function startPdfExtraction() {
                     if (stitchRootTarget._reviewMeta) {
                         stitchRootTarget._reviewMeta.borderNote = `Stitched Pages ${stitchRootTarget.page}→${pageNum}${reasonTag}`;
                     }
-                    const postStitchClass = engine.classifyQuestion(stitchRootTarget.ocrText, {
+                    const stitchSubjLock = stitchRootTarget._subjectOverride || (defaultSubj !== 'AUTO' ? defaultSubj : null);
+                    const postStitchClass = (window.JEELocalChapterEngine || engine).classifyQuestion(stitchRootTarget.ocrText, {
                         paperName,
                         pageHeader: b.pageHeader || '',
-                        subjectOverride: stitchRootTarget._subjectOverride || stitchRootTarget.subject,
+                        subjectOverride: stitchSubjLock || stitchRootTarget.subject,
+                        hardLockSubject: Boolean(stitchSubjLock),
                         defaultSubject: defaultSubj,
                         runningSectionSubject,
                         documentPrior: subjectPrior,
@@ -5726,7 +5743,7 @@ async function startPdfExtraction() {
                     subQuestions: [],
                     continuesToNextPage: Boolean(b.continuesToNextPage || b.continuesToNext),
                     createdAt: Date.now() + extractedCount,
-                    _subjectOverride: softSubjHint,
+                    _subjectOverride: lockedSubjFromBanner,
                     _sourceSlices: [sliceSpec],
                     _origSourceSlices: [{ ...sliceSpec }],
                     _reviewMeta: {
