@@ -15,7 +15,7 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=9.1">
+    <link rel="stylesheet" href="./styles.css?v=9.4">
     <script src="./local-vision-engine.js?v=5.1"></script>
     <script src="./local-chapter-engine.js?v=6.0"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -153,20 +153,22 @@
 
         <!-- TRANSLUCENT COLLAPSING TOP COMMAND BAR -->
         <header id="mainTopAppBar" class="m3-top-app-bar w-full">
-            <!-- Status Filter & Conditional Chapter Chip (Row 2 full-width on Mobile < md; Left on md+) -->
-            <div class="order-3 md:order-1 w-full md:w-auto flex flex-wrap md:flex-nowrap items-center gap-1.5 md:gap-2 min-w-0 shrink-0">
-                <div id="activeChapterChipWrap" class="hidden m3-scroll-chap-chip h-8 md:h-9 pl-2.5 md:pl-3 pr-1.5 rounded-full m3-primary-pill text-xs items-center gap-1.5 shrink-0 max-w-full">
-                    <button type="button" onclick="window.app.toggleDrawer()" class="inline-flex items-center gap-1.5 min-w-0 cursor-pointer" title="Switch Chapter">
-                        <i class="ph-bold ph-tree-structure text-sm shrink-0"></i>
-                        <span id="activeChapterIndicator" class="font-extrabold max-w-[160px] md:max-w-[140px] truncate">All</span>
-                    </button>
-                    <button type="button" onclick="window.app.clearActiveChapterFilter()" class="w-6 h-6 rounded-full m3-interactive flex items-center justify-center shrink-0" title="Clear chapter filter">
-                        <i class="ph-bold ph-x text-[11px]"></i>
-                    </button>
+            <!-- Status Filter & Scroll-Morphing Chapter Pill (Single-row flex-nowrap for zero vertical jump) -->
+            <div id="topStatusRow" class="order-3 md:order-1 w-full md:w-auto flex flex-nowrap items-center min-w-0 shrink-0">
+                <div id="activeChapterChipWrap" class="hidden m3-scroll-chap-chip shrink-0">
+                    <div id="activeChapterChipInner" class="inline-flex items-center gap-1.5 h-8 md:h-9 pl-2.5 md:pl-3 pr-1.5 rounded-full m3-primary-pill text-xs whitespace-nowrap shrink-0">
+                        <button type="button" onclick="window.app.toggleDrawer()" class="inline-flex items-center gap-1.5 min-w-0 cursor-pointer" title="Switch Chapter">
+                            <i class="ph-bold ph-tree-structure text-sm shrink-0"></i>
+                            <span id="activeChapterIndicator" class="font-extrabold max-w-[110px] sm:max-w-[155px] truncate">All</span>
+                        </button>
+                        <button type="button" onclick="window.app.clearActiveChapterFilter()" class="w-6 h-6 rounded-full m3-interactive flex items-center justify-center shrink-0" title="Clear chapter filter">
+                            <i class="ph-bold ph-x text-[11px]"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- M3E Expressive ButtonGroup -->
-                <div id="statusSegmentedBar" class="m3-expressive-btn-group w-full md:w-auto shrink-0" role="group" aria-label="Question Status Filter">
+                <div id="statusSegmentedBar" class="m3-expressive-btn-group flex-1 md:flex-initial min-w-0 shrink-0" role="group" aria-label="Question Status Filter">
                     <button type="button" onclick="window.app.setStatus('ALL')" data-status="ALL" class="status-btn m3-exp-btn active" title="All Questions">
                         <i class="ph-fill ph-squares-four text-xs"></i>
                         <span>All</span>
@@ -240,6 +242,25 @@
                 </div>
             </div>
         </header>
+
+        <!-- SCROLL-SCRUBBED SHARED-ELEMENT CHAPTER MORPH BRIDGE (Hero Banner ↔ Top Bar Pill) -->
+        <div id="m3ChapterMorphBridge" class="m3-chap-morph-bridge" aria-hidden="true">
+            <div id="m3MorphBgHero" class="m3-morph-bg-hero"></div>
+            <div id="m3MorphBgPill" class="m3-morph-bg-pill"></div>
+            <span id="m3MorphWatermark" class="m3-morph-watermark m3-cookie-12"></span>
+            <div id="m3MorphEyebrow" class="m3-morph-eyebrow">
+                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full m3-primary-pill text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                    <i class="ph-fill ph-sparkle text-[10px]"></i>
+                    <span id="m3MorphEyebrowLabel">Chapter</span>
+                </span>
+                <span id="m3MorphCountPill" class="px-2 py-0.5 rounded-full m3-surface-container font-mono text-[10.5px] font-bold shrink-0">0 / 0</span>
+            </div>
+            <i id="m3MorphTreeIcon" class="ph-bold ph-tree-structure m3-morph-tree-icon"></i>
+            <span id="m3MorphTitle" class="m3-morph-title"></span>
+            <span id="m3MorphCloseGhost" class="m3-morph-close-ghost">
+                <i class="ph-bold ph-x text-[11px]"></i>
+            </span>
+        </div>
 
         <!-- NON-OVERLAYING MINIMIZED PROGRESS CAPSULES (Dockable to Vertical Sidebar) -->
         <div id="floatingMinBarsStack" class="m3-floating-min-stack hidden">
@@ -1103,7 +1124,7 @@
                     <div id="solverModalWavyBarWrap"></div>
 
                     <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
-                        <p id="solverModalSubText" class="truncate font-semibold" style="color: var(--md-sys-color-primary)">Click "Solve Missing" below to generate Answer Keys &amp; Hints.</p>
+                        <p id="solverModalSubText" class="truncate font-semibold" style="color: var(--md-sys-color-primary)">PDF &amp; manual Answer Keys are protected — "Solve Missing" only checks unmapped questions.</p>
                         <span id="solverQuotaBadge" class="px-2.5 py-0.5 rounded-full m3-surface-high font-extrabold shrink-0">Quota: 0/95 IST</span>
                     </div>
                 </div>
@@ -1124,12 +1145,16 @@
                     <i class="ph-bold ph-stop-circle"></i>
                     <span>Stop Solver</span>
                 </button>
-                <div class="flex items-center gap-2 ml-auto">
-                    <button type="button" id="startSolverForceAllBtn" onclick="window.app.runBackgroundAnswerAndHintGenerator(true, true)" class="h-10 px-4 m3-btn-tonal text-xs flex items-center gap-1.5">
-                        <i class="ph-bold ph-arrows-clockwise"></i>
-                        <span>Re-Solve All</span>
+                <div class="flex items-center gap-2 ml-auto flex-wrap">
+                    <button type="button" id="startSolverHintsOnlyBtn" onclick="window.app.runBackgroundAnswerAndHintGenerator(true, 'HINTS_ONLY')" class="h-10 px-3.5 m3-btn-tonal text-xs flex items-center gap-1.5" title="Generate 1-line hints ONLY for questions that already have a verified Answer Key (never modifies PDF/manual keys)">
+                        <i class="ph-bold ph-lightbulb"></i>
+                        <span>Hints Only</span>
                     </button>
-                    <button type="button" id="startSolverMissingBtn" onclick="window.app.runBackgroundAnswerAndHintGenerator(true, false)" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-1.5">
+                    <button type="button" id="startSolverForceAllBtn" onclick="window.app.runBackgroundAnswerAndHintGenerator(true, true)" class="h-10 px-3.5 m3-btn-tonal text-xs flex items-center gap-1.5" title="Re-solve AI answers (still protects PDF &amp; manually entered keys)">
+                        <i class="ph-bold ph-arrows-clockwise"></i>
+                        <span>Re-Solve AI</span>
+                    </button>
+                    <button type="button" id="startSolverMissingBtn" onclick="window.app.runBackgroundAnswerAndHintGenerator(true, false)" class="h-10 px-5 m3-btn-filled text-xs flex items-center gap-1.5" title="Only solves questions with NO answer key (skips all PDF/existing keys)">
                         <i class="ph-bold ph-sparkle"></i>
                         <span id="startSolverMissingBtnLbl">Solve Missing</span>
                     </button>
@@ -2452,6 +2477,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=9.3"></script>
+    <script src="./app.js?v=9.4"></script>
 </body>
 </html>
