@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 9.3.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 9.4.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -54,6 +54,39 @@ function getSubjectBadgeClass(subject) {
     return 'm3-primary-pill';
 }
 
+function hasValidAnswerKey(rec) {
+    const ans = String(rec?.answerKey || '').trim();
+    return Boolean(ans && ans.toLowerCase() !== 'not solved yet');
+}
+
+function hasValidHint(rec) {
+    return String(rec?.hint || '').trim().length >= 5;
+}
+
+function isProtectedAnswerKey(rec) {
+    if (!hasValidAnswerKey(rec)) return false;
+    const src = String(rec?.answerKeySource || '').toUpperCase();
+    // Protect explicitly tagged PDF/BULK/MANUAL keys AND any existing key without a GEMINI source tag!
+    return src !== 'GEMINI';
+}
+
+function getVaultAnswerUnitStats() {
+    let total = 0, withAnswer = 0, withHint = 0, missingAnswer = 0, missingHintOnly = 0;
+    for (const q of state.questions) {
+        const units = isStemQuestion(q) ? q.subQuestions : [q];
+        for (const rec of units) {
+            total++;
+            const hasAns = hasValidAnswerKey(rec);
+            const hasH = hasValidHint(rec);
+            if (hasAns) withAnswer++;
+            else missingAnswer++;
+            if (hasH) withHint++;
+            if (hasAns && !hasH) missingHintOnly++;
+        }
+    }
+    return { total, withAnswer, withHint, missingAnswer, missingHintOnly };
+}
+
 function sanitizeMistakeNoteNoKey(rawNote) {
     const s = String(rawNote || '').trim();
     if (!s) return '';
@@ -83,6 +116,7 @@ function normalizeSubQuestions(list) {
         firstLineSnippet: sq.firstLineSnippet || '',
         lastLineSnippet: sq.lastLineSnippet || '',
         answerKey: sq.answerKey || '',
+        answerKeySource: sq.answerKeySource || '',
         hint: sq.hint || '',
         mistakeNote: sanitizeMistakeNoteNoKey(sq.mistakeNote || ''),
         noteTag: sq.noteTag || '',
@@ -145,6 +179,7 @@ function packQuestionsIntoStem(stemQ, childQs) {
                 firstLineSnippet: c.firstLineSnippet || '',
                 lastLineSnippet: c.lastLineSnippet || '',
                 answerKey: c.answerKey || '',
+                answerKeySource: c.answerKeySource || '',
                 hint: c.hint || '',
                 mistakeNote: sanitizeMistakeNoteNoKey(c.mistakeNote || ''),
                 noteTag: c.noteTag || '',
@@ -188,6 +223,7 @@ function unpackStemIntoQuestions(stemQ) {
         lastLineSnippet: sq.lastLineSnippet || '',
         hint: sq.hint || '',
         answerKey: sq.answerKey || '',
+        answerKeySource: sq.answerKeySource || '',
         whiteboardData: sq.whiteboardData || null,
         timeSpent: Number(sq.timeSpent) || 0,
         reattemptTime: Number(sq.reattemptTime) || 0,
@@ -1102,15 +1138,15 @@ function stepAllWavyBars() {
 
 const JEE_CHAPTERS = {
     Physics: [
-        "Basic Mathematics", "Units and Measurements, Errors and Experiments", "Vectors", "Rectilinear Motion", "Projectile Motion", "Relative Motion", "Circular Kinematics", "Newton's Laws of Motion", "Work, Power and Energy", "COM, Momentum and Collision", "Rigid Body Mechanics", "Mechanical properties of Solids (Elasticity)", "Thermometry", "Thermal Expansion", "Calorimetry", "Heat Transfer", "Fluid Mechanics", "Simple Harmonic Motion", "Transverse waves (String Waves)", "Longitudinal Waves (Sound Waves)", "Gravitation",
+        "Basic Mathematics", "Units and Measurements, Errors and Experiments", "Vectors", "Rectilinear Motion", "Projectile Motion", "Relative Motion", "Circular Kinematics", "Newton's Laws of Motion", "Work, Power and Energy", "COM, Momentum and Collision", "Rigid Body Mechanics", "Mechanical properties of Solids (Elasticity)", "Thermometry", "Thermal Expansion", "Calorimetry", "Heat Transfer", "Kinetic Theory of Gases", "Thermodynamics", "Fluid Mechanics", "Simple Harmonic Motion", "Transverse waves (String Waves)", "Longitudinal Waves (Sound Waves)", "Gravitation",
         "Kinematics", "Laws of Motion & Friction", "Work, Energy & Power", "Center of Mass & Collisions", "Rotational Mechanics", "Fluids & Properties of Matter", "Thermodynamics & KTG", "Oscillations & Waves", "Electrostatics & Capacitors", "Current Electricity", "Moving Charges & Magnetism", "EMI & Alternating Current", "Ray & Wave Optics", "Modern Physics & Semiconductors"
     ],
     Chemistry: [
-        "Some Basic Concepts of Chemistry (Mole Concept)", "Atomic Structure", "Periodic Classification", "Chemical Bonding", "Gaseous States", "Chemical Equilibrium", "Ionic Equilibrium", "Redox Reactions", "Equivalent Concept and Volumetric Analysis", "IUPAC Nomenclature", "GOC-I", "GOC-II", "Stereochemistry", "Hydrocarbons", "Hydrogen", "s-Block Elements", "Environmental Chemistry", "p-Block Elements",
+        "Some Basic Concepts of Chemistry (Mole Concept)", "Atomic Structure", "Periodic Classification", "Chemical Bonding", "Gaseous States", "Thermodynamics", "Chemical Equilibrium", "Ionic Equilibrium", "Redox Reactions", "Equivalent Concept and Volumetric Analysis", "IUPAC Nomenclature", "GOC-I", "GOC-II", "Stereochemistry", "Hydrocarbons", "Hydrogen", "s-Block Elements", "Environmental Chemistry", "p-Block Elements",
         "Mole Concept & Stoichiometry", "Chemical & Ionic Equilibrium", "Thermodynamics & Thermochemistry", "Electrochemistry & Kinetics", "Solutions & Colligative Properties", "Coordination Compounds", "p, d & f-Block Elements", "General Organic Chemistry (GOC)", "Hydrocarbons & Haloalkanes", "Carbonyl Compounds, Alcohols & Acids", "Amines & Biomolecules"
     ],
     Mathematics: [
-        "Basic Maths", "Sets", "Relations", "Introduction to Functions (PU)", "Linear Inequalities PU", "Fundamentals-1 & 2", "Sequence and Series", "Binomial Theorem for any index", "Permutations and Combinations", "Trigonometric Ratios and Identities", "Trigonometric Equations and Inequalities", "Properties of Triangles", "Introduction to Co-ordinate Geometry", "Straight Lines", "Pair of Lines", "Circles", "Parabola", "Ellipse", "Hyperbola", "Introduction to 3D Geometry PU", "Statistics", "Limits", "Methods of Differentiation", "Functions", "Probability",
+        "Basic Maths", "Sets", "Relations", "Introduction to Functions (PU)", "Linear Inequalities PU", "Fundamentals-1 & 2", "Quadratic Equations and Expressions", "Sequence and Series", "Binomial Theorem for any index", "Permutations and Combinations", "Trigonometric Ratios and Identities", "Trigonometric Equations and Inequalities", "Properties of Triangles", "Introduction to Co-ordinate Geometry", "Straight Lines", "Pair of Lines", "Circles", "Parabola", "Ellipse", "Hyperbola", "Introduction to 3D Geometry PU", "Statistics", "Limits PU", "Methods of Differentiation", "Functions", "Probability PU",
         "Quadratic Equations & Complex Numbers", "Sequences & Series", "Permutations & Combinations", "Matrices & Determinants", "Limits, Continuity & Differentiability", "Application of Derivatives (AOD)", "Indefinite & Definite Integration", "Differential Equations & Area", "Vectors & 3D Geometry", "Probability & Trigonometry"
     ]
 };
@@ -1741,8 +1777,8 @@ function updateQuotaBadgesEverywhere() {
     }
     const infoEl = document.getElementById('settingsSolverStatusInfo');
     if (infoEl && !state.isRunningBackgroundSolver) {
-        const withHints = state.questions.filter(q => q.hint && q.answerKey).length;
-        infoEl.textContent = `Solved: ${withHints} / ${state.questions.length} • Quota Today: ${rl.dailyCount}/${MAX_DAILY_REQ_IST} req (IST).`;
+        const stats = getVaultAnswerUnitStats();
+        infoEl.textContent = `Answer Keys: ${stats.withAnswer}/${stats.total} (${stats.missingAnswer} missing) • Hints: ${stats.withHint}/${stats.total} • Quota: ${rl.dailyCount}/${MAX_DAILY_REQ_IST} IST.`;
     }
 }
 
@@ -2390,16 +2426,28 @@ function updateSolverProgressEverywhere(pct, countBadgeText, subStatusText) {
     ensureM3MorphLoopRunning();
 }
 
-async function fetchSingleQuestionAnswerAndHint(q, abortSignal = null, onLog = null) {
+async function fetchSingleQuestionAnswerAndHint(q, abortSignal = null, onLog = null, opts = {}) {
     const apiKey = getApiKey();
     if (!apiKey || !q || !q.imageDataUrl) return null;
     const selectedModel = getSelectedModel();
     const base64Jpeg = q.imageDataUrl.split(',')[1];
+    const verifiedAns = String(opts?.existingAnswerKey || '').trim();
+    const hintOnlyMode = Boolean(verifiedAns && verifiedAns.toLowerCase() !== 'not solved yet');
 
-    const promptText = `You are an expert IIT-JEE Advanced faculty solver.
+    const promptText = hintOnlyMode
+        ? `You are an expert IIT-JEE Advanced faculty tutor.
+Analyze this JEE question image (${q.subject} - ${q.chapter}).
+The official verified answer key is ALREADY KNOWN: "${verifiedAns}". Do NOT alter or dispute the answer key.
+Write ONLY a sharp, high-yield \`hint\` in strictly 1 single sentence giving the core physical/chemical/mathematical principle or first setup step leading to the solution.`
+        : `You are an expert IIT-JEE Advanced faculty solver.
 Analyze this JEE question image (${q.subject} - ${q.chapter}).
 1. Determine the exact final \`answerKey\` (e.g., "(B)", "(A, C)", "4", "18", or concise final expression).
 2. Write a sharp, high-yield \`hint\` in strictly 1 single sentence that gives the core physical/chemical/mathematical principle or setup without giving away the full step-by-step algebra.`;
+
+    const schemaProps = hintOnlyMode
+        ? { hint: { type: "STRING" } }
+        : { answerKey: { type: "STRING" }, hint: { type: "STRING" } };
+    const schemaReq = hintOnlyMode ? ["hint"] : ["answerKey", "hint"];
 
     const payload = {
         contents: [{
@@ -2414,11 +2462,8 @@ Analyze this JEE question image (${q.subject} - ${q.chapter}).
             responseMimeType: "application/json",
             responseSchema: {
                 type: "OBJECT",
-                properties: {
-                    answerKey: { type: "STRING" },
-                    hint: { type: "STRING" }
-                },
-                required: ["answerKey", "hint"]
+                properties: schemaProps,
+                required: schemaReq
             }
         }
     };
@@ -2433,12 +2478,13 @@ Analyze this JEE question image (${q.subject} - ${q.chapter}).
     if (!txt) throw new Error('Empty response from Gemini');
     const parsed = JSON.parse(txt);
     return {
-        answerKey: String(parsed.answerKey || '').trim(),
-        hint: String(parsed.hint || '').trim()
+        answerKey: hintOnlyMode ? verifiedAns : String(parsed.answerKey || '').trim(),
+        hint: String(parsed.hint || '').trim(),
+        preservedAnswerKey: hintOnlyMode
     };
 }
 
-async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = false) {
+async function runBackgroundAnswerAndHintGenerator(openModal = true, forceMode = false) {
     if (state.isRunningBackgroundSolver) {
         if (openModal) window.app.openSolverModal();
         return;
@@ -2449,28 +2495,64 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
         return;
     }
 
-    const needsSolve = (rec) =>
-        !rec.hint || !rec.answerKey || rec.answerKey === 'Not solved yet' || String(rec.hint).trim().length < 5;
+    const isHintsOnlyMode = forceMode === 'HINTS_ONLY';
+    const isReSolveAiMode = forceMode === true;
 
     // Expand packed Stems into individual subquestion jobs (stitched with their shared Stem image)
+    // CRITICAL PROTECTION:
+    //  - Default ("Solve Missing" & auto-after-import): ONLY queues questions with NO Answer Key!
+    //    Any question that already has an answer key (from PDF, Bulk Key, Manual Edit, or earlier run) is SKIPPED!
+    //  - "Hints Only": ONLY generates 1-line hints for questions that already have a verified Answer Key (never modifies the key!)
+    //  - "Re-Solve AI": Re-solves AI-generated/unmapped questions while protecting PDF/Bulk/Manual answer keys!
     const targets = [];
+    let skippedProtectedCount = 0;
+
+    const considerUnit = (q, sq, subIdx) => {
+        const rec = sq || q;
+        const hasAns = hasValidAnswerKey(rec);
+        const hasH = hasValidHint(rec);
+        const protectedKey = isProtectedAnswerKey(rec);
+
+        if (isHintsOnlyMode) {
+            if (hasAns && !hasH) {
+                targets.push({ parentId: q.id, subId: sq?.id || null, subIdx, isSub: Boolean(sq), preserveExistingKey: true });
+            }
+            return;
+        }
+        if (isReSolveAiMode) {
+            if (protectedKey) {
+                skippedProtectedCount++;
+                return;
+            }
+            targets.push({ parentId: q.id, subId: sq?.id || null, subIdx, isSub: Boolean(sq), preserveExistingKey: false });
+            return;
+        }
+        // Default: "Solve Missing" -> NEVER send questions that already have an Answer Key (e.g. from PDF)!
+        if (hasAns) {
+            skippedProtectedCount++;
+            return;
+        }
+        targets.push({ parentId: q.id, subId: sq?.id || null, subIdx, isSub: Boolean(sq), preserveExistingKey: false });
+    };
+
     for (const q of state.questions) {
         if (isStemQuestion(q)) {
-            q.subQuestions.forEach((sq, subIdx) => {
-                if (forceAll || needsSolve(sq)) {
-                    targets.push({ parentId: q.id, subId: sq.id, subIdx, isSub: true });
-                }
-            });
-        } else if (forceAll || needsSolve(q)) {
-            targets.push({ parentId: q.id, subId: null, subIdx: -1, isSub: false });
+            q.subQuestions.forEach((sq, subIdx) => considerUnit(q, sq, subIdx));
+        } else {
+            considerUnit(q, null, -1);
         }
     }
 
     if (openModal) window.app.openSolverModal();
 
     if (targets.length === 0) {
-        appendSolverLog('✓ All questions in your vault already have Answer Keys & 1-Line Hints!', 'success');
-        toast('All questions already have Answer Keys & 1-Line Hints ✓', 'success');
+        const emptyMsg = isHintsOnlyMode
+            ? '✓ All questions with Answer Keys already have 1-Line Hints!'
+            : (skippedProtectedCount > 0
+                ? `✓ All ${skippedProtectedCount} questions already have Answer Keys (PDF/existing keys protected — 0 sent to Gemini)!`
+                : '✓ All questions in your vault already have Answer Keys!');
+        appendSolverLog(emptyMsg, 'success');
+        if (openModal) toast(emptyMsg, 'success');
         return;
     }
 
@@ -2483,20 +2565,34 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
     const titleTxt = document.getElementById('solverStepTitleText');
     const stopBtn = document.getElementById('stopSolverBtn');
     const startBtn = document.getElementById('startSolverMissingBtn');
+    const hintsBtn = document.getElementById('startSolverHintsOnlyBtn');
     const forceBtn = document.getElementById('startSolverForceAllBtn');
     const prevImg = document.getElementById('solverPreviewImg');
     const prevPh = document.getElementById('solverPreviewPlaceholder');
 
     if (badge) { badge.classList.remove('hidden'); badge.classList.add('inline-flex'); }
     if (spinner) spinner.classList.remove('hidden');
-    if (titleTxt) titleTxt.textContent = `Solving ${targets.length} Questions with ${getSelectedModel()}...`;
+    if (titleTxt) {
+        titleTxt.textContent = isHintsOnlyMode
+            ? `Generating Hints for ${targets.length} Keyed Questions...`
+            : `Solving ${targets.length} Unmapped Questions with ${getSelectedModel()}...`;
+    }
     if (stopBtn) { stopBtn.classList.remove('hidden'); stopBtn.classList.add('inline-flex'); }
     if (startBtn) startBtn.disabled = true;
+    if (hintsBtn) hintsBtn.disabled = true;
     if (forceBtn) forceBtn.disabled = true;
 
     document.getElementById('solverLiveLog').innerHTML = '';
-    appendSolverLog(`Starting batch solver for ${targets.length} questions using ${getSelectedModel()}...`, 'info');
-    updateSolverProgressEverywhere(6, `Solved 0/${targets.length}`, `Initializing ${getSelectedModel()}...`);
+    if (skippedProtectedCount > 0) {
+        appendSolverLog(`🛡️ Skipped ${skippedProtectedCount} question${skippedProtectedCount === 1 ? '' : 's'} that already have Answer Keys (PDF/manual keys protected).`, 'success');
+    }
+    appendSolverLog(
+        isHintsOnlyMode
+            ? `Starting Hints-Only batch for ${targets.length} keyed questions (Answer Keys locked)...`
+            : `Starting batch solver for ${targets.length} questions without Answer Keys using ${getSelectedModel()}...`,
+        'info'
+    );
+    updateSolverProgressEverywhere(6, `Done 0/${targets.length}`, `Initializing ${getSelectedModel()}...`);
 
     let solvedSuccessCount = 0;
 
@@ -2513,6 +2609,10 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
             const targetRec = liveSub || liveQ;
             const dispQNum = liveSub ? `${liveSub.questionNumber} (Stem)` : liveQ.questionNumber;
 
+            // Live double-guard: if an answer key was added externally while queued, never overwrite it!
+            const liveHasKey = hasValidAnswerKey(targetRec);
+            if (!isHintsOnlyMode && !isReSolveAiMode && liveHasKey) continue;
+
             if (prevImg && prevPh) {
                 prevImg.src = liveSub?.imageDataUrl || liveQ.imageDataUrl;
                 prevImg.classList.remove('hidden');
@@ -2522,8 +2622,8 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
             const pct = Math.max(8, Math.round(((idx + 1) / targets.length) * 100));
             updateSolverProgressEverywhere(
                 pct,
-                `Solved ${solvedSuccessCount}/${targets.length}`,
-                `Solving Q.${dispQNum} (${liveQ.subject} • ${liveQ.chapter})...`
+                `Done ${solvedSuccessCount}/${targets.length}`,
+                `${job.preserveExistingKey ? 'Hinting' : 'Solving'} Q.${dispQNum} (${liveQ.subject} • ${liveQ.chapter})...`
             );
 
             try {
@@ -2532,20 +2632,32 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
                     const combined = await stitchCanvasesVertically(liveQ.imageDataUrl, liveSub.imageDataUrl);
                     payloadQ = { ...liveQ, questionNumber: liveSub.questionNumber, imageDataUrl: combined.dataUrl };
                 }
+                const existingKeyForGuard = (job.preserveExistingKey || isProtectedAnswerKey(targetRec)) ? targetRec.answerKey : '';
                 const res = await fetchSingleQuestionAnswerAndHint(
                     payloadQ,
                     state.solverAbortController.signal,
-                    (logMsg, tone) => appendSolverLog(logMsg, tone)
+                    (logMsg, tone) => appendSolverLog(logMsg, tone),
+                    { existingAnswerKey: existingKeyForGuard }
                 );
-                if (res && res.answerKey) {
-                    targetRec.answerKey = res.answerKey;
-                    targetRec.hint = res.hint || 'Apply fundamental chapter conservation/equilibrium equations.';
+                if (res && (res.answerKey || res.hint)) {
+                    if (!existingKeyForGuard && res.answerKey) {
+                        targetRec.answerKey = res.answerKey;
+                        targetRec.answerKeySource = 'GEMINI';
+                    }
+                    if (res.hint) {
+                        targetRec.hint = res.hint;
+                    } else if (!targetRec.hint) {
+                        targetRec.hint = 'Apply fundamental chapter conservation/equilibrium equations.';
+                    }
                     solvedSuccessCount++;
-                    appendSolverLog(`✓ Q.${dispQNum} (${liveQ.subject}): Ans = ${targetRec.answerKey} | Hint = ${targetRec.hint.slice(0, 68)}...`, 'success');
+                    appendSolverLog(
+                        `✓ Q.${dispQNum} (${liveQ.subject}): ${existingKeyForGuard ? `Key Kept (${targetRec.answerKey})` : `Ans = ${targetRec.answerKey}`} | Hint = ${(targetRec.hint || '').slice(0, 62)}...`,
+                        'success'
+                    );
                     updateSolverProgressEverywhere(
                         pct,
-                        `Solved ${solvedSuccessCount}/${targets.length}`,
-                        `✓ Solved Q.${dispQNum} → Ans: ${targetRec.answerKey}`
+                        `Done ${solvedSuccessCount}/${targets.length}`,
+                        `✓ Q.${dispQNum} → ${existingKeyForGuard ? 'Hint saved (Key kept)' : `Ans: ${targetRec.answerKey}`}`
                     );
                     if (state.activePadId === liveQ.id) refreshScratchpadTopBarAndHints();
                 }
@@ -2560,7 +2672,7 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
 
         if (solvedSuccessCount > 0) {
             scheduleCloudAutoSync(true);
-            toast(`Successfully solved ${solvedSuccessCount} questions & synced to Cloud!`, 'success');
+            toast(`Updated ${solvedSuccessCount} question${solvedSuccessCount === 1 ? '' : 's'} & synced to Cloud!`, 'success');
         }
     } finally {
         state.isRunningBackgroundSolver = false;
@@ -2568,9 +2680,10 @@ async function runBackgroundAnswerAndHintGenerator(openModal = true, forceAll = 
         state.isSolverDockedToRail = false;
         if (badge) { badge.classList.add('hidden'); badge.classList.remove('inline-flex'); }
         if (spinner) spinner.classList.add('hidden');
-        if (titleTxt) titleTxt.textContent = `Solver Finished (${solvedSuccessCount}/${targets.length} Solved)`;
+        if (titleTxt) titleTxt.textContent = `Solver Finished (${solvedSuccessCount}/${targets.length} Updated)`;
         if (stopBtn) { stopBtn.classList.add('hidden'); stopBtn.classList.remove('inline-flex'); }
         if (startBtn) startBtn.disabled = false;
+        if (hintsBtn) hintsBtn.disabled = false;
         if (forceBtn) forceBtn.disabled = false;
         syncMinimizedBarsAndRailUI();
         updateQuotaBadgesEverywhere();
@@ -5806,6 +5919,7 @@ async function startPdfExtraction() {
                     const applyEntry = (qItem, entry) => {
                         if (!entry || !entry.answer) return;
                         qItem.answerKey = entry.answer;
+                        qItem.answerKeySource = 'PDF';
                         if (entry.answerType && ['NUMERICAL', 'SINGLE', 'MULTI'].includes(entry.answerType)) {
                             qItem.questionType = entry.answerType;
                         }
@@ -5941,35 +6055,251 @@ function syncNavRailAndBottomBar() {
     });
 }
 
+let chapterMorphRafId = null;
+let chapterMorphLastContentKey = '';
+
+function scheduleChapterMorphSync() {
+    if (chapterMorphRafId) return;
+    chapterMorphRafId = requestAnimationFrame(() => {
+        chapterMorphRafId = null;
+        scheduleChapterMorphSync();
+    });
+}
+
+function resetChapterMorphState() {
+    const chapChipWrap = document.getElementById('activeChapterChipWrap');
+    const bridge = document.getElementById('m3ChapterMorphBridge');
+    const heroEl = document.querySelector('#m3HeroBento .m3-bento-hero');
+    const masteryEl = document.querySelector('#m3HeroBento .m3-bento-mastery');
+
+    if (chapChipWrap) {
+        chapChipWrap.classList.add('hidden');
+        chapChipWrap.style.width = '';
+        chapChipWrap.style.marginRight = '';
+        chapChipWrap.style.opacity = '';
+        chapChipWrap.style.pointerEvents = '';
+    }
+    if (bridge) {
+        bridge.style.opacity = '0';
+        bridge.style.visibility = 'hidden';
+    }
+    if (heroEl) {
+        heroEl.style.opacity = '';
+        heroEl.style.pointerEvents = '';
+    }
+    if (masteryEl) {
+        masteryEl.style.opacity = '';
+        masteryEl.style.transform = '';
+    }
+}
+
 function syncActiveChapterChipVisibility() {
     const chapChipWrap = document.getElementById('activeChapterChipWrap');
-    if (!chapChipWrap) return;
+    const chapChipInner = document.getElementById('activeChapterChipInner');
+    const bridge = document.getElementById('m3ChapterMorphBridge');
+    const sheet = document.getElementById('mainWorkspaceSheet');
+    const feed = document.getElementById('mainFeedContainer');
+    if (!chapChipWrap || !chapChipInner) return;
 
-    const hasSpecificChapter = state.chapter !== 'ALL';
+    const hasSpecificChapter = Boolean(state.chapter && state.chapter !== 'ALL');
     if (!hasSpecificChapter) {
-        chapChipWrap.classList.add('hidden');
-        chapChipWrap.classList.remove('inline-flex');
+        resetChapterMorphState();
         return;
     }
 
-    const feed = document.getElementById('mainFeedContainer');
-    const topBar = document.getElementById('mainTopAppBar');
-    const heroTitle = document.querySelector('#m3HeroBento .m3-bento-display-title');
+    // Keep slot mounted so we can measure natural pill dimensions and scrub its width 0 -> endW seamlessly
+    chapChipWrap.classList.remove('hidden');
 
-    let showChip = false;
-    if (feed && feed.scrollTop > 12) {
-        if (heroTitle) {
-            const titleRect = heroTitle.getBoundingClientRect();
-            const topBarBottom = topBar ? topBar.getBoundingClientRect().bottom : 64;
-            // Show top-bar chip ONLY once the hero chapter name has scrolled out of view under the top bar
-            showChip = titleRect.bottom <= topBarBottom + 4;
+    const heroEl = document.querySelector('#m3HeroBento .m3-bento-hero');
+    const heroTitleEl = heroEl?.querySelector('.m3-bento-display-title');
+    const masteryEl = document.querySelector('#m3HeroBento .m3-bento-mastery');
+
+    const innerRect = chapChipInner.getBoundingClientRect();
+    const isDesktop = window.innerWidth >= 768;
+    const endW = Math.max(76, Math.min(isDesktop ? 235 : 158, Math.ceil(innerRect.width || 110)));
+    const endH = Math.max(30, Math.round(innerRect.height || (isDesktop ? 36 : 32)));
+    const gapPx = isDesktop ? 8 : 6;
+
+    if (!heroEl || !heroTitleEl || !bridge || !sheet || !feed) {
+        // Fallback when hero isn't rendered: show docked pill cleanly
+        chapChipWrap.style.width = `${endW}px`;
+        chapChipWrap.style.marginRight = `${gapPx}px`;
+        chapChipWrap.style.opacity = '1';
+        chapChipWrap.style.pointerEvents = 'auto';
+        if (bridge) { bridge.style.opacity = '0'; bridge.style.visibility = 'hidden'; }
+        return;
+    }
+
+    const scrollTop = Math.max(0, feed.scrollTop);
+    const sheetRect = sheet.getBoundingClientRect();
+    const heroRect = heroEl.getBoundingClientRect();
+    const chipWrapRect = chapChipWrap.getBoundingClientRect();
+    const indEl = document.getElementById('activeChapterIndicator');
+    const indRect = indEl ? indEl.getBoundingClientRect() : innerRect;
+
+    const startLeft = heroRect.left - sheetRect.left;
+    const startTop = (heroRect.top - sheetRect.top) + scrollTop;
+    const startW = Math.max(120, heroRect.width);
+    const startH = Math.max(58, heroRect.height);
+
+    const endLeft = chipWrapRect.left - sheetRect.left;
+    const endTop = chipWrapRect.top - sheetRect.top;
+
+    // Normalize scroll progress p in [0, 1] over the hero's natural scroll travel
+    const morphStart = 2;
+    const morphSpan = Math.max(66, Math.min(116, startH + 26));
+    const p = Math.max(0, Math.min(1, (scrollTop - morphStart) / morphSpan));
+
+    // Sync bridge text & subject shape only when chapter/counts change
+    const eyebrowText = `${state.subject} • Chapter`;
+    const countText = document.querySelector('#m3HeroBento .m3-bento-hero .font-mono')?.textContent?.trim() || '';
+    const wmShape = state.subject === 'Physics'
+        ? 'm3-clover-8'
+        : (state.subject === 'Chemistry' ? 'm3-cookie-12' : 'm3-gem');
+    const contentKey = `${state.subject}|${state.chapter}|${countText}`;
+    if (contentKey !== chapterMorphLastContentKey) {
+        chapterMorphLastContentKey = contentKey;
+        const mTitle = document.getElementById('m3MorphTitle');
+        const mEye = document.getElementById('m3MorphEyebrowLabel');
+        const mCnt = document.getElementById('m3MorphCountPill');
+        const mWm = document.getElementById('m3MorphWatermark');
+        if (mTitle) mTitle.textContent = state.chapter;
+        if (mEye) mEye.textContent = eyebrowText;
+        if (mCnt) mCnt.textContent = countText;
+        if (mWm) mWm.className = `m3-morph-watermark ${wmShape}`;
+    }
+
+    // Easing curves for bidirectional 1:1 scrubbed feel
+    const e = p * p * (3 - 2 * p);                       // smoothstep for container width/height/radius
+    const eLift = 1 - Math.pow(1 - p, 2.05);             // crisp upward lift following scroll momentum
+    const slotW = endW * e;
+    const slotGap = gapPx * e;
+
+    // Companion Mastery card recedes harmoniously alongside the morphing chapter hero
+    if (masteryEl) {
+        if (p <= 0.002) {
+            masteryEl.style.opacity = '';
+            masteryEl.style.transform = '';
         } else {
-            showChip = true;
+            const mOp = Math.max(0, 1 - p * 1.25);
+            const mScale = 1 - e * 0.055;
+            const mY = -e * 10;
+            masteryEl.style.opacity = mOp.toFixed(3);
+            masteryEl.style.transform = `translate3d(0, ${mY.toFixed(1)}px, 0) scale(${mScale.toFixed(4)})`;
         }
     }
 
-    chapChipWrap.classList.toggle('hidden', !showChip);
-    chapChipWrap.classList.toggle('inline-flex', showChip);
+    // STATE 1: Fully resting at top (p ~ 0) -> real hero card visible, top pill collapsed to 0px
+    if (p <= 0.003) {
+        heroEl.style.opacity = '';
+        heroEl.style.pointerEvents = '';
+        chapChipWrap.style.width = '0px';
+        chapChipWrap.style.marginRight = '0px';
+        chapChipWrap.style.opacity = '0';
+        chapChipWrap.style.pointerEvents = 'none';
+        bridge.style.opacity = '0';
+        bridge.style.visibility = 'hidden';
+        return;
+    }
+
+    // STATE 3: Fully docked in Top Bar (p ~ 1) -> hand off seamlessly to the real interactive pill!
+    if (p >= 0.994) {
+        heroEl.style.opacity = '0';
+        heroEl.style.pointerEvents = 'none';
+        chapChipWrap.style.width = `${endW}px`;
+        chapChipWrap.style.marginRight = `${gapPx}px`;
+        chapChipWrap.style.opacity = '1';
+        chapChipWrap.style.pointerEvents = 'auto';
+        bridge.style.opacity = '0';
+        bridge.style.visibility = 'hidden';
+        return;
+    }
+
+    // STATE 2: Mid-Flight Shared-Element Morph (0.003 < p < 0.994) — works identically scrolling DOWN & UP!
+    heroEl.style.opacity = '0';
+    heroEl.style.pointerEvents = 'none';
+
+    // Reserve exact smooth slot width in Top Bar so [All | Unsolved | Solved | Starred] glides sideways smoothly!
+    chapChipWrap.style.width = `${slotW.toFixed(1)}px`;
+    chapChipWrap.style.marginRight = `${slotGap.toFixed(1)}px`;
+    chapChipWrap.style.opacity = '0';
+    chapChipWrap.style.pointerEvents = 'none';
+
+    const curX = startLeft + (endLeft - startLeft) * e;
+    const curY = startTop + (endTop - startTop) * eLift;
+    const curW = startW + (endW - startW) * e;
+    const curH = startH + (endH - startH) * e;
+    const curR = 26 + ((endH / 2) - 26) * e;
+    const flightArc = Math.sin(p * Math.PI);
+
+    bridge.style.visibility = 'visible';
+    bridge.style.opacity = '1';
+    bridge.style.width = `${curW.toFixed(1)}px`;
+    bridge.style.height = `${curH.toFixed(1)}px`;
+    bridge.style.borderRadius = `${curR.toFixed(1)}px`;
+    bridge.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
+    bridge.style.boxShadow = `0 ${(4 + flightArc * 12).toFixed(1)}px ${(12 + flightArc * 22).toFixed(1)}px -4px rgba(0, 0, 0, ${(0.14 + flightArc * 0.24).toFixed(2)}), inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) ${Math.round(22 + flightArc * 28)}%, transparent)`;
+
+    // Cross-fade surface from hero gradient card -> solid M3 primary-container pill
+    const bgHero = document.getElementById('m3MorphBgHero');
+    const bgPill = document.getElementById('m3MorphBgPill');
+    if (bgHero) bgHero.style.opacity = (1 - e).toFixed(3);
+    if (bgPill) bgPill.style.opacity = e.toFixed(3);
+
+    // Eyebrow & starburst watermark gracefully tuck away in the first 40% of scroll
+    const eyebrowEl = document.getElementById('m3MorphEyebrow');
+    if (eyebrowEl) {
+        const eyeOp = Math.max(0, 1 - p / 0.36);
+        eyebrowEl.style.opacity = eyeOp.toFixed(3);
+        eyebrowEl.style.transform = `translate3d(0, ${(-p * 12).toFixed(1)}px, 0) scale(${(1 - p * 0.12).toFixed(3)})`;
+    }
+    const wmEl = document.getElementById('m3MorphWatermark');
+    if (wmEl) {
+        const wmOp = Math.max(0, 1 - p / 0.42);
+        wmEl.style.opacity = wmOp.toFixed(3);
+        wmEl.style.transform = `rotate(${(p * 48).toFixed(1)}deg) scale(${(1 - p * 0.25).toFixed(3)})`;
+    }
+
+    // Pill tree icon & close 'x' bloom in cleanly in the second half of scroll
+    const treeIconEl = document.getElementById('m3MorphTreeIcon');
+    if (treeIconEl) {
+        const icP = Math.max(0, Math.min(1, (p - 0.38) / 0.48));
+        const icE = icP * icP * (3 - 2 * icP);
+        treeIconEl.style.opacity = icE.toFixed(3);
+        treeIconEl.style.transform = `translate3d(${((icE - 1) * 6).toFixed(1)}px, -50%, 0) scale(${(0.5 + 0.5 * icE).toFixed(3)})`;
+    }
+    const closeGhostEl = document.getElementById('m3MorphCloseGhost');
+    if (closeGhostEl) {
+        const clP = Math.max(0, Math.min(1, (p - 0.55) / 0.42));
+        const clE = clP * clP * (3 - 2 * clP);
+        closeGhostEl.style.opacity = clE.toFixed(3);
+        closeGhostEl.style.transform = `translate3d(${((1 - clE) * 6).toFixed(1)}px, -50%, 0) scale(${(0.55 + 0.45 * clE).toFixed(3)})`;
+    }
+
+    // Star of the show: Chapter Title physically glides & scales from display heading -> pill label!
+    const titleGhostEl = document.getElementById('m3MorphTitle');
+    if (titleGhostEl) {
+        const heroTitleRect = heroTitleEl.getBoundingClientRect();
+        const titleStartX = Math.max(12, heroTitleRect.left - heroRect.left);
+        const titleStartCY = (heroTitleRect.top - heroRect.top) + heroTitleRect.height / 2;
+        const titleStartFont = parseFloat(getComputedStyle(heroTitleEl).fontSize) || 22;
+
+        const titleEndX = Math.max(24, indRect.left - innerRect.left);
+        const titleEndCY = endH / 2;
+        const titleEndFont = parseFloat(getComputedStyle(indEl || chapChipInner).fontSize) || 12;
+
+        const curTX = titleStartX + (titleEndX - titleStartX) * e;
+        const curTCY = titleStartCY + (titleEndCY - titleStartCY) * e;
+        const targetScale = titleEndFont / Math.max(10, titleStartFont);
+        const curScale = 1 + (targetScale - 1) * e;
+        const rightReserve = 16 + 18 * e;
+        const maxUnscaledW = Math.max(48, (curW - curTX - rightReserve) / Math.max(0.25, curScale));
+
+        titleGhostEl.style.fontSize = `${titleStartFont.toFixed(1)}px`;
+        titleGhostEl.style.maxWidth = `${maxUnscaledW.toFixed(1)}px`;
+        titleGhostEl.style.transform = `translate3d(${curTX.toFixed(1)}px, ${curTCY.toFixed(1)}px, 0) translateY(-50%) scale(${curScale.toFixed(4)})`;
+        titleGhostEl.style.color = `color-mix(in srgb, var(--md-sys-color-on-primary-container) ${Math.round(e * 100)}%, var(--md-sys-color-on-surface))`;
+    }
 }
 
 function refreshCountsAndDrawerOnly() {
@@ -7740,7 +8070,15 @@ function refreshScratchpadTopBarAndHints() {
         );
     }
 
-    if (solveBtn) solveBtn.classList.toggle('hidden', Boolean(target.hint && target.answerKey));
+    if (solveBtn) {
+        const hasKeyNow = hasValidAnswerKey(target);
+        const hasHintNow = hasValidHint(target);
+        solveBtn.classList.toggle('hidden', Boolean(hasKeyNow && hasHintNow));
+        const btnLbl = document.getElementById('padSolveNowBtnLabel');
+        if (btnLbl && !btnLbl.textContent.startsWith('Solving')) {
+            btnLbl.textContent = hasKeyNow ? 'Generate 1-Line Hint' : 'Generate with Gemini 3.8';
+        }
+    }
 
     // Sync Whiteboard Pinned Question Strip (Stem + active SubQ if packed!) & Mistake Note
     const pinBtn = document.getElementById('wbPinQuestionBtn');
@@ -10371,11 +10709,21 @@ window.app = {
         if (subHdr) {
             subHdr.textContent = `Model: ${getSelectedModel()} • Rate Limit Guard: Max ${MAX_DAILY_REQ_IST}/day (IST), Max ${MAX_RPM_REQ}/min`;
         }
-        const solvedCount = state.questions.filter(q => q.hint && q.answerKey && q.answerKey !== 'Not solved yet').length;
+        const stats = getVaultAnswerUnitStats();
         if (!state.isRunningBackgroundSolver) {
             const badgeEl = document.getElementById('solverModalCountBadge');
-            if (badgeEl) badgeEl.textContent = `Solved ${solvedCount}/${state.questions.length}`;
-            renderM3WavyProgress('solverModalWavyBarWrap', state.questions.length ? Math.round((solvedCount / state.questions.length) * 100) : 6);
+            if (badgeEl) badgeEl.textContent = `Keys ${stats.withAnswer}/${stats.total}`;
+            renderM3WavyProgress('solverModalWavyBarWrap', stats.total ? Math.round((stats.withAnswer / stats.total) * 100) : 6);
+            const subTxt = document.getElementById('solverModalSubText');
+            if (subTxt) {
+                if (stats.missingAnswer === 0) {
+                    subTxt.textContent = stats.missingHintOnly > 0
+                        ? `✓ All ${stats.total} questions already have Answer Keys! (${stats.missingHintOnly} can generate Hints Only)`
+                        : `✓ All ${stats.total} questions have verified Answer Keys & 1-Line Hints!`;
+                } else {
+                    subTxt.textContent = `${stats.missingAnswer} question${stats.missingAnswer === 1 ? '' : 's'} missing Answer Keys • ${stats.withAnswer} existing keys protected.`;
+                }
+            }
         }
         updateQuotaBadgesEverywhere();
         animateModalOpen('solverModal');
@@ -12204,19 +12552,24 @@ window.app = {
                 const combined = await stitchCanvasesVertically(q.imageDataUrl, activeSub.imageDataUrl);
                 solvePayloadQ = { ...q, questionNumber: activeSub.questionNumber, imageDataUrl: combined.dataUrl };
             }
+            const existingKey = hasValidAnswerKey(targetRec) ? targetRec.answerKey : '';
             const res = await fetchSingleQuestionAnswerAndHint(
                 solvePayloadQ,
                 null,
-                (m, t) => appendSolverLog(m, t)
+                (m, t) => appendSolverLog(m, t),
+                { existingAnswerKey: existingKey }
             );
-            if (res && res.answerKey) {
-                targetRec.answerKey = res.answerKey;
-                targetRec.hint = res.hint || 'Use core conservation laws.';
+            if (res && (res.answerKey || res.hint)) {
+                if (!existingKey && res.answerKey) {
+                    targetRec.answerKey = res.answerKey;
+                    targetRec.answerKeySource = 'GEMINI';
+                }
+                targetRec.hint = res.hint || targetRec.hint || 'Use core conservation laws.';
                 state.padShowHint = true;
                 state.padShowAns = true;
                 refreshScratchpadTopBarAndHints();
                 scheduleCloudAutoSync(true);
-                toast(`Solved Q.${targetRec.questionNumber}: Ans = ${targetRec.answerKey}`, 'success');
+                toast(existingKey ? `Generated 1-Line Hint (Kept Key: ${targetRec.answerKey})` : `Solved Q.${targetRec.questionNumber}: Ans = ${targetRec.answerKey}`, 'success');
             }
         } catch (err) {
             toast(`Failed to generate hint: ${err.message}`, 'warn');
@@ -12804,16 +13157,20 @@ window.app = {
                 const combined = await stitchCanvasesVertically(q.imageDataUrl, activeSub.imageDataUrl);
                 solvePayloadQ = { ...q, questionNumber: activeSub.questionNumber, imageDataUrl: combined.dataUrl };
             }
-            const res = await fetchSingleQuestionAnswerAndHint(solvePayloadQ);
-            if (res && res.answerKey) {
-                targetRec.answerKey = res.answerKey;
-                targetRec.hint = res.hint || '';
+            const existingKey = hasValidAnswerKey(targetRec) ? targetRec.answerKey : '';
+            const res = await fetchSingleQuestionAnswerAndHint(solvePayloadQ, null, null, { existingAnswerKey: existingKey });
+            if (res && (res.answerKey || res.hint)) {
+                if (!existingKey && res.answerKey) {
+                    targetRec.answerKey = res.answerKey;
+                    targetRec.answerKeySource = 'GEMINI';
+                }
+                targetRec.hint = res.hint || targetRec.hint || '';
                 const sKey = getPopupSpoilerKey(q, state.popupSubIdx);
                 state.popupRevealedHints.add(sKey);
                 state.popupRevealedAnswers.add(sKey);
                 renderPopupCarouselSlots();
                 scheduleCloudAutoSync(true);
-                toast(`Generated Hint & Answer (${targetRec.answerKey}) ✓`, 'success');
+                toast(existingKey ? `Generated Hint (Kept Key: ${targetRec.answerKey}) ✓` : `Generated Hint & Answer (${targetRec.answerKey}) ✓`, 'success');
             }
         } catch (err) {
             toast(`Solver error: ${err.message}`, 'warn');
@@ -15114,6 +15471,7 @@ window.app = {
         if (newQNum) target.questionNumber = newQNum;
         q.section = newSec;
         target.answerKey = newAns ? normalizeDisplayAnswer(newAns) : '';
+        if (newAns) target.answerKeySource = 'MANUAL';
         target.hint = newHint;
         target.mistakeNote = newNote;
         if (target.answerKey) {
@@ -15541,6 +15899,7 @@ window.app = {
                 const normVal = val ? normalizeDisplayAnswer(val) : '';
                 if ((rec.answerKey || '') !== normVal) {
                     rec.answerKey = normVal;
+                    rec.answerKeySource = normVal ? 'MANUAL' : '';
                     if (normVal) {
                         const t = classifyAnswerStringType(normVal);
                         if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(t)) rec.questionType = t;
@@ -15553,6 +15912,7 @@ window.app = {
                 if (!row.willApply || !row.matched) continue;
                 const rec = row.item.targetRecord || row.item.q;
                 rec.answerKey = row.matched.answer;
+                rec.answerKeySource = 'BULK';
                 if (['NUMERICAL', 'SINGLE', 'MULTI'].includes(row.matched.answerType)) {
                     rec.questionType = row.matched.answerType;
                 }
@@ -15993,6 +16353,7 @@ window.addEventListener('resize', () => {
     }, 180);
     syncFloatingTopBarOffset();
     updateAllSegmentedGliders();
+    scheduleChapterMorphSync();
 });
         function syncMinimizedBarsAndRailUI() {
     const showUploadBar = Boolean(state.isExtracting && state.isUploadMinimized && !state.isUploadDockedToRail);
