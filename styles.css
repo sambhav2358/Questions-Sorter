@@ -4324,12 +4324,129 @@ html:not(.dark) .m3-subj-maths {
 /* ========================================================================== */
 /* v8.1 COMPACT DRAWER-STYLE DROPDOWN POPUPS & SCROLL-AWARE CHAPTER CHIP      */
 /* ========================================================================== */
-@keyframes m3ScrollChipIn {
-    0%   { opacity: 0; transform: translate3d(-8px, 0, 0) scale(0.90); }
-    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+/* v9.4 SCROLL-SCRUBBED SHARED-ELEMENT MORPH (Hero Chapter Banner ↔ Top Bar Pill) */
+.m3-scroll-chap-chip {
+    display: inline-flex;
+    align-items: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    will-change: width, margin-right, opacity;
 }
-.m3-scroll-chap-chip:not(.hidden) {
-    animation: m3ScrollChipIn 260ms var(--md-sys-motion-spatial-fast) forwards;
+.m3-scroll-chap-chip.hidden {
+    display: none;
+}
+
+.m3-bento-mastery {
+    will-change: transform, opacity;
+}
+
+.m3-chap-morph-bridge {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 27;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    will-change: transform, width, height, border-radius, opacity;
+    contain: layout style;
+}
+
+.m3-morph-bg-hero {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 92% 20%, color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent) 0%, transparent 56%),
+        linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container) 74%, var(--md-sys-color-surface-container-high)) 0%, var(--md-sys-color-surface-container) 100%);
+    will-change: opacity;
+}
+
+.m3-morph-bg-pill {
+    position: absolute;
+    inset: 0;
+    background: var(--md-sys-color-primary-container);
+    opacity: 0;
+    will-change: opacity;
+}
+
+.m3-morph-watermark {
+    position: absolute;
+    right: -18px;
+    top: -18px;
+    width: 108px;
+    height: 108px;
+    background-color: color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent);
+    pointer-events: none;
+    will-change: transform, opacity;
+}
+
+.m3-morph-eyebrow {
+    position: absolute;
+    top: 13px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+    z-index: 2;
+    transform-origin: left top;
+    will-change: transform, opacity;
+}
+
+.m3-morph-tree-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--md-sys-color-on-primary-container);
+    z-index: 3;
+    opacity: 0;
+    transform-origin: center center;
+    will-change: transform, opacity;
+}
+@media (min-width: 768px) {
+    .m3-morph-tree-icon {
+        left: 12px;
+    }
+}
+
+.m3-morph-title {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    font-family: var(--md-sys-typescale-font-brand);
+    font-optical-sizing: auto;
+    font-variation-settings: 'wght' 800, 'wdth' 104;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transform-origin: left center;
+    will-change: transform, color;
+}
+
+.m3-morph-close-ghost {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--md-sys-color-on-primary-container);
+    z-index: 3;
+    opacity: 0;
+    transform-origin: center center;
+    will-change: transform, opacity;
 }
 
 /* v8.7 Redesigned Airy Frosted Rich Dropdown (Papers Menu — Zero Brick Clutter) */
