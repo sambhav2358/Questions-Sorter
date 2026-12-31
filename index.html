@@ -15,7 +15,7 @@
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=9.4">
+    <link rel="stylesheet" href="./styles.css?v=9.5">
     <script src="./local-vision-engine.js?v=5.1"></script>
     <script src="./local-chapter-engine.js?v=6.0"></script>
     <script src="./local-ai-borders.js?v=3.2"></script>
@@ -243,7 +243,7 @@
             </div>
         </header>
 
-        <!-- SCROLL-SCRUBBED SHARED-ELEMENT CHAPTER MORPH BRIDGE (Hero Banner ↔ Top Bar Pill) -->
+        <!-- SCROLL-SCRUBBED GPU SHARED-ELEMENT CHAPTER MORPH BRIDGE (Hero Banner ↔ Top Bar Pill) -->
         <div id="m3ChapterMorphBridge" class="m3-chap-morph-bridge" aria-hidden="true">
             <div id="m3MorphBgHero" class="m3-morph-bg-hero"></div>
             <div id="m3MorphBgPill" class="m3-morph-bg-pill"></div>
@@ -256,7 +256,10 @@
                 <span id="m3MorphCountPill" class="px-2 py-0.5 rounded-full m3-surface-container font-mono text-[10.5px] font-bold shrink-0">0 / 0</span>
             </div>
             <i id="m3MorphTreeIcon" class="ph-bold ph-tree-structure m3-morph-tree-icon"></i>
-            <span id="m3MorphTitle" class="m3-morph-title"></span>
+            <span id="m3MorphTitleWrap" class="m3-morph-title-wrap">
+                <span id="m3MorphTitleHero" class="m3-morph-title-hero"></span>
+                <span id="m3MorphTitlePill" class="m3-morph-title-pill"></span>
+            </span>
             <span id="m3MorphCloseGhost" class="m3-morph-close-ghost">
                 <i class="ph-bold ph-x text-[11px]"></i>
             </span>
@@ -304,7 +307,7 @@
         </div>
 
         <!-- MAIN QUESTION FEED WORKSPACE (Hero Bento + Tactile Bento Cards) -->
-        <main id="mainFeedContainer" onscroll="window.app.handleFeedScroll(this)" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 pb-32 md:pb-24 flex flex-col"></main>
+        <main id="mainFeedContainer" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 pb-32 md:pb-24 flex flex-col"></main>
 
         <!-- MOBILE FLOATING CAPSULE NAVIGATION DOCK + INTEGRATED EXPRESSIVE FAB (< 768px) -->
         <div class="m3-mobile-dock-shell md:hidden">
@@ -2477,6 +2480,6 @@
     <!-- MATERIAL 3 UNDO SNACKBAR HOST (Inverse Surface + High-Contrast Undo Pill) -->
     <div id="snackbarBox" class="m3-snackbar-host"></div>
 
-    <script src="./app.js?v=9.4"></script>
+    <script src="./app.js?v=9.5"></script>
 </body>
 </html>
