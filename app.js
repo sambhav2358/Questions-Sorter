@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * Material 3 Expressive Question Vault — Core Application Logic (app.js)
- * Version: 9.4.0 (Segregated Architecture + M3E Power Suite)
+ * Version: 9.5.0 (Segregated Architecture + M3E Power Suite)
  * ============================================================================
  * - Borders & Cross-Page Stitching: local-vision-engine.js (v3.0) +
  *   optional local-ai-borders.js (Native Termux llama-server / Ollama)
@@ -6056,32 +6056,52 @@ function syncNavRailAndBottomBar() {
 }
 
 let chapterMorphRafId = null;
+let chapterMorphGeo = null;
 let chapterMorphLastContentKey = '';
+let chapterMorphLastMode = '';
+let feedLastScrolledFlag = false;
+let feedLastFabCollapsed = false;
+
+function invalidateChapterMorphGeo() {
+    chapterMorphGeo = null;
+    chapterMorphLastMode = '';
+}
 
 function scheduleChapterMorphSync() {
     if (chapterMorphRafId) return;
     chapterMorphRafId = requestAnimationFrame(() => {
         chapterMorphRafId = null;
-        scheduleChapterMorphSync();
+        applyChapterMorphFrame();
     });
 }
 
 function resetChapterMorphState() {
+    if (chapterMorphRafId) {
+        cancelAnimationFrame(chapterMorphRafId);
+        chapterMorphRafId = null;
+    }
     const chapChipWrap = document.getElementById('activeChapterChipWrap');
+    const statusBar = document.getElementById('statusSegmentedBar');
     const bridge = document.getElementById('m3ChapterMorphBridge');
     const heroEl = document.querySelector('#m3HeroBento .m3-bento-hero');
     const masteryEl = document.querySelector('#m3HeroBento .m3-bento-mastery');
 
     if (chapChipWrap) {
         chapChipWrap.classList.add('hidden');
+        chapChipWrap.classList.remove('is-mobile-overlay');
         chapChipWrap.style.width = '';
         chapChipWrap.style.marginRight = '';
         chapChipWrap.style.opacity = '';
         chapChipWrap.style.pointerEvents = '';
     }
+    if (statusBar) {
+        statusBar.style.transform = '';
+    }
     if (bridge) {
         bridge.style.opacity = '0';
         bridge.style.visibility = 'hidden';
+        bridge.style.clipPath = '';
+        bridge.style.transform = '';
     }
     if (heroEl) {
         heroEl.style.opacity = '';
@@ -6091,215 +6111,284 @@ function resetChapterMorphState() {
         masteryEl.style.opacity = '';
         masteryEl.style.transform = '';
     }
+    chapterMorphGeo = null;
+    chapterMorphLastMode = 'NONE';
 }
 
-function syncActiveChapterChipVisibility() {
+// Measures geometry ONCE after render/resize/chapter switch — ZERO getBoundingClientRect() during scroll!
+function measureChapterMorphGeo() {
     const chapChipWrap = document.getElementById('activeChapterChipWrap');
     const chapChipInner = document.getElementById('activeChapterChipInner');
+    const statusBar = document.getElementById('statusSegmentedBar');
     const bridge = document.getElementById('m3ChapterMorphBridge');
     const sheet = document.getElementById('mainWorkspaceSheet');
     const feed = document.getElementById('mainFeedContainer');
-    if (!chapChipWrap || !chapChipInner) return;
-
-    const hasSpecificChapter = Boolean(state.chapter && state.chapter !== 'ALL');
-    if (!hasSpecificChapter) {
-        resetChapterMorphState();
-        return;
-    }
-
-    // Keep slot mounted so we can measure natural pill dimensions and scrub its width 0 -> endW seamlessly
-    chapChipWrap.classList.remove('hidden');
-
     const heroEl = document.querySelector('#m3HeroBento .m3-bento-hero');
     const heroTitleEl = heroEl?.querySelector('.m3-bento-display-title');
     const masteryEl = document.querySelector('#m3HeroBento .m3-bento-mastery');
+    const indEl = document.getElementById('activeChapterIndicator');
 
-    const innerRect = chapChipInner.getBoundingClientRect();
+    if (!chapChipWrap || !chapChipInner || !bridge || !sheet || !feed) return null;
+
     const isDesktop = window.innerWidth >= 768;
-    const endW = Math.max(76, Math.min(isDesktop ? 235 : 158, Math.ceil(innerRect.width || 110)));
-    const endH = Math.max(30, Math.round(innerRect.height || (isDesktop ? 36 : 32)));
     const gapPx = isDesktop ? 8 : 6;
 
-    if (!heroEl || !heroTitleEl || !bridge || !sheet || !feed) {
-        // Fallback when hero isn't rendered: show docked pill cleanly
-        chapChipWrap.style.width = `${endW}px`;
-        chapChipWrap.style.marginRight = `${gapPx}px`;
-        chapChipWrap.style.opacity = '1';
-        chapChipWrap.style.pointerEvents = 'auto';
-        if (bridge) { bridge.style.opacity = '0'; bridge.style.visibility = 'hidden'; }
-        return;
+    // Ensure slot is mounted at its static final size ONCE so scroll NEVER triggers Flexbox reflow!
+    chapChipWrap.classList.remove('hidden');
+    chapChipWrap.classList.toggle('is-mobile-overlay', !isDesktop);
+    chapChipWrap.style.width = '';
+    chapChipWrap.style.marginRight = isDesktop ? `${gapPx}px` : '0px';
+
+    const innerRect = chapChipInner.getBoundingClientRect();
+    const endW = Math.max(78, Math.min(isDesktop ? 235 : 158, Math.ceil(innerRect.width || 110)));
+    const endH = Math.max(30, Math.round(innerRect.height || (isDesktop ? 36 : 32)));
+    chapChipWrap.style.width = `${endW}px`;
+
+    if (!heroEl || !heroTitleEl) {
+        return { fallbackOnly: true, chapChipWrap, statusBar, bridge, endW, endH, gapPx, isDesktop };
     }
 
     const scrollTop = Math.max(0, feed.scrollTop);
     const sheetRect = sheet.getBoundingClientRect();
     const heroRect = heroEl.getBoundingClientRect();
-    const chipWrapRect = chapChipWrap.getBoundingClientRect();
-    const indEl = document.getElementById('activeChapterIndicator');
-    const indRect = indEl ? indEl.getBoundingClientRect() : innerRect;
+    const chipRect = chapChipInner.getBoundingClientRect();
+    const heroTitleRect = heroTitleEl.getBoundingClientRect();
+    const indRect = indEl ? indEl.getBoundingClientRect() : chipRect;
 
     const startLeft = heroRect.left - sheetRect.left;
     const startTop = (heroRect.top - sheetRect.top) + scrollTop;
-    const startW = Math.max(120, heroRect.width);
-    const startH = Math.max(58, heroRect.height);
+    const startW = Math.max(120, Math.round(heroRect.width));
+    const startH = Math.max(58, Math.round(heroRect.height));
 
-    const endLeft = chipWrapRect.left - sheetRect.left;
-    const endTop = chipWrapRect.top - sheetRect.top;
+    const endLeft = chipRect.left - sheetRect.left;
+    const endTop = chipRect.top - sheetRect.top;
 
-    // Normalize scroll progress p in [0, 1] over the hero's natural scroll travel
-    const morphStart = 2;
-    const morphSpan = Math.max(66, Math.min(116, startH + 26));
-    const p = Math.max(0, Math.min(1, (scrollTop - morphStart) / morphSpan));
+    const titleStartX = Math.max(12, heroTitleRect.left - heroRect.left);
+    const titleStartCY = (heroTitleRect.top - heroRect.top) + heroTitleRect.height / 2;
+    const titleStartFont = parseFloat(getComputedStyle(heroTitleEl).fontSize) || 22;
 
-    // Sync bridge text & subject shape only when chapter/counts change
+    const titleEndX = Math.max(24, indRect.left - chipRect.left);
+    const titleEndCY = endH / 2;
+    const titleEndFont = parseFloat(getComputedStyle(indEl || chapChipInner).fontSize) || 12;
+    const targetScale = titleEndFont / Math.max(10, titleStartFont);
+
+    // Fix bridge dimensions ONCE (never mutated during scroll -> 100% GPU compositor!)
+    bridge.style.width = `${startW}px`;
+    bridge.style.height = `${startH}px`;
+
+    const titleWrap = document.getElementById('m3MorphTitleWrap');
+    const titleHero = document.getElementById('m3MorphTitleHero');
+    const titlePill = document.getElementById('m3MorphTitlePill');
+    const eyebrowEl = document.getElementById('m3MorphEyebrow');
+    const wmEl = document.getElementById('m3MorphWatermark');
+    const bgHero = document.getElementById('m3MorphBgHero');
+    const bgPill = document.getElementById('m3MorphBgPill');
+    const treeIconEl = document.getElementById('m3MorphTreeIcon');
+    const closeGhostEl = document.getElementById('m3MorphCloseGhost');
+
+    if (titleWrap) {
+        titleWrap.style.fontSize = `${titleStartFont.toFixed(1)}px`;
+        const maxTitlePx = Math.max(60, Math.min(startW - titleStartX - 24, (endW - titleEndX - 30) / Math.max(0.3, targetScale)));
+        titleWrap.style.maxWidth = `${maxTitlePx.toFixed(1)}px`;
+    }
+
     const eyebrowText = `${state.subject} • Chapter`;
-    const countText = document.querySelector('#m3HeroBento .m3-bento-hero .font-mono')?.textContent?.trim() || '';
+    const countText = heroEl.querySelector('.font-mono')?.textContent?.trim() || '';
     const wmShape = state.subject === 'Physics'
         ? 'm3-clover-8'
         : (state.subject === 'Chemistry' ? 'm3-cookie-12' : 'm3-gem');
     const contentKey = `${state.subject}|${state.chapter}|${countText}`;
     if (contentKey !== chapterMorphLastContentKey) {
         chapterMorphLastContentKey = contentKey;
-        const mTitle = document.getElementById('m3MorphTitle');
+        if (titleHero) titleHero.textContent = state.chapter;
+        if (titlePill) titlePill.textContent = state.chapter;
         const mEye = document.getElementById('m3MorphEyebrowLabel');
         const mCnt = document.getElementById('m3MorphCountPill');
-        const mWm = document.getElementById('m3MorphWatermark');
-        if (mTitle) mTitle.textContent = state.chapter;
         if (mEye) mEye.textContent = eyebrowText;
         if (mCnt) mCnt.textContent = countText;
-        if (mWm) mWm.className = `m3-morph-watermark ${wmShape}`;
+        if (wmEl) wmEl.className = `m3-morph-watermark ${wmShape}`;
     }
 
-    // Easing curves for bidirectional 1:1 scrubbed feel
-    const e = p * p * (3 - 2 * p);                       // smoothstep for container width/height/radius
-    const eLift = 1 - Math.pow(1 - p, 2.05);             // crisp upward lift following scroll momentum
-    const slotW = endW * e;
-    const slotGap = gapPx * e;
+    const morphSpan = Math.max(76, Math.min(126, startH + 34));
+    const shiftPx = endW + gapPx;
 
-    // Companion Mastery card recedes harmoniously alongside the morphing chapter hero
-    if (masteryEl) {
+    return {
+        fallbackOnly: false,
+        isDesktop,
+        startLeft, startTop, startW, startH,
+        endLeft, endTop, endW, endH,
+        titleStartX, titleStartCY,
+        titleEndX, titleEndCY, targetScale,
+        morphSpan, shiftPx,
+        iconEndX: isDesktop ? 12 : 10,
+        feed, chapChipWrap, statusBar, bridge,
+        heroEl, masteryEl,
+        bgHero, bgPill, eyebrowEl, wmEl,
+        titleWrap, titleHero, titlePill,
+        treeIconEl, closeGhostEl
+    };
+}
+
+// 100% PURE GPU COMPOSITOR FRAME (transform + opacity + clip-path ONLY — ZERO reflow, ZERO DOM queries!)
+function applyChapterMorphFrame() {
+    const hasSpecificChapter = Boolean(state.chapter && state.chapter !== 'ALL');
+    if (!hasSpecificChapter) {
+        if (chapterMorphLastMode !== 'NONE') resetChapterMorphState();
+        return;
+    }
+
+    if (!chapterMorphGeo || (chapterMorphGeo.heroEl && !chapterMorphGeo.heroEl.isConnected)) {
+        chapterMorphGeo = measureChapterMorphGeo();
+        chapterMorphLastMode = '';
+    }
+    const g = chapterMorphGeo;
+    if (!g) return;
+
+    if (g.fallbackOnly) {
+        g.chapChipWrap.style.opacity = '1';
+        g.chapChipWrap.style.pointerEvents = 'auto';
+        if (g.statusBar) g.statusBar.style.transform = '';
+        g.bridge.style.opacity = '0';
+        g.bridge.style.visibility = 'hidden';
+        chapterMorphLastMode = 'DOCKED';
+        return;
+    }
+
+    const scrollTop = Math.max(0, g.feed.scrollTop);
+    const p = Math.max(0, Math.min(1, (scrollTop - 2) / g.morphSpan));
+
+    // Companion Mastery card recedes smoothly via GPU transform + opacity
+    if (g.masteryEl) {
         if (p <= 0.002) {
-            masteryEl.style.opacity = '';
-            masteryEl.style.transform = '';
+            if (chapterMorphLastMode !== 'TOP') {
+                g.masteryEl.style.opacity = '';
+                g.masteryEl.style.transform = '';
+            }
         } else {
-            const mOp = Math.max(0, 1 - p * 1.25);
-            const mScale = 1 - e * 0.055;
-            const mY = -e * 10;
-            masteryEl.style.opacity = mOp.toFixed(3);
-            masteryEl.style.transform = `translate3d(0, ${mY.toFixed(1)}px, 0) scale(${mScale.toFixed(4)})`;
+            const mp = Math.min(1, p * 1.25);
+            const me = mp * mp * (3 - 2 * mp);
+            g.masteryEl.style.opacity = (1 - me).toFixed(3);
+            g.masteryEl.style.transform = `translate3d(0, ${(-me * 10).toFixed(1)}px, 0) scale(${(1 - me * 0.05).toFixed(4)})`;
         }
     }
 
-    // STATE 1: Fully resting at top (p ~ 0) -> real hero card visible, top pill collapsed to 0px
-    if (p <= 0.003) {
-        heroEl.style.opacity = '';
-        heroEl.style.pointerEvents = '';
-        chapChipWrap.style.width = '0px';
-        chapChipWrap.style.marginRight = '0px';
-        chapChipWrap.style.opacity = '0';
-        chapChipWrap.style.pointerEvents = 'none';
-        bridge.style.opacity = '0';
-        bridge.style.visibility = 'hidden';
+    // STATE 1: Fully at top (p = 0) -> real hero visible, top pill hidden, status bar flush left via GPU transform
+    if (p <= 0.002) {
+        if (chapterMorphLastMode !== 'TOP') {
+            g.heroEl.style.opacity = '';
+            g.heroEl.style.pointerEvents = '';
+            g.chapChipWrap.style.opacity = '0';
+            g.chapChipWrap.style.pointerEvents = 'none';
+            if (g.statusBar) {
+                g.statusBar.style.transform = g.isDesktop ? `translate3d(${(-g.shiftPx).toFixed(1)}px, 0, 0)` : '';
+            }
+            g.bridge.style.opacity = '0';
+            g.bridge.style.visibility = 'hidden';
+            chapterMorphLastMode = 'TOP';
+        }
         return;
     }
 
-    // STATE 3: Fully docked in Top Bar (p ~ 1) -> hand off seamlessly to the real interactive pill!
-    if (p >= 0.994) {
-        heroEl.style.opacity = '0';
-        heroEl.style.pointerEvents = 'none';
-        chapChipWrap.style.width = `${endW}px`;
-        chapChipWrap.style.marginRight = `${gapPx}px`;
-        chapChipWrap.style.opacity = '1';
-        chapChipWrap.style.pointerEvents = 'auto';
-        bridge.style.opacity = '0';
-        bridge.style.visibility = 'hidden';
+    // STATE 3: Fully docked in Top Bar (p = 1) -> hand off seamlessly to the real interactive pill!
+    if (p >= 0.996) {
+        if (chapterMorphLastMode !== 'DOCKED') {
+            g.heroEl.style.opacity = '0';
+            g.heroEl.style.pointerEvents = 'none';
+            g.chapChipWrap.style.opacity = '1';
+            g.chapChipWrap.style.pointerEvents = 'auto';
+            if (g.statusBar) {
+                g.statusBar.style.transform = g.isDesktop ? 'translate3d(0, 0, 0)' : `translate3d(${g.shiftPx.toFixed(1)}px, 0, 0)`;
+            }
+            g.bridge.style.opacity = '0';
+            g.bridge.style.visibility = 'hidden';
+            chapterMorphLastMode = 'DOCKED';
+        }
         return;
     }
 
-    // STATE 2: Mid-Flight Shared-Element Morph (0.003 < p < 0.994) — works identically scrolling DOWN & UP!
-    heroEl.style.opacity = '0';
-    heroEl.style.pointerEvents = 'none';
-
-    // Reserve exact smooth slot width in Top Bar so [All | Unsolved | Solved | Starred] glides sideways smoothly!
-    chapChipWrap.style.width = `${slotW.toFixed(1)}px`;
-    chapChipWrap.style.marginRight = `${slotGap.toFixed(1)}px`;
-    chapChipWrap.style.opacity = '0';
-    chapChipWrap.style.pointerEvents = 'none';
-
-    const curX = startLeft + (endLeft - startLeft) * e;
-    const curY = startTop + (endTop - startTop) * eLift;
-    const curW = startW + (endW - startW) * e;
-    const curH = startH + (endH - startH) * e;
-    const curR = 26 + ((endH / 2) - 26) * e;
-    const flightArc = Math.sin(p * Math.PI);
-
-    bridge.style.visibility = 'visible';
-    bridge.style.opacity = '1';
-    bridge.style.width = `${curW.toFixed(1)}px`;
-    bridge.style.height = `${curH.toFixed(1)}px`;
-    bridge.style.borderRadius = `${curR.toFixed(1)}px`;
-    bridge.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
-    bridge.style.boxShadow = `0 ${(4 + flightArc * 12).toFixed(1)}px ${(12 + flightArc * 22).toFixed(1)}px -4px rgba(0, 0, 0, ${(0.14 + flightArc * 0.24).toFixed(2)}), inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) ${Math.round(22 + flightArc * 28)}%, transparent)`;
-
-    // Cross-fade surface from hero gradient card -> solid M3 primary-container pill
-    const bgHero = document.getElementById('m3MorphBgHero');
-    const bgPill = document.getElementById('m3MorphBgPill');
-    if (bgHero) bgHero.style.opacity = (1 - e).toFixed(3);
-    if (bgPill) bgPill.style.opacity = e.toFixed(3);
-
-    // Eyebrow & starburst watermark gracefully tuck away in the first 40% of scroll
-    const eyebrowEl = document.getElementById('m3MorphEyebrow');
-    if (eyebrowEl) {
-        const eyeOp = Math.max(0, 1 - p / 0.36);
-        eyebrowEl.style.opacity = eyeOp.toFixed(3);
-        eyebrowEl.style.transform = `translate3d(0, ${(-p * 12).toFixed(1)}px, 0) scale(${(1 - p * 0.12).toFixed(3)})`;
-    }
-    const wmEl = document.getElementById('m3MorphWatermark');
-    if (wmEl) {
-        const wmOp = Math.max(0, 1 - p / 0.42);
-        wmEl.style.opacity = wmOp.toFixed(3);
-        wmEl.style.transform = `rotate(${(p * 48).toFixed(1)}deg) scale(${(1 - p * 0.25).toFixed(3)})`;
+    // STATE 2: Mid-Flight Shared-Element Morph (0.002 < p < 0.996) — 120fps Bidirectional GPU Scrub!
+    if (chapterMorphLastMode !== 'FLYING') {
+        g.heroEl.style.opacity = '0';
+        g.heroEl.style.pointerEvents = 'none';
+        g.chapChipWrap.style.opacity = '0';
+        g.chapChipWrap.style.pointerEvents = 'none';
+        g.bridge.style.visibility = 'visible';
+        g.bridge.style.opacity = '1';
+        chapterMorphLastMode = 'FLYING';
     }
 
-    // Pill tree icon & close 'x' bloom in cleanly in the second half of scroll
-    const treeIconEl = document.getElementById('m3MorphTreeIcon');
-    if (treeIconEl) {
-        const icP = Math.max(0, Math.min(1, (p - 0.38) / 0.48));
-        const icE = icP * icP * (3 - 2 * icP);
-        treeIconEl.style.opacity = icE.toFixed(3);
-        treeIconEl.style.transform = `translate3d(${((icE - 1) * 6).toFixed(1)}px, -50%, 0) scale(${(0.5 + 0.5 * icE).toFixed(3)})`;
+    // Choreographed curves so the banner shrinks to pill width BEFORE entering the top bar (ZERO collision!)
+    const eSmooth = p * p * (3 - 2 * p);
+    const eW = 1 - Math.pow(1 - p, 2.55);               // compresses width briskly first
+    const eH = eSmooth;                                  // smooth height contraction
+    const eY = eSmooth;                                  // smooth natural vertical rise
+    const slotT = Math.max(0, Math.min(1, (p - 0.14) / 0.78));
+    const eSlot = slotT * slotT * (3 - 2 * slotT);       // status bar parts smoothly just ahead of pill
+
+    // Slide [All | Unsolved | Solved | Starred] purely via GPU transform (ZERO flexbox reflow!)
+    if (g.statusBar) {
+        const statusShift = g.isDesktop
+            ? (-g.shiftPx * (1 - eSlot))
+            : (g.shiftPx * eSlot);
+        g.statusBar.style.transform = `translate3d(${statusShift.toFixed(1)}px, 0, 0)`;
     }
-    const closeGhostEl = document.getElementById('m3MorphCloseGhost');
-    if (closeGhostEl) {
-        const clP = Math.max(0, Math.min(1, (p - 0.55) / 0.42));
-        const clE = clP * clP * (3 - 2 * clP);
-        closeGhostEl.style.opacity = clE.toFixed(3);
-        closeGhostEl.style.transform = `translate3d(${((1 - clE) * 6).toFixed(1)}px, -50%, 0) scale(${(0.55 + 0.45 * clE).toFixed(3)})`;
+
+    // Compute bridge transform + GPU clip-path inset (no width/height/border-radius/box-shadow layout!)
+    const curX = g.startLeft + (g.endLeft - g.startLeft) * eSmooth;
+    const curY = g.startTop + (g.endTop - g.startTop) * eY;
+    const curW = g.startW + (g.endW - g.startW) * eW;
+    const curH = g.startH + (g.endH - g.startH) * eH;
+    const curR = 26 + ((g.endH / 2) - 26) * eSmooth;
+    const clipRight = Math.max(0, g.startW - curW);
+    const clipBot = Math.max(0, g.startH - curH);
+
+    g.bridge.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0)`;
+    g.bridge.style.clipPath = `inset(0px ${clipRight.toFixed(1)}px ${clipBot.toFixed(1)}px 0px round ${curR.toFixed(1)}px)`;
+
+    // Cross-fade hero surface -> solid M3 primary-container pill surface (pure opacity)
+    if (g.bgHero) g.bgHero.style.opacity = (1 - eSmooth).toFixed(3);
+    if (g.bgPill) g.bgPill.style.opacity = eSmooth.toFixed(3);
+
+    // Eyebrow & starburst watermark tuck away in first 38% of scroll
+    if (g.eyebrowEl) {
+        const eyeOp = Math.max(0, 1 - p / 0.34);
+        g.eyebrowEl.style.opacity = eyeOp.toFixed(3);
+        g.eyebrowEl.style.transform = `translate3d(0, ${(-p * 12).toFixed(1)}px, 0) scale(${(1 - p * 0.12).toFixed(3)})`;
+    }
+    if (g.wmEl) {
+        const wmOp = Math.max(0, 1 - p / 0.38);
+        g.wmEl.style.opacity = wmOp.toFixed(3);
+        g.wmEl.style.transform = `rotate(${(p * 42).toFixed(1)}deg) scale(${(1 - p * 0.24).toFixed(3)})`;
     }
 
-    // Star of the show: Chapter Title physically glides & scales from display heading -> pill label!
-    const titleGhostEl = document.getElementById('m3MorphTitle');
-    if (titleGhostEl) {
-        const heroTitleRect = heroTitleEl.getBoundingClientRect();
-        const titleStartX = Math.max(12, heroTitleRect.left - heroRect.left);
-        const titleStartCY = (heroTitleRect.top - heroRect.top) + heroTitleRect.height / 2;
-        const titleStartFont = parseFloat(getComputedStyle(heroTitleEl).fontSize) || 22;
-
-        const titleEndX = Math.max(24, indRect.left - innerRect.left);
-        const titleEndCY = endH / 2;
-        const titleEndFont = parseFloat(getComputedStyle(indEl || chapChipInner).fontSize) || 12;
-
-        const curTX = titleStartX + (titleEndX - titleStartX) * e;
-        const curTCY = titleStartCY + (titleEndCY - titleStartCY) * e;
-        const targetScale = titleEndFont / Math.max(10, titleStartFont);
-        const curScale = 1 + (targetScale - 1) * e;
-        const rightReserve = 16 + 18 * e;
-        const maxUnscaledW = Math.max(48, (curW - curTX - rightReserve) / Math.max(0.25, curScale));
-
-        titleGhostEl.style.fontSize = `${titleStartFont.toFixed(1)}px`;
-        titleGhostEl.style.maxWidth = `${maxUnscaledW.toFixed(1)}px`;
-        titleGhostEl.style.transform = `translate3d(${curTX.toFixed(1)}px, ${curTCY.toFixed(1)}px, 0) translateY(-50%) scale(${curScale.toFixed(4)})`;
-        titleGhostEl.style.color = `color-mix(in srgb, var(--md-sys-color-on-primary-container) ${Math.round(e * 100)}%, var(--md-sys-color-on-surface))`;
+    // Pill tree icon & close 'x' bloom cleanly inside the morphing clip rect
+    if (g.treeIconEl) {
+        const icT = Math.max(0, Math.min(1, (p - 0.42) / 0.46));
+        const icE = icT * icT * (3 - 2 * icT);
+        g.treeIconEl.style.opacity = icE.toFixed(3);
+        g.treeIconEl.style.transform = `translate3d(${(g.iconEndX + (icE - 1) * 5).toFixed(1)}px, ${(curH / 2 - 7).toFixed(1)}px, 0) scale(${(0.55 + 0.45 * icE).toFixed(3)})`;
     }
+    if (g.closeGhostEl) {
+        const clT = Math.max(0, Math.min(1, (p - 0.58) / 0.38));
+        const clE = clT * clT * (3 - 2 * clT);
+        g.closeGhostEl.style.opacity = clE.toFixed(3);
+        g.closeGhostEl.style.transform = `translate3d(${(curW - 30 + (1 - clE) * 5).toFixed(1)}px, ${(curH / 2 - 12).toFixed(1)}px, 0) scale(${(0.55 + 0.45 * clE).toFixed(3)})`;
+    }
+
+    // Chapter title glides & scales via GPU transform, cross-fading text color via pure opacity!
+    if (g.titleWrap) {
+        const curTX = g.titleStartX + (g.titleEndX - g.titleStartX) * eSmooth;
+        const curTCY = g.titleStartCY + (g.titleEndCY - g.titleStartCY) * eSmooth;
+        const curScale = 1 + (g.targetScale - 1) * eSmooth;
+        g.titleWrap.style.transform = `translate3d(${curTX.toFixed(1)}px, ${curTCY.toFixed(1)}px, 0) translateY(-50%) scale(${curScale.toFixed(4)})`;
+        if (g.titleHero) g.titleHero.style.opacity = (1 - eSmooth).toFixed(3);
+        if (g.titlePill) g.titlePill.style.opacity = eSmooth.toFixed(3);
+    }
+}
+
+function syncActiveChapterChipVisibility() {
+    invalidateChapterMorphGeo();
+    applyChapterMorphFrame();
 }
 
 function refreshCountsAndDrawerOnly() {
@@ -11690,18 +11779,25 @@ window.app = {
         el.dispatchEvent(new Event('change', { bubbles: true }));
     },
     handleFeedScroll(el) {
-        closeCustomDropdown();
+        if (activeDropdownAnchorEl) closeCustomDropdown();
         if (!el) return;
         const st = el.scrollTop;
-        const topBar = document.getElementById('mainTopAppBar');
-        if (topBar) topBar.classList.toggle('is-scrolled', st > 8);
-        syncActiveChapterChipVisibility();
-        const fab = document.getElementById('extendedAddPdfFab');
-        if (fab && !state.fabMenuOpen) {
-            if (st > state.lastScrollTop + 10 && st > 45) {
-                fab.classList.add('fab-collapsed');
-            } else if (st < state.lastScrollTop - 6 || st < 35) {
-                fab.classList.remove('fab-collapsed');
+        const nowScrolled = st > 8;
+        if (nowScrolled !== feedLastScrolledFlag) {
+            feedLastScrolledFlag = nowScrolled;
+            document.getElementById('mainTopAppBar')?.classList.toggle('is-scrolled', nowScrolled);
+        }
+        invalidateChapterMorphGeo();
+    scheduleChapterMorphSync();
+        if (!state.fabMenuOpen) {
+            const wantCollapse = st > state.lastScrollTop + 10 && st > 45;
+            const wantExpand = st < state.lastScrollTop - 6 || st < 35;
+            if (wantCollapse && !feedLastFabCollapsed) {
+                feedLastFabCollapsed = true;
+                document.getElementById('extendedAddPdfFab')?.classList.add('fab-collapsed');
+            } else if (wantExpand && feedLastFabCollapsed) {
+                feedLastFabCollapsed = false;
+                document.getElementById('extendedAddPdfFab')?.classList.remove('fab-collapsed');
             }
         }
         state.lastScrollTop = Math.max(0, st);
@@ -16506,6 +16602,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     initM3Tooltips();
     initM3Sliders();
     initSwipeableStatusSegmentedBar();
+    document.getElementById('mainFeedContainer')?.addEventListener('scroll', (ev) => window.app.handleFeedScroll(ev.currentTarget), { passive: true });
     initPopupSwipeNavigation();
     initWhiteboardThreeFingerSwipe();
     initFeedCardSwipeAndLongPress();
