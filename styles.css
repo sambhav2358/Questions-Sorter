@@ -4324,18 +4324,38 @@ html:not(.dark) .m3-subj-maths {
 /* ========================================================================== */
 /* v8.1 COMPACT DRAWER-STYLE DROPDOWN POPUPS & SCROLL-AWARE CHAPTER CHIP      */
 /* ========================================================================== */
-/* v9.4 SCROLL-SCRUBBED SHARED-ELEMENT MORPH (Hero Chapter Banner ↔ Top Bar Pill) */
+/* v9.5 ZERO-REFLOW 120FPS GPU SHARED-ELEMENT MORPH (Hero Banner ↔ Top Pill) */
+#topStatusRow {
+    position: relative;
+}
+
+#statusSegmentedBar {
+    will-change: transform;
+}
+
 .m3-scroll-chap-chip {
     display: inline-flex;
     align-items: center;
-    overflow: hidden;
     flex-shrink: 0;
-    will-change: width, margin-right, opacity;
+    will-change: opacity;
 }
 .m3-scroll-chap-chip.hidden {
     display: none;
 }
 
+@media (max-width: 767px) {
+    .m3-scroll-chap-chip.is-mobile-overlay {
+        position: absolute;
+        left: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        z-index: 3;
+    }
+}
+
+.m3-bento-hero {
+    will-change: opacity;
+}
 .m3-bento-mastery {
     will-change: transform, opacity;
 }
@@ -4349,8 +4369,10 @@ html:not(.dark) .m3-subj-maths {
     pointer-events: none;
     opacity: 0;
     visibility: hidden;
-    will-change: transform, width, height, border-radius, opacity;
-    contain: layout style;
+    backface-visibility: hidden;
+    transform-origin: top left;
+    will-change: transform, clip-path, opacity;
+    contain: strict;
 }
 
 .m3-morph-bg-hero {
@@ -4360,6 +4382,11 @@ html:not(.dark) .m3-subj-maths {
         radial-gradient(circle at 92% 20%, color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent) 0%, transparent 56%),
         linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container) 74%, var(--md-sys-color-surface-container-high)) 0%, var(--md-sys-color-surface-container) 100%);
     will-change: opacity;
+}
+html:not(.dark) .m3-morph-bg-hero {
+    background:
+        radial-gradient(circle at 90% 18%, color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent) 0%, transparent 56%),
+        linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary-container) 78%, #ffffff) 0%, color-mix(in srgb, var(--md-sys-color-primary-container) 28%, #ffffff) 100%);
 }
 
 .m3-morph-bg-pill {
@@ -4398,8 +4425,8 @@ html:not(.dark) .m3-subj-maths {
 
 .m3-morph-tree-icon {
     position: absolute;
-    left: 10px;
-    top: 50%;
+    left: 0;
+    top: 0;
     font-size: 14px;
     line-height: 1;
     color: var(--md-sys-color-on-primary-container);
@@ -4408,17 +4435,14 @@ html:not(.dark) .m3-subj-maths {
     transform-origin: center center;
     will-change: transform, opacity;
 }
-@media (min-width: 768px) {
-    .m3-morph-tree-icon {
-        left: 12px;
-    }
-}
 
-.m3-morph-title {
+.m3-morph-title-wrap {
     position: absolute;
     top: 0;
     left: 0;
     z-index: 3;
+    display: inline-grid;
+    align-items: center;
     font-family: var(--md-sys-typescale-font-brand);
     font-optical-sizing: auto;
     font-variation-settings: 'wght' 800, 'wdth' 104;
@@ -4426,16 +4450,30 @@ html:not(.dark) .m3-subj-maths {
     line-height: 1.15;
     letter-spacing: -0.025em;
     white-space: nowrap;
+    transform-origin: left center;
+    will-change: transform;
+}
+
+.m3-morph-title-hero,
+.m3-morph-title-pill {
+    grid-area: 1 / 1;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    transform-origin: left center;
-    will-change: transform, color;
+    will-change: opacity;
+}
+.m3-morph-title-hero {
+    color: var(--md-sys-color-on-surface);
+}
+.m3-morph-title-pill {
+    color: var(--md-sys-color-on-primary-container);
+    opacity: 0;
 }
 
 .m3-morph-close-ghost {
     position: absolute;
-    right: 6px;
-    top: 50%;
+    left: 0;
+    top: 0;
     width: 24px;
     height: 24px;
     border-radius: 9999px;
